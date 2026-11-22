@@ -292,7 +292,7 @@ public record Contributions<Call>(
      * it comes from, and the method as written.
      *
      * @return such as
-     *         {@code cat.tabbie.extensions/Mod.install(Install.Context)}
+     *         {@code cat.tabbie.minecraft/Mod.install(Install.Context)}
      */
     public String identity() {
       return String.format("%s/%s", origin(), contributor.name());
@@ -302,7 +302,7 @@ public record Contributions<Call>(
      * Names the contributor and where it comes from, as core shows it.
      *
      * @return such as {@code Mod.install(Install.Context), from
-     *         cat.tabbie.extensions}
+     *         cat.tabbie.minecraft}
      */
     public String describe() {
       return String.format("%s, from %s", contributor.name(), origin());

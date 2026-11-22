@@ -1,7 +1,7 @@
 /**
  * Content, and how it is installed. An {@link Artifact} is one piece of
  * provider-described content of a family: a type of it a module registers,
- * such as those of the first-party extensions. Where a family's content goes
+ * such as those a game's module registers. Where a family's content goes
  * is said by the {@link cat.tabbie.sdk.meta.action.Place Place} methods
  * contributed for it, and how it is placed there by its
  * {@link cat.tabbie.sdk.meta.action.Install Install} methods. Core calls an

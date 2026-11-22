@@ -25,9 +25,11 @@ import lombok.experimental.FieldDefaults;
  * <p>
  * A form reads a value from its shape, or, for an archive, is itself a
  * directory of {@link cat.tabbie.sdk.tree.Entry entries}. Forms are classes,
- * so typed forms extend general ones, as a pack's manifest extends JSON. Every
- * format lives in {@code extensions} but {@link Text}, the line view a
- * {@link cat.tabbie.sdk.revision.Revision.Diff Diff} reads through.
+ * so typed forms extend general ones, as a pack's manifest extends JSON. The
+ * SDK ships {@link Text}, the line view a
+ * {@link cat.tabbie.sdk.revision.Revision.Diff Diff} reads through,
+ * {@link Json} and {@link Archive}; other formats live in the modules that
+ * read them.
  */
 @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
 public abstract class Form {

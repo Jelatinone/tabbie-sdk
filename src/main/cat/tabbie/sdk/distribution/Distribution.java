@@ -20,7 +20,7 @@ import cat.tabbie.sdk.target.Version;
 import lombok.NonNull;
 
 /**
- * A stateless runtime family describing edition and environments. What
+ * A stateless runtime family describing its environments. What
  * content it supports follows from the installs and places contributed for
  * each content family, which a
  * {@link cat.tabbie.sdk.content.Artifact.Registry} derives, and where content
@@ -33,7 +33,7 @@ import lombok.NonNull;
  * Distributions are enum constants, such as Fabric's {@code java:fabric},
  * and equality is identity. An enum of them is
  * {@link cat.tabbie.sdk.meta.registry.Registered registered} by the module
- * declaring it, such as the first-party extensions, so any module can add
+ * declaring it, such as a game's module, so any module can add
  * distributions of its own; a {@link Registry} lists every registered one, and finds one by
  * identifier. An abstract type of them, such as the mod loaders, is
  * registered as a group {@link Applies} can name, such as

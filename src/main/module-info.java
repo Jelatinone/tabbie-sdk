@@ -37,19 +37,21 @@
  * runs only in the compiler. A module declares what it contributes with the
  * {@code meta} actions and attributes, and puts the SDK on its processor path
  * to have those declarations checked, and its registration index written,
- * while it compiles, as the SDK's own are. It exports every package holding a
- * contribution, and declares nothing else for core to find it. The compiler
- * the processors run in is needed only then; the registry reads the same
- * annotations at run time.
+ * while it compiles. It exports every package holding a contribution, and
+ * declares nothing else for core to find it. The compiler the processors run
+ * in is needed only then; the registry reads the same annotations at run
+ * time. The SDK registers nothing itself, so it has no index.
  *
  * <p>
  * Lombok is a compile-time dependency only; consumers need no Lombok at
- * compile time or at run time. The SDK depends on nothing else: formats such
- * as JSON live in the modules that read them.
+ * compile time or at run time. The SDK depends on Jackson alone: the JSON form
+ * reads documents into Jackson's tree, so modules reading them compile and run
+ * against Jackson too.
  */
 module cat.tabbie.sdk {
   requires static java.compiler;
   requires static lombok;
+  requires transitive tools.jackson.databind;
 
   exports cat.tabbie.sdk.catalog;
   exports cat.tabbie.sdk.content;

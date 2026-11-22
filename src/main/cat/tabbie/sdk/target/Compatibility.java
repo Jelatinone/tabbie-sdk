@@ -1,8 +1,8 @@
 package cat.tabbie.sdk.target;
 
 /**
- * Represents a ternary state of compatibility for a minecraft-related
- * operation.
+ * Represents a ternary state of compatibility between content and a
+ * target.
  */
 public enum Compatibility {
 

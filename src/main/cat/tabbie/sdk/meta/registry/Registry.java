@@ -122,8 +122,9 @@ public record Registry(
   }
 
   /**
-   * Loads every registration the SDK's class loader finds: the SDK's own, and
-   * those of the modules and the class path beside it.
+   * Loads every registration the SDK's class loader finds: those of the
+   * modules and the class path beside the SDK, which registers nothing
+   * itself.
    *
    * @return the registry
    * @throws IOException when an index cannot be read

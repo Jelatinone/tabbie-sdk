@@ -1,11 +1,11 @@
 /**
  * Runtime families, and the files their releases carry. A {@link Distribution}
  * is a stateless family, such as the vanilla game, a mod loader, or a plugin
- * server: an enum constant a module registers beneath an edition's base,
- * {@link Java} or {@link Bedrock}, and grouped by the abstract types it
- * registers. A {@link Distributable} is one file of a distribution's release,
- * placed where the {@link cat.tabbie.sdk.meta.action.Place place} for its type
- * says.
+ * server: an enum constant a module registers, grouped by the abstract types
+ * it registers, such as the base every distribution of a game extends, giving
+ * them the permissions and places they share. A {@link Distributable} is one
+ * file of a distribution's release, placed where the
+ * {@link cat.tabbie.sdk.meta.action.Place place} for its type says.
  *
  * <p>
  * Installing a distributable captures only its own content: it never downloads
