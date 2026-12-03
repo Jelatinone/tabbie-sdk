@@ -21,6 +21,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 
+import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.meta.action.Action;
 import cat.tabbie.sdk.meta.action.Closure;
 import cat.tabbie.sdk.meta.action.Contributor;
@@ -90,7 +91,8 @@ public final class ActionProcessor extends Processor {
           %s.%s() is marked @Key, but %s is no action; @Key only marks the element an action's contributors are \
           keyed by.""", type.getSimpleName(), element.getSimpleName(), type.getSimpleName()));
     }
-    if (attributed(type) && nested(List.of(type))
+    // A distribution's own @Applies says the environments it runs in
+    if (attributed(type) && !distribution(type) && nested(List.of(type))
         .flatMap(inner -> ElementFilter.methodsIn(inner.getEnclosedElements()).stream())
         .allMatch(method -> actions(method).isEmpty())) {
       error(type, """
@@ -264,6 +266,16 @@ public final class ActionProcessor extends Processor {
   /**
    * Whether an element declares the targets it applies to itself.
    */
+  /**
+   * Whether a type is a distribution, whose own {@link Applies} says the
+   * environments it runs in.
+   */
+  private boolean distribution(TypeElement type) {
+    TypeElement distribution = elements.getTypeElement(Distribution.class.getCanonicalName());
+    return distribution != null
+        && types.isAssignable(types.erasure(type.asType()), types.erasure(distribution.asType()));
+  }
+
   private static boolean attributed(Element element) {
     return element.getAnnotationsByType(Applies.class).length > 0;
   }

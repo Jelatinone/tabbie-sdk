@@ -28,9 +28,8 @@ import lombok.NonNull;
  * @param sdk   version of the SDK the module was compiled against, such as
  *              {@code 0.1.0}, so core can refuse a module built for another
  * @param types the types the module registers, and every type declaring a
- *              contribution: each enum of distributions, abstract type of
- *              them registered as a group, content family, and type with a
- *              method carrying an action, in a fixed order
+ *              contribution: each distribution, content family, and type
+ *              with a method carrying an action, in a fixed order
  */
 public record Registration(@NonNull String sdk, @NonNull List<Class<?>> types) {
 

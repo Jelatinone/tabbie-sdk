@@ -6,6 +6,7 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Refusal;
 import cat.tabbie.sdk.tree.Shape;
 import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.NonNull;
 import lombok.experimental.FieldDefaults;
 
@@ -31,6 +32,7 @@ import lombok.experimental.FieldDefaults;
  * {@link Json} and {@link Archive}; other formats live in the modules that
  * read them.
  */
+@AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
 public abstract class Form {
 
@@ -38,15 +40,6 @@ public abstract class Form {
    * The shape this form reads.
    */
   Shape shape;
-
-  /**
-   * Binds a form to the shape it reads.
-   *
-   * @param shape the shape read in this form
-   */
-  protected Form(@NonNull Shape shape) {
-    this.shape = shape;
-  }
 
   /**
    * Returns the shape this form reads.

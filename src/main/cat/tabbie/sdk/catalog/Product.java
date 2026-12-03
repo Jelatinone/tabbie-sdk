@@ -40,10 +40,10 @@ public interface Product {
   /**
    * Returns the distribution every release of this project runs as.
    *
-   * @return distribution family value
+   * @return the distribution's identifier
    */
   @NonNull
-  Distribution distribution();
+  Identity<Distribution> distribution();
 
   /**
    * Exposes the known releases of this project.
@@ -91,7 +91,7 @@ public interface Product {
   static void validate(
       @NonNull Coordinate.Project coordinates,
       @NonNull String projectName,
-      @NonNull Distribution distribution,
+      @NonNull Identity<Distribution> distribution,
       @NonNull Set<Build> builds) {
     if (projectName.isBlank()) {
       throw new IllegalArgumentException("A product needs a non-blank name.");
@@ -137,7 +137,7 @@ public interface Product {
       long releaseNumber,
       @NonNull Set<Distributable> content,
       @NonNull Set<Package> packages,
-      @NonNull Distribution distribution,
+      @NonNull Identity<Distribution> distribution,
       @NonNull Set<Target> targets) implements Release<Distributable> {
 
     /**

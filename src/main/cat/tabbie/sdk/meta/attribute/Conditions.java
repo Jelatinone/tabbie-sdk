@@ -136,7 +136,7 @@ public record Conditions(@NonNull Set<Region> regions) implements Condition {
    * one game version.
    *
    * @param distributions the distribution's identifier, and the identifier of
-   *                      every group it belongs to
+   *                      every registered type it extends
    * @param environment   the target's environment
    * @param platform      the platform the target runs on
    * @param version       the target's game version

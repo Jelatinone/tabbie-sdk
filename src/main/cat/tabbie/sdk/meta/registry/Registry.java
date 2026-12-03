@@ -18,6 +18,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Product;
 import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
@@ -27,6 +28,7 @@ import cat.tabbie.sdk.meta.action.Action;
 import cat.tabbie.sdk.meta.action.Contributor;
 import cat.tabbie.sdk.meta.action.Install;
 import cat.tabbie.sdk.meta.action.Place;
+import cat.tabbie.sdk.meta.attribute.Region;
 import cat.tabbie.sdk.target.Platform;
 import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;
@@ -34,10 +36,10 @@ import lombok.NonNull;
 /**
  * Everything tabbie knows of, read from every {@link Registration}: the types
  * each loaded module registers, by the {@link Registrable registrable kind}
- * each is a type of, and the contributors to every action. The distributions
- * and groups of them are kept in a {@link Distribution.Registry}, and the
- * content families and their installs in an {@link Artifact.Registry}, typed
- * views over the same contributors. A registry is read once, when core loads
+ * each is a type of, and the contributors to every action. The distributions,
+ * by identifier and with the versions each reads, are kept in a
+ * {@link Distribution.Registry}, and the content families and their installs
+ * in an {@link Artifact.Registry}, typed views over the same contributors. A registry is read once, when core loads
  * its modules, and never changes.
  *
  * <p>
@@ -49,7 +51,8 @@ import lombok.NonNull;
  * places everything its contributors act on.
  *
  * @param registrations registrations, in the order they were found
- * @param distributions every registered distribution and group of them
+ * @param distributions every registered distribution, and the versions each
+ *                      reads
  * @param actions       every action's contributors, by the action's
  *                      annotation
  * @param artifacts     every registered content family, and the installs
@@ -72,29 +75,32 @@ public record Registry(
   /**
    * Reads registrations into a registry: what each listed type is, from its
    * {@link Registered} annotation and the registrable kind it is a type of,
-   * and the contributors its methods make, to every action, each with the
-   * module declaring it.
+   * the contributors its methods make, to every action, each with the module
+   * declaring it, and every distribution's catalog.
    *
    * @param registrations registrations, in the order they were found
    * @return the registry
    * @throws Violation with {@link Reason.Registry.Duplicate} when a type is
-   *                   registered twice, or two values or groups of a kind
-   *                   share an identifier; with
+   *                   registered twice, two distributions share an
+   *                   identifier, two catalogs are equally near a
+   *                   distribution, or a catalog lists a version twice; with
    *                   {@link Reason.Registry.Unregistered} when a registered
-   *                   type is of no registrable kind; and with
+   *                   type is of no registrable kind, a distribution is not
+   *                   an interface, or its identifier is not one; with
    *                   {@link Reason.Registry.Unreachable} when a
-   *                   contribution's method cannot be called, its package
-   *                   not exported
+   *                   contribution's method or a catalog cannot be called;
+   *                   and with {@link Reason.Registry.Unaligned} when a region
+   *                   bounds versions for distributions reading different
+   *                   catalogs
    */
   public static Registry of(@NonNull List<Registration> registrations) {
-    Map<Class<?>, List<Object>> values = new LinkedHashMap<>();
-    Map<Class<?>, Map<String, Class<?>>> groups = new LinkedHashMap<>();
     Map<Class<?>, Set<Class<?>>> types = new LinkedHashMap<>();
+    Map<Identity<Distribution>, Class<? extends Distribution>> distributions = new LinkedHashMap<>();
     Map<Class<? extends Annotation>, List<Contributions.Contributed<Object>>> contributed = new LinkedHashMap<>();
     for (Registration registration : registrations) {
       for (Class<?> type : registration.types()) {
         Optional.ofNullable(type.getAnnotation(Registered.class))
-            .ifPresent(registered -> register(type, registered.value(), values, groups, types));
+            .ifPresent(registered -> register(type, registered.value(), types, distributions));
         for (Method method : type.getDeclaredMethods()) {
           for (Annotation annotation : method.getAnnotations()) {
             Optional.ofNullable(annotation.annotationType().getAnnotation(Action.class))
@@ -105,14 +111,11 @@ public record Registry(
         }
       }
     }
-    Distribution.Registry vocabulary = new Distribution.Registry(
-        values.getOrDefault(Distribution.class, List.of()).stream()
-            .map(Distribution.class::cast)
-            .toList(),
-        of(groups.getOrDefault(Distribution.class, Map.of()), Distribution.class));
+    Distribution.Registry vocabulary = Distribution.Registry.of(distributions);
     Map<Class<? extends Annotation>, Contributions<?>> actions = new LinkedHashMap<>();
     contributed.forEach((action, found) -> actions.put(action, new Contributions<>(
         action.getAnnotation(Action.class).cardinality(), found, vocabulary.names())));
+    align(vocabulary, actions);
     Set<Class<? extends Artifact>> families = types.getOrDefault(Artifact.class, Set.of()).stream()
         .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
         .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -356,30 +359,56 @@ public record Registry(
   }
 
   /**
-   * Registers one type as what its kind says it is: every value of an enum of
-   * the kind, or a group of them, or the type itself.
+   * Registers one type as a type of its kind, and a distribution by its
+   * identifier too.
    */
   private static void register(
       Class<?> type,
-      String group,
-      Map<Class<?>, List<Object>> values,
-      Map<Class<?>, Map<String, Class<?>>> groups,
-      Map<Class<?>, Set<Class<?>>> types) {
+      String id,
+      Map<Class<?>, Set<Class<?>>> types,
+      Map<Identity<Distribution>, Class<? extends Distribution>> distributions) {
     Class<?> kind = kind(type).orElseThrow(() -> new Violation(new Reason.Registry.Unregistered(type.getName())));
-    switch (kind.getAnnotation(Registrable.class).value()) {
-      case VALUES -> {
-        if (type.isEnum()) {
-          values.computeIfAbsent(kind, _ -> new ArrayList<>()).addAll(List.of(type.getEnumConstants()));
-        } else if (groups.computeIfAbsent(kind, _ -> new LinkedHashMap<>()).putIfAbsent(group, type) != null) {
-          throw new Violation(new Reason.Registry.Duplicate(group));
-        }
+    if (!types.computeIfAbsent(kind, _ -> new LinkedHashSet<>()).add(type)) {
+      throw new Violation(new Reason.Registry.Duplicate(type.getName()));
+    }
+    if (kind == Distribution.class) {
+      if (!type.isInterface()) {
+        throw new Violation(new Reason.Registry.Unregistered(String.format(
+            "%s, a distribution that is not an interface", type.getName())));
       }
-      case TYPES -> {
-        if (!types.computeIfAbsent(kind, _ -> new LinkedHashSet<>()).add(type)) {
-          throw new Violation(new Reason.Registry.Duplicate(type.getName()));
-        }
+      Identity<Distribution> parsed;
+      try {
+        parsed = Identity.parse(id);
+      } catch (IllegalArgumentException exception) {
+        throw new Violation(new Reason.Registry.Unregistered(String.format("%s, registered as \"%s\"",
+            type.getName(), id)));
+      }
+      if (distributions.putIfAbsent(parsed, type.asSubclass(Distribution.class)) != null) {
+        throw new Violation(new Reason.Registry.Duplicate(parsed.toString()));
       }
     }
+  }
+
+  /**
+   * Checks every region bounding versions names distributions reading one
+   * catalog, since its bounds are read in it.
+   */
+  private static void align(
+      Distribution.Registry distributions,
+      Map<Class<? extends Annotation>, Contributions<?>> actions) {
+    actions.forEach((action, contributions) -> contributions.contributions().stream()
+        .map(Contributions.Contributed::contributor)
+        .forEach(contributor -> contributor.conditions().regions().stream()
+            .filter(region -> !region.versions().equals(Region.Range.EVERY))
+            .filter(region -> region.distributions().stream()
+                .map(name -> distributions.catalogued(Identity.parse(name)))
+                .distinct()
+                .count() > 1)
+            .findFirst()
+            .ifPresent(region -> {
+              throw new Violation(new Reason.Registry.Unaligned(String.format("@%s %s", action.getSimpleName(),
+                  contributor.name()), region.distributions()));
+            })));
   }
 
   /**
@@ -407,14 +436,5 @@ public record Registry(
    */
   private static Stream<Class<?>> supertypes(Class<?> type) {
     return Stream.concat(Stream.ofNullable(type.getSuperclass()), Stream.of(type.getInterfaces()));
-  }
-
-  /**
-   * Types a kind's groups by the kind.
-   */
-  private static <Kind> Map<String, Class<? extends Kind>> of(Map<String, Class<?>> groups, Class<Kind> kind) {
-    Map<String, Class<? extends Kind>> typed = new LinkedHashMap<>();
-    groups.forEach((id, group) -> typed.put(id, group.asSubclass(kind)));
-    return typed;
   }
 }

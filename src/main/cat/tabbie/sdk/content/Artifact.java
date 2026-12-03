@@ -289,7 +289,7 @@ public interface Artifact extends Release.Payload {
      * @return whether the target can install it
      */
     public boolean supports(
-        @NonNull Distribution distribution,
+        @NonNull Identity<Distribution> distribution,
         @NonNull Environment environment,
         @NonNull Class<? extends Artifact> family) {
       Set<String> names = distributions.names(distribution);

@@ -84,10 +84,10 @@ public sealed interface Coordinate {
    */
   default String canonical() {
     return switch (this) {
-      case Project project -> project.providerId().id() + "/" + encode(project.key());
-      case Channel channel -> channel.project().canonical() + "/" + encode(channel.key());
-      case Build build -> build.channel().canonical() + "/" + encode(build.key());
-      case File file -> file.build().canonical() + "/" + encode(file.key());
+      case Project project -> String.format("%s/%s", project.providerId().uuid(), encode(project.key()));
+      case Channel channel -> String.format("%s/%s", channel.project().canonical(), encode(channel.key()));
+      case Build build -> String.format("%s/%s", build.channel().canonical(), encode(build.key()));
+      case File file -> String.format("%s/%s", file.build().canonical(), encode(file.key()));
     };
   }
 

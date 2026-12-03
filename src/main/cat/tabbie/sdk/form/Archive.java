@@ -25,6 +25,7 @@ import cat.tabbie.sdk.tree.Rule;
 import cat.tabbie.sdk.tree.Shape;
 import cat.tabbie.sdk.tree.State;
 import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.NonNull;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
@@ -100,8 +101,8 @@ public final class Archive extends Form implements Entry.Directory {
    */
   private void learn(ZipEntry entry, ZipInputStream entries) throws IOException {
     Address address = address(entry.getName());
-    for (Optional<Address> above = address.parent(); above.isPresent() && !above.get().isRoot();
-        above = above.get().parent()) {
+    for (Optional<Address> above = address.parent(); above.isPresent()
+        && !above.get().isRoot(); above = above.get().parent()) {
       directories.add(above.get());
     }
     if (entry.isDirectory()) {
@@ -207,14 +208,11 @@ public final class Archive extends Form implements Entry.Directory {
   /**
    * A file entry, held by the archive or absent.
    */
+  @AllArgsConstructor
   @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
   private final class Packed implements Entry.File {
 
     Address address;
-
-    Packed(Address address) {
-      this.address = address;
-    }
 
     private Describe describe(Measure measure) {
       return new Describe(name(), measure.size(), Map.of(Describe.Digest.CRC32, measure.crc()), this);
@@ -277,14 +275,11 @@ public final class Archive extends Form implements Entry.Directory {
   /**
    * A directory entry, held by the archive or absent.
    */
+  @AllArgsConstructor
   @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
   private final class Folder implements Entry.Directory {
 
     Address address;
-
-    Folder(Address address) {
-      this.address = address;
-    }
 
     @Override
     public Address address() {

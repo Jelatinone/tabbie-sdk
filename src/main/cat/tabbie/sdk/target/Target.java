@@ -3,82 +3,97 @@ package cat.tabbie.sdk.target;
 import java.util.Arrays;
 import java.util.Locale;
 
+import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.distribution.Distribution;
 import lombok.NonNull;
 
 /**
- * One structurally valid target declaration. This checks edition and runtime
- * environment, not whether an adapter has discovered this exact game release.
+ * What a Coat runs: a distribution, one of its versions, and the environment
+ * it runs in, such as {@code minecraft-java:paper/1.21.4/server}. A target
+ * names its distribution by identifier, so it is plain data; whether the
+ * distribution is registered, lists the version and runs in the environment is
+ * checked against a {@link Distribution.Registry} when text becomes a target.
+ * The platform it runs on is not part of it, so a Cat moved to another machine
+ * or into a container keeps its target.
  *
- * @param version      discovered game version
- * @param distribution runtime distribution
- * @param environment  physical runtime environment
+ * @param distribution the distribution's identifier
+ * @param version      one of the distribution's versions
+ * @param environment  the environment it runs in
  */
-public record Target(@NonNull Version version, @NonNull Distribution distribution, @NonNull Environment environment) {
+public record Target(
+    @NonNull Identity<Distribution> distribution,
+    @NonNull Version version,
+    @NonNull Environment environment) {
 
   /**
-   * Checks edition and environment support without resolving a runtime release.
+   * Checks every part is given.
    */
   public Target {
-    if (!distribution.applicable(version)) {
-      throw new IllegalArgumentException("Distribution does not support this version!");
-    }
-    if (!distribution.environments().contains(environment)) {
-      throw new IllegalArgumentException("Distribution does not support this environment");
-    }
   }
 
   /**
-   * Returns stable text naming the target, such as
-   * {@code java:fabric/1.21.1/server}, for persistence. The distribution
-   * identifier implies the edition. Targets that {@link #match(Target)} share
-   * canonical text.
+   * Returns stable text naming the target, for persistence: the
+   * distribution's identifier, the version's and the environment's, joined by
+   * slashes. Targets that {@link #match(Target)} share canonical text.
    *
-   * @return canonical target text
+   * @return canonical target text, such as
+   *         {@code minecraft-java:paper/1.21.4/server}
    */
   public String canonical() {
-    return distribution.id() + "/" + version.id() + "/" + environment.name().toLowerCase(Locale.ROOT);
+    return String.format("%s/%s/%s", distribution, version.id(), environment.name().toLowerCase(Locale.ROOT));
   }
 
   /**
-   * Parses text produced by {@link #canonical()}. Release metadata is not part
-   * of the canonical text, so the version has an unknown release type and date.
+   * Parses canonical target text, reading its version in its distribution's
+   * catalog.
    *
    * @param canonical canonical target text
-   * @param registry  registry finding the distribution the text names
-   * @return target
+   * @param registry  the registry finding the distribution and its versions
+   * @return the target
    * @throws IllegalArgumentException when the text is not canonical, names a
-   *                                  distribution the registry does not
-   *                                  know, or describes an unsupported target
+   *                                  distribution no module registers, a
+   *                                  version its catalog doesn't list, or an
+   *                                  environment it doesn't run in
    */
   public static Target parse(@NonNull String canonical, @NonNull Distribution.Registry registry) {
     String[] parts = canonical.split("/", -1);
     if (parts.length != 3) {
-      throw new IllegalArgumentException("Not canonical target text: " + canonical);
+      throw new IllegalArgumentException(String.format(
+          "%s is not target text, such as minecraft-java:paper/1.21.4/server.", canonical));
     }
-    Distribution distribution = registry.distribution(parts[0])
-        .orElseThrow(() -> new IllegalArgumentException("Unknown distribution: " + parts[0]));
-    String edition = parts[0].substring(0, parts[0].indexOf(':'));
+    Identity<Distribution> distribution = Identity.parse(parts[0]);
+    if (registry.type(distribution).isEmpty()) {
+      throw new IllegalArgumentException(String.format("No module registers the distribution %s.", distribution));
+    }
+    Version version = registry.version(distribution, parts[1])
+        .orElseThrow(() -> new IllegalArgumentException(String.format(
+            "%s's catalog doesn't list the version %s.", distribution, parts[1])));
     Environment environment = Arrays.stream(Environment.values())
         .filter(candidate -> candidate.name().toLowerCase(Locale.ROOT).equals(parts[2]))
         .findFirst()
-        .orElseThrow(() -> new IllegalArgumentException("Unknown environment: " + parts[2]));
-    Target target = new Target(Version.parse(edition + ":" + parts[1]), distribution, environment);
+        .orElseThrow(() -> new IllegalArgumentException(String.format(
+            "%s is not an environment, such as server or client.", parts[2])));
+    if (!registry.environments(distribution).contains(environment)) {
+      throw new IllegalArgumentException(String.format("%s doesn't run as a %s.", distribution, parts[2]));
+    }
+    Target target = new Target(distribution, version, environment);
     if (!target.canonical().equals(canonical)) {
-      throw new IllegalArgumentException("Not canonical target text: " + canonical);
+      throw new IllegalArgumentException(String.format("%s is not canonical; it is written %s.", canonical,
+          target.canonical()));
     }
     return target;
   }
 
   /**
-   * Compares target identity independently of release date and classification.
+   * Whether another target names the same distribution, version and
+   * environment.
    *
-   * @param other target declaration to compare
-   * @return whether edition, game version, distribution, and environment agree
+   * @param other target to compare
+   * @return whether they match
    */
   public boolean match(@NonNull Target other) {
-    return version.match(other.version)
-        && distribution.equals(other.distribution)
+    return distribution.equals(other.distribution)
+        && version.match(other.version)
         && environment == other.environment;
   }
 }

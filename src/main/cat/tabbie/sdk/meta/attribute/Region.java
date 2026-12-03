@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Platform;
 import cat.tabbie.sdk.target.Version;
@@ -18,12 +19,12 @@ import lombok.NonNull;
  * What one {@link Applies} declaration says, read within the region
  * enclosing it and checked: the distributions, versions, environments and
  * platforms one region of a contribution applies to. A region's versions read
- * in the edition of its distributions, so a region with bounds applies to
- * distributions of one edition.
+ * in its distributions' catalog, so a region with bounds names its
+ * distributions; the registry checks they read one catalog when it loads.
  *
- * @param distributions identifiers of distributions and groups of them, empty
- *                      for every distribution
- * @param versions      versions, in the edition of the distributions
+ * @param distributions identifiers of distributions and of types they extend,
+ *                      empty for every distribution
+ * @param versions      versions, as the distributions' catalog numbers them
  * @param environments  environments, empty for every environment
  * @param platforms     platforms, empty for every platform
  */
@@ -40,35 +41,22 @@ public record Region(
 
   /**
    * Copies the values, and checks the identifiers' form and that bounded
-   * versions read in one edition.
+   * versions name their distributions.
    *
-   * @throws IllegalArgumentException when an identifier is not namespaced, or
-   *                                  the versions are bounded while the
-   *                                  region applies to every distribution, or
-   *                                  to distributions of several editions
+   * @throws IllegalArgumentException when an identifier is not a distribution
+   *                                  identifier, or the versions are bounded
+   *                                  while the region applies to every
+   *                                  distribution
    */
   public Region {
     distributions = Set.copyOf(distributions);
     environments = Set.copyOf(environments);
     platforms = Set.copyOf(platforms);
-    distributions.stream()
-        .filter(id -> !Applies.IDENTIFIER.matcher(id).matches())
-        .sorted()
-        .findFirst()
-        .ifPresent(id -> {
-          throw new IllegalArgumentException(
-              String.format("%s is not a distribution identifier such as bedrock:vanilla.", id));
-        });
+    distributions.stream().sorted().forEach(Identity::parse);
     if (!versions.equals(Range.EVERY) && distributions.isEmpty()) {
       throw new IllegalArgumentException(String.format("""
-          A region applying to versions %s names its distributions, since versions read in the edition of the \
+          A region applying to versions %s names its distributions, since versions read in the catalog of the \
           distributions they apply to.""", versions));
-    }
-    if (!versions.equals(Range.EVERY) && editions(distributions).size() > 1) {
-      throw new IllegalArgumentException(String.format("""
-          A region applying to versions %s names distributions of one edition, rather than %s, since versions \
-          read in the edition of the distributions they apply to.""", versions,
-          String.join(", ", distributions.stream().sorted().toList())));
     }
   }
 
@@ -82,26 +70,14 @@ public record Region(
    * @return the region it applies to
    * @throws IllegalArgumentException when a bound is not exactly a release
    *                                  number, {@link Applies#ANY} is not alone
-   *                                  among distributions, the declaration
-   *                                  names distributions of another edition
-   *                                  than the bounds it leaves out, or the
-   *                                  region is otherwise malformed
+   *                                  among distributions, or the region is
+   *                                  otherwise malformed
    */
   public static Region of(@NonNull Applies written, @NonNull Region enclosing) {
     Set<String> distributions = distributions(written.to(), enclosing.distributions);
-    boolean inheritsBounds = written.low().isEmpty() && enclosing.versions.low().isPresent()
-        || written.high().isEmpty() && enclosing.versions.high().isPresent();
-    if (written.to().length > 0 && inheritsBounds
-        && !editions(distributions).equals(editions(enclosing.distributions))) {
-      throw new IllegalArgumentException(String.format("""
-          A region applying to %s leaves its version bounds out, but the enclosing region's, %s, read in another \
-          edition; it gives bounds of its own, or Applies.ANY for none.""", distributions.isEmpty()
-              ? "every distribution"
-              : String.join(", ", distributions.stream().sorted().toList()),
-          enclosing.versions));
-    }
     return new Region(distributions,
-        new Range(bound(written.low(), enclosing.versions.low()), bound(written.high(), enclosing.versions.high())),
+        new Range(bound(written.since(), enclosing.versions.since()),
+            bound(written.before(), enclosing.versions.before())),
         written.environments().length == 0 ? enclosing.environments : Set.copyOf(List.of(written.environments())),
         written.platforms().length == 0
             ? enclosing.platforms
@@ -129,7 +105,7 @@ public record Region(
    * Whether this region applies to a distribution.
    *
    * @param names the distribution's identifier, and the identifiers of every
-   *              group it belongs to
+   *              registered type it extends
    * @return whether this applies to every distribution, or names one of them
    */
   public boolean appliesTo(@NonNull Set<String> names) {
@@ -194,24 +170,15 @@ public record Region(
   }
 
   /**
-   * Returns the editions of some distributions: the text before each
-   * identifier's colon.
-   */
-  private static Set<String> editions(Set<String> distributions) {
-    return distributions.stream()
-        .map(id -> id.substring(0, Math.max(id.indexOf(':'), 0)))
-        .collect(Collectors.toSet());
-  }
-
-  /**
-   * The versions of one edition from a low bound up to, but not including, a
-   * high bound, so two ranges where one's high bound is the other's low bound
-   * meet without sharing a version. A bound left out is open.
+   * The versions of one catalog from a first version up to, but not
+   * including, a version where it ends, so two ranges where one ends where the
+   * other begins meet without sharing a version. A bound left out is open.
    *
-   * @param low  first version within, or empty for no lower bound
-   * @param high first version no longer within, or empty for no upper bound
+   * @param since  first version within, or empty for no lower bound
+   * @param before first version no longer within, or empty for no upper
+   *               bound
    */
-  public record Range(@NonNull Optional<Version.Number> low, @NonNull Optional<Version.Number> high) {
+  public record Range(@NonNull Optional<Version.Number> since, @NonNull Optional<Version.Number> before) {
 
     /**
      * Every version.
@@ -219,21 +186,21 @@ public record Region(
     public static final Range EVERY = new Range(Optional.empty(), Optional.empty());
 
     /**
-     * Orders ranges by their low bound, an open one first.
+     * Orders ranges by where they begin, an open beginning first.
      */
     public static final Comparator<Range> LOW_ORDER = Comparator.comparing(
-        (Range range) -> range.low().orElse(null), Comparator.nullsFirst(Comparator.naturalOrder()));
+        (Range range) -> range.since().orElse(null), Comparator.nullsFirst(Comparator.naturalOrder()));
 
     /**
-     * Checks the low bound is below the high bound.
+     * Checks the range begins below where it ends.
      *
-     * @throws IllegalArgumentException when both are given and the low bound
-     *                                  is not below the high bound
+     * @throws IllegalArgumentException when both bounds are given and the
+     *                                  first is not below the second
      */
     public Range {
-      if (low.isPresent() && high.isPresent() && low.get().compareTo(high.get()) >= 0) {
+      if (since.isPresent() && before.isPresent() && since.get().compareTo(before.get()) >= 0) {
         throw new IllegalArgumentException(String.format(
-            "A version range's low bound, %s, is not below its high bound, %s.", low.get(), high.get()));
+            "A version range begins at %s, which is not below where it ends, %s.", since.get(), before.get()));
       }
     }
 
@@ -252,9 +219,9 @@ public record Region(
             Optional<Range> last = joined.isEmpty() ? Optional.empty() : Optional.of(joined.getLast());
             if (last.isPresent() && last.get().reaches(next)) {
               joined.removeLast();
-              joined.add(new Range(last.get().low, last.get().high.isEmpty() || next.high.isEmpty()
+              joined.add(new Range(last.get().since, last.get().before.isEmpty() || next.before.isEmpty()
                   ? Optional.empty()
-                  : Stream.of(last.get().high.get(), next.high.get()).max(Comparator.naturalOrder())));
+                  : Stream.of(last.get().before.get(), next.before.get()).max(Comparator.naturalOrder())));
             } else {
               joined.add(next);
             }
@@ -275,8 +242,8 @@ public record Region(
         return true;
       }
       return version.number()
-          .filter(number -> low.map(bound -> bound.compareTo(number) <= 0).orElse(true))
-          .filter(number -> high.map(bound -> number.compareTo(bound) < 0).orElse(true))
+          .filter(number -> since.map(bound -> bound.compareTo(number) <= 0).orElse(true))
+          .filter(number -> before.map(bound -> number.compareTo(bound) < 0).orElse(true))
           .isPresent();
     }
 
@@ -288,8 +255,8 @@ public record Region(
      * @return whether neither bound reaches past the other's
      */
     public boolean within(@NonNull Range other) {
-      return other.low.map(bound -> low.filter(own -> own.compareTo(bound) >= 0).isPresent()).orElse(true)
-          && other.high.map(bound -> high.filter(own -> own.compareTo(bound) <= 0).isPresent()).orElse(true);
+      return other.since.map(bound -> since.filter(own -> own.compareTo(bound) >= 0).isPresent()).orElse(true)
+          && other.before.map(bound -> before.filter(own -> own.compareTo(bound) <= 0).isPresent()).orElse(true);
     }
 
     /**
@@ -305,19 +272,19 @@ public record Region(
 
     /**
      * Whether this range and another share a version: whether the later of
-     * the two low bounds lies below the earlier of the two high bounds.
+     * the two beginnings lies below the earlier of the two ends.
      *
      * @param other range to compare with
      * @return whether some version lies within both
      */
     public boolean overlaps(@NonNull Range other) {
-      Optional<Version.Number> lowest = Stream.of(low, other.low)
+      Optional<Version.Number> latestStart = Stream.of(since, other.since)
           .flatMap(Optional::stream)
           .max(Comparator.naturalOrder());
-      Optional<Version.Number> highest = Stream.of(high, other.high)
+      Optional<Version.Number> earliestEnd = Stream.of(before, other.before)
           .flatMap(Optional::stream)
           .min(Comparator.naturalOrder());
-      return lowest.isEmpty() || highest.isEmpty() || lowest.get().compareTo(highest.get()) < 0;
+      return latestStart.isEmpty() || earliestEnd.isEmpty() || latestStart.get().compareTo(earliestEnd.get()) < 0;
     }
 
     /**
@@ -328,11 +295,11 @@ public record Region(
      */
     @Override
     public String toString() {
-      if (low.isPresent() && high.isPresent()) {
-        return String.format("%s up to %s", low.get(), high.get());
+      if (since.isPresent() && before.isPresent()) {
+        return String.format("%s up to %s", since.get(), before.get());
       }
-      return low.map(bound -> "%s onwards".formatted(bound))
-          .or(() -> high.map(bound -> "below %s".formatted(bound)))
+      return since.map(bound -> "%s onwards".formatted(bound))
+          .or(() -> before.map(bound -> "below %s".formatted(bound)))
           .orElse("every version");
     }
 
@@ -341,7 +308,7 @@ public record Region(
      * its end.
      */
     private boolean reaches(Range next) {
-      return high.isEmpty() || next.low.isEmpty() || next.low.get().compareTo(high.get()) <= 0;
+      return before.isEmpty() || next.since.isEmpty() || next.since.get().compareTo(before.get()) <= 0;
     }
   }
 }

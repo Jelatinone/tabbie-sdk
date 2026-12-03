@@ -491,9 +491,10 @@ public sealed interface Reason {
   sealed interface Registry extends Reason {
 
     /**
-     * Something is registered twice: a type, or a group's name.
+     * Something is registered twice: a type, a distribution's identifier, a
+     * catalog, or a version within one.
      *
-     * @param name the type's name, or the group's
+     * @param name what is registered twice
      */
     record Duplicate(@NonNull String name) implements Registry {
 
@@ -557,6 +558,30 @@ public sealed interface Reason {
             .map(acting -> String.format("%s is incomplete: it places no %s, which %s acts on or beneath.", release,
                 type, acting))
             .orElseGet(() -> String.format("%s is incomplete: it places no %s, which it holds.", release, type));
+      }
+    }
+
+    /**
+     * A region bounds versions, but the distributions it names read different
+     * catalogs, so its bounds have no one line to be read in.
+     *
+     * @param region        the contribution the region belongs to
+     * @param distributions the distributions it names, by identifier
+     */
+    record Unaligned(@NonNull String region, @NonNull Set<String> distributions) implements Registry {
+
+      /**
+       * Copies the distributions.
+       */
+      public Unaligned {
+        distributions = Set.copyOf(distributions);
+      }
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s bounds versions for %s, but they read different catalogs; split it into a declaration for each \
+            catalog.""", region, distributions.stream().sorted().collect(Collectors.joining(", ")));
       }
     }
 

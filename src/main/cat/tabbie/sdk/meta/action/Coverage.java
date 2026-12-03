@@ -23,10 +23,10 @@ import lombok.NonNull;
  * every target, no two contributors apply to one version, and every version
  * between the lowest and highest bound of those that do is covered. The
  * targets checked are each value some region names, and for each kind of
- * value, one more standing for every value none names. A group of
- * distributions is a value of its own here, since which distributions it
- * holds is known only once every module is loaded; the registry compares
- * contributors through the distributions each group holds.
+ * value, one more standing for every value none names. A type other
+ * distributions extend is a value of its own here, since which distributions
+ * extend it is known only once every module is loaded; the registry compares
+ * contributors through the distributions extending each.
  *
  * <p>
  * Each contributor's own regions applying to a target are joined first, so a
@@ -75,8 +75,8 @@ public record Coverage<Subject, Call>(
       // The piece reaching furthest so far; each next one meets it, leaves a gap after it, or overlaps it
       Piece<Subject, Call> reach = pieces.getFirst();
       for (Piece<Subject, Call> next : pieces.subList(1, pieces.size())) {
-        Optional<Version.Number> ends = reach.range().high();
-        Optional<Version.Number> begins = next.range().low();
+        Optional<Version.Number> ends = reach.range().before();
+        Optional<Version.Number> begins = next.range().since();
         boolean another = !reach.contribution().equals(next.contribution());
         if (ends.isEmpty() || begins.isEmpty() || begins.get().compareTo(ends.get()) < 0) {
           if (another && reported.add(List.of(Conflict.Overlap.class, reach.contribution(), next.contribution()))) {
@@ -87,7 +87,7 @@ public record Coverage<Subject, Call>(
           conflicts.add(new Conflict.Gap<>(action, reach.contribution(), next.contribution(), spot.toString(),
               ends.get(), begins.get()));
         }
-        Optional<Version.Number> reaches = next.range().high();
+        Optional<Version.Number> reaches = next.range().before();
         if (ends.isPresent() && (reaches.isEmpty() || reaches.get().compareTo(ends.get()) > 0)) {
           reach = next;
         }
