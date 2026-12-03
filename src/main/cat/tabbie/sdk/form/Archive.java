@@ -45,6 +45,7 @@ import lombok.experimental.NonFinal;
  * declares and those its files' paths imply. An archive is read-only, and
  * limits on its size are core's.
  */
+@Form.Extension({"zip", "jar", "mcpack"})
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public final class Archive extends Form implements Entry.Directory {
 

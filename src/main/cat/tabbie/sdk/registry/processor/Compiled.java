@@ -1,0 +1,192 @@
+package cat.tabbie.sdk.registry.processor;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.Optional;
+import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.AnnotationValue;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
+
+import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.shape.Collared;
+import lombok.NonNull;
+
+/**
+ * A declared type as the compiler sees it, adapted to the SDK's
+ * {@link Declaration}: the compiler's model, read by name. Everything past
+ * this adapter, the declaration and the rules, is the SDK's, shared with the
+ * registry.
+ *
+ * @param type     the declaration's element
+ * @param elements the compiler's utilities for elements
+ * @param types    the compiler's utilities for types
+ */
+record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull Types types)
+    implements Declaration.Type {
+
+  @Override
+  public String name() {
+    return type.getSimpleName().toString();
+  }
+
+  @Override
+  public String display() {
+    Deque<String> names = new ArrayDeque<>();
+    Element each = type;
+    while (each instanceof TypeElement current) {
+      names.addFirst(current.getSimpleName().toString());
+      each = current.getEnclosingElement();
+    }
+    return String.join(".", names);
+  }
+
+  @Override
+  public String qualified() {
+    return type.getQualifiedName().toString();
+  }
+
+  @Override
+  public Optional<Declaration.Type> enclosing() {
+    return type.getEnclosingElement() instanceof TypeElement outer
+        ? Optional.of(new Compiled(outer, elements, types))
+        : Optional.empty();
+  }
+
+  @Override
+  public List<Declaration.Type> supertypes() {
+    return types.directSupertypes(type.asType()).stream()
+        .filter(each -> each.getKind() == TypeKind.DECLARED)
+        .map(each -> (TypeElement) ((DeclaredType) each).asElement())
+        .filter(each -> !each.getQualifiedName().contentEquals(Object.class.getCanonicalName()))
+        .<Declaration.Type>map(each -> new Compiled(each, elements, types))
+        .toList();
+  }
+
+  @Override
+  public List<Declaration.Type> nested() {
+    return type.getEnclosedElements().stream()
+        .filter(TypeElement.class::isInstance)
+        .<Declaration.Type>map(each -> new Compiled((TypeElement) each, elements, types))
+        .toList();
+  }
+
+  @Override
+  public List<String> annotations() {
+    return type.getAnnotationMirrors().stream().map(Compiled::qualified).toList();
+  }
+
+  @Override
+  public Optional<Declaration.Values> annotation(@NonNull String annotation) {
+    return type.getAnnotationMirrors().stream()
+        .filter(each -> qualified(each).equals(annotation))
+        .<Declaration.Values>map(each -> new Annotated(each, elements, types))
+        .findFirst();
+  }
+
+  @Override
+  public Optional<Declaration.Use> of() {
+    return type.getInterfaces().stream()
+        .filter(DeclaredType.class::isInstance)
+        .map(DeclaredType.class::cast)
+        .filter(each -> Declaration.Kind.reads(((TypeElement) each.asElement()).getQualifiedName().toString())
+            && !each.getTypeArguments().isEmpty())
+        .<Declaration.Use>map(each -> new Typed(each.getTypeArguments().getFirst(), elements, types))
+        .findFirst();
+  }
+
+  @Override
+  public boolean empty() {
+    return type.getEnclosedElements().isEmpty();
+  }
+
+  /**
+   * Names an annotation by its type's canonical name.
+   */
+  private static String qualified(AnnotationMirror mirror) {
+    return ((TypeElement) mirror.getAnnotationType().asElement()).getQualifiedName().toString();
+  }
+
+  /**
+   * An annotation's values, with defaults: enum constants by name, classes by
+   * canonical name.
+   *
+   * @param mirror   the annotation, as an element carries it
+   * @param elements the compiler's utilities for elements
+   * @param types    the compiler's utilities for types
+   */
+  record Annotated(@NonNull AnnotationMirror mirror, @NonNull Elements elements, @NonNull Types types)
+      implements Declaration.Values {
+
+    @Override
+    public List<String> strings(@NonNull String key) {
+      return values(key).stream()
+          .map(value -> switch (value) {
+            case VariableElement constant -> constant.getSimpleName().toString();
+            case DeclaredType declared -> ((TypeElement) declared.asElement()).getQualifiedName().toString();
+            default -> String.valueOf(value);
+          })
+          .toList();
+    }
+
+    @Override
+    public List<Declaration.Type> types(@NonNull String key) {
+      return values(key).stream()
+          .filter(DeclaredType.class::isInstance)
+          .<Declaration.Type>map(value -> new Compiled((TypeElement) ((DeclaredType) value).asElement(),
+              elements, types))
+          .toList();
+    }
+
+    /**
+     * Returns an element's values, one for a single value, in order for an
+     * array.
+     */
+    private List<Object> values(String key) {
+      return elements.getElementValuesWithDefaults(mirror).entrySet().stream()
+          .filter(entry -> entry.getKey().getSimpleName().contentEquals(key))
+          .findFirst()
+          .<List<Object>>map(entry -> entry.getValue().getValue() instanceof List<?> list
+              ? list.stream().<Object>map(each -> ((AnnotationValue) each).getValue()).toList()
+              : List.of(entry.getValue().getValue()))
+          .orElse(List.of());
+    }
+  }
+
+  /**
+   * A type where it is used, with the annotations written on it.
+   *
+   * @param use      the type as written
+   * @param elements the compiler's utilities for elements
+   * @param types    the compiler's utilities for types
+   */
+  record Typed(@NonNull TypeMirror use, @NonNull Elements elements, @NonNull Types types) implements Declaration.Use {
+
+    @Override
+    public String qualified() {
+      return use instanceof DeclaredType declared
+          ? ((TypeElement) declared.asElement()).getQualifiedName().toString()
+          : use.toString();
+    }
+
+    @Override
+    public Optional<Declaration.Type> type() {
+      return use instanceof DeclaredType declared
+          ? Optional.of(new Compiled((TypeElement) declared.asElement(), elements, types))
+          : Optional.empty();
+    }
+
+    @Override
+    public boolean collared() {
+      return use.getAnnotationMirrors().stream()
+          .anyMatch(each -> Compiled.qualified(each).equals(Collared.class.getCanonicalName()));
+    }
+  }
+}

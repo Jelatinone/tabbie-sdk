@@ -13,6 +13,12 @@
  * <li>{@link cat.tabbie.sdk.meta.action}, {@link cat.tabbie.sdk.meta.attribute}
  * and {@link cat.tabbie.sdk.meta.registry}: actions, and choosing between
  * their contributors, until pass 6.1 retires them</li>
+ * <li>{@link cat.tabbie.sdk.shape}: shapes, the files and folders a type says
+ * something about</li>
+ * <li>{@link cat.tabbie.sdk.moment}: the moments declarations act at, such as
+ * where the lock's files are installed</li>
+ * <li>{@link cat.tabbie.sdk.metatabbie}: what a Cat keeps and wears, such as
+ * its Collars</li>
  * <li>{@link cat.tabbie.sdk.content}: content, and how it is installed</li>
  * <li>{@link cat.tabbie.sdk.distribution}: runtime families, and the files
  * their releases carry</li>
@@ -61,9 +67,12 @@ module cat.tabbie.sdk {
   exports cat.tabbie.sdk.meta.action;
   exports cat.tabbie.sdk.meta.attribute;
   exports cat.tabbie.sdk.meta.registry;
+  exports cat.tabbie.sdk.metatabbie;
+  exports cat.tabbie.sdk.moment;
   exports cat.tabbie.sdk.platform;
   exports cat.tabbie.sdk.registry;
   exports cat.tabbie.sdk.revision;
+  exports cat.tabbie.sdk.shape;
   exports cat.tabbie.sdk.target;
   exports cat.tabbie.sdk.tree;
 }

@@ -11,8 +11,11 @@
  * into the same {@link cat.tabbie.sdk.meta.action.Contributor} and
  * {@link cat.tabbie.sdk.meta.attribute.Conditions} records the registry
  * reads at run time. Each subject's processor holds only its own rules:
- * {@link ActionProcessor} checks every action and its contributions, each
- * against its action's signature, and {@link RegistrationProcessor} what a
- * module registers, writing the registration index listing it.
+ * {@link ShapeProcessor} reads every type as a
+ * {@link cat.tabbie.sdk.registry.Declaration} and checks it by the SDK's
+ * {@link cat.tabbie.sdk.registry.Rules}, {@link ActionProcessor} checks every
+ * action and its contributions, each against its action's signature, and
+ * {@link RegistrationProcessor} what a module registers, writing the
+ * registration index listing it.
  */
 package cat.tabbie.sdk.registry.processor;

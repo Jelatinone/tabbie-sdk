@@ -24,7 +24,8 @@ import lombok.NonNull;
  *
  * <p>
  * Reasons are grouped by what they are about: a {@link Place place} in a tree,
- * the {@link Placement placement} of content, a {@link Change change} that
+ * the {@link Placement placement} of content, a module's
+ * {@link Declaration declarations}, a {@link Change change} that
  * cannot be described, a shape's {@link Content content}, and the
  * {@link Registry registry} of contributions.
  * Every reason states what went wrong as a sentence, and whether the same work
@@ -267,6 +268,422 @@ public sealed interface Reason {
             addresses.stream()
                 .map(Address::shown)
                 .collect(Collectors.joining(", ")));
+      }
+    }
+  }
+
+  /**
+   * A declaration breaks one of the SDK's rules. The processor reports it
+   * while a module compiles, and the registry throws a {@link Violation}
+   * carrying it when it loads a module, so a module compiled without the
+   * processor meets the same rules and messages. Each message names the
+   * declaration within the types enclosing it, says what is wrong, then what
+   * to write.
+   */
+  sealed interface Declaration extends Reason {
+
+    /**
+     * Returns the declaration refused.
+     *
+     * @return its name within the types enclosing it, such as
+     *         {@code Plugin.Plugins.Jars}
+     */
+    @NonNull
+    String declaration();
+
+    /**
+     * A shape redefines another without saying so.
+     *
+     * @param declaration the redefining shape
+     * @param redefined   the shape it redefines
+     */
+    record Unmarked(@NonNull String declaration, @NonNull String redefined) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s redefines %s. Add @Shaped so readers can see it: bare where it stays, with a path where it \
+            moves.""", declaration, redefined);
+      }
+    }
+
+    /**
+     * A bare {@code @Shaped}, which marks a redefinition, on a shape that
+     * redefines nothing.
+     *
+     * @param declaration the shape
+     */
+    record Stray(@NonNull String declaration) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s has @Shaped without a path, which marks a redefinition, but it redefines no shape. Give it a \
+            path.""", declaration);
+      }
+    }
+
+    /**
+     * A redefinition that changes nothing.
+     *
+     * @param declaration the redefining shape
+     * @param redefined   the shape it redefines
+     */
+    record Same(@NonNull String declaration, @NonNull String redefined) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s redefines %s but changes nothing about it, so it says nothing. Give it a path, tracking or an \
+            install, or remove it.""", declaration, redefined);
+      }
+    }
+
+    /**
+     * {@code @Tracked} and {@code @Untracked} together.
+     *
+     * @param declaration the shape
+     */
+    record Torn(@NonNull String declaration) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("%s has @Tracked and @Untracked. Keep one.", declaration);
+      }
+    }
+
+    /**
+     * {@code @Tracked} or {@code @Untracked} where it changes nothing.
+     *
+     * @param declaration the shape
+     * @param marker      the marker written, {@code Tracked} or
+     *                    {@code Untracked}
+     * @param why         what decided it already, as a clause
+     */
+    record Idle(@NonNull String declaration, @NonNull String marker, @NonNull String why) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("%s has @%s, but %s, so it says nothing. Remove @%s.", declaration, marker, why,
+            marker);
+      }
+    }
+
+    /**
+     * A path part that leaves where the shape is declared, or is not one
+     * plain name: empty, {@code .}, {@code ..}, or holding a separator.
+     *
+     * @param declaration the shape
+     * @param path        its path, its parts joined by slashes
+     * @param part        the part refused
+     */
+    record Escape(@NonNull String declaration, @NonNull String path, @NonNull String part) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's path "%s" has "%s". A path stays inside where it's declared, so each part must be a plain \
+            name.""", declaration, path, part);
+      }
+    }
+
+    /**
+     * {@code ...} for folders in between, which 1.0 does not support.
+     *
+     * @param declaration the shape
+     * @param path        its path, its parts joined by slashes
+     */
+    record Deep(@NonNull String declaration, @NonNull String path) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's path "%s" has "..." for folders in between, which 1.0 doesn't support. Declare each folder as \
+            a shape and nest them.""", declaration, path);
+      }
+    }
+
+    /**
+     * A {@code %s} where it means nothing.
+     */
+    sealed interface Wild extends Declaration {
+
+      /**
+       * Returns the shape's path.
+       *
+       * @return its parts, joined by slashes
+       */
+      @NonNull
+      String path();
+
+      /**
+       * A {@code %} format other than {@code %s}.
+       *
+       * @param declaration the shape
+       * @param path        its path, its parts joined by slashes
+       */
+      record Format(@NonNull String declaration, @NonNull String path) implements Wild {
+
+        @Override
+        public String message() {
+          return String.format("%s's path \"%s\" has a %% format other than %%s. Only %%s is allowed.", declaration,
+              path);
+        }
+      }
+
+      /**
+       * More than one {@code %s}.
+       *
+       * @param declaration the shape
+       * @param path        its path, its parts joined by slashes
+       */
+      record Many(@NonNull String declaration, @NonNull String path) implements Wild {
+
+        @Override
+        public String message() {
+          return String.format("%s's path \"%s\" has more than one %%s. A shape takes one.", declaration, path);
+        }
+      }
+
+      /**
+       * A {@code %s} before the last part.
+       *
+       * @param declaration the shape
+       * @param path        its path, its parts joined by slashes
+       */
+      record Early(@NonNull String declaration, @NonNull String path) implements Wild {
+
+        @Override
+        public String message() {
+          return String.format("""
+              %s has %%s before the last part of "%s". Only the last part takes %%s, so declare that folder as a \
+              shape and nest this one in it.""", declaration, path);
+        }
+      }
+    }
+
+    /**
+     * A shape holding many whose path has no {@code %s} to tell them apart.
+     *
+     * @param declaration the shape
+     * @param kind        the kind it extends, such as {@code Shaped.Files}
+     * @param path        its path, its parts joined by slashes
+     */
+    record Tame(@NonNull String declaration, @NonNull String kind, @NonNull String path) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("%s extends %s, so its path needs %%s in the last part, such as \"%s/%%s\".",
+            declaration, kind, path);
+      }
+    }
+
+    /**
+     * {@code @Collared} on a list without its two {@code %s}: the Collar's
+     * name before the last part, and each element's in it.
+     *
+     * @param declaration the shape
+     * @param element     what each element is, {@code file} or
+     *                    {@code folder}
+     * @param example     a path it could have, its parts joined by
+     *                    {@code ", "} in quotes
+     */
+    record Herd(@NonNull String declaration, @NonNull String element, @NonNull String example)
+        implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s has @Collared on a list, so its path needs two %%s: the Collar's name in a folder before the last \
+            part, and each %s's in the last, such as {%s}.""", declaration, element, example);
+      }
+    }
+
+    /**
+     * {@code @Collared} on one node with no {@code %s} for the Collar's
+     * name, so every Collar's would be at the same path.
+     *
+     * @param declaration the shape
+     * @param example     a path part it could have
+     */
+    record Nameless(@NonNull String declaration, @NonNull String example) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s has @Collared, so it needs its own @Shaped with one %%s for the Collar's name, such as "%s".""",
+            declaration, example);
+      }
+    }
+
+    /**
+     * A Collar's part moved without {@code @Collared}, so its {@code %s}
+     * would not read as the Collar's name.
+     *
+     * @param declaration the shape
+     * @param redefined   the Collar's part it moves
+     */
+    record Unsaid(@NonNull String declaration, @NonNull String redefined) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s gives %s a path of its own, and %s is part of each Collar. Add @Collared, so %%s reads as the \
+            Collar's name.""", declaration, redefined, redefined);
+      }
+    }
+
+    /**
+     * {@code @Collared} inside what is already one per Collar.
+     *
+     * @param declaration the shape
+     * @param around      what it is laid out inside
+     * @param collar      whether that is a Collar, rather than a collared shape
+     */
+    record Enclosed(@NonNull String declaration, @NonNull String around, boolean collar) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("%s is inside %s, which is %s, so it's already part of each Collar. Remove @Collared.",
+            declaration, around, collar ? "a Collar" : "collared");
+      }
+    }
+
+    /**
+     * {@code Of<@Collared F>} on one file or folder, where {@code @Collared}
+     * belongs on the shape.
+     *
+     * @param declaration the shape
+     * @param node        what it is, {@code file} or {@code folder}
+     */
+    record Single(@NonNull String declaration, @NonNull String node) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s puts @Collared on the type it reads, but it's one %s. Put @Collared on the shape itself, with %%s \
+            in its path for the Collar's name.""", declaration, node);
+      }
+    }
+
+    /**
+     * Folders read as a Collar without saying each is one per Collar.
+     *
+     * @param declaration the shape
+     * @param collar      the Collar it reads
+     * @param many        whether it holds many folders
+     */
+    record Uncollared(@NonNull String declaration, @NonNull String collar, boolean many) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return many
+            ? String.format("""
+                %s holds folders read as %s, a Collar, so each one is a Collar. Write \
+                Shaped.Folders.Of<@Collared %s>.""", declaration, collar, collar)
+            : String.format("""
+                %s is a folder read as %s, a Collar, so it's a Collar's. Add @Collared, with %%s in its path for \
+                the Collar's name.""", declaration, collar);
+      }
+    }
+
+    /**
+     * A file named with the extension its form adds itself.
+     *
+     * @param declaration the shape
+     * @param file        the last part of its path, as written
+     * @param form        the form it reads
+     * @param fix         what to write instead
+     */
+    record Doubled(@NonNull String declaration, @NonNull String file, @NonNull String form, @NonNull String fix)
+        implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("%s names its file %s, but %s adds the extension itself. Write %s.", declaration, file,
+            form, fix);
+      }
+    }
+
+    /**
+     * A strict extension the shape's form does not read.
+     *
+     * @param declaration the shape
+     * @param extension   the extension asked for
+     * @param form        the form it reads
+     * @param reads       the extensions the form reads, in order
+     */
+    record Foreign(
+        @NonNull String declaration,
+        @NonNull String extension,
+        @NonNull String form,
+        @NonNull List<String> reads) implements Declaration {
+
+      /**
+       * Copies the extensions.
+       */
+      public Foreign {
+        reads = List.copyOf(reads);
+      }
+
+      @Override
+      public String message() {
+        List<String> dotted = reads.stream().map(each -> String.format(".%s", each)).toList();
+        String listed = dotted.size() == 1
+            ? dotted.getFirst()
+            : String.format("%s and %s", String.join(", ", dotted.subList(0, dotted.size() - 1)), dotted.getLast());
+        return String.format("%s asks for .%s, but its form, %s, reads %s. Use one of those, or a form that reads .%s.",
+            declaration, extension, form, listed, extension);
+      }
+    }
+
+    /**
+     * {@code Of<F>} where {@code F} is neither a form nor a Collar.
+     *
+     * @param declaration the shape
+     * @param type        the type it reads
+     */
+    record Unread(@NonNull String declaration, @NonNull String type) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s reads %s, which is neither a form nor a Collar. Read a type extending Form, or one extending \
+            Collar.""", declaration, type);
+      }
+    }
+
+    /**
+     * {@code @Applies(to)} naming a distribution no module registers, so it
+     * would never apply. Only the registry, which sees every module, finds
+     * it.
+     *
+     * @param declaration the declaration carrying {@code @Applies}
+     * @param distribution the identifier it names
+     */
+    record Unknown(@NonNull String declaration, @NonNull String distribution) implements Declaration {
+
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s applies to %s, which no module registers. Name a registered distribution, or register one by that \
+            identifier.""", declaration, distribution);
       }
     }
   }

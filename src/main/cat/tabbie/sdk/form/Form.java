@@ -1,6 +1,11 @@
 package cat.tabbie.sdk.form;
 
 import java.io.IOException;
+import java.lang.annotation.Documented;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Refusal;
@@ -30,7 +35,8 @@ import lombok.experimental.FieldDefaults;
  * SDK ships {@link Text}, the line view a
  * {@link cat.tabbie.sdk.revision.Revision.Diff Diff} reads through,
  * {@link Json} and {@link Archive}; other formats live in the modules that
- * read them.
+ * read them. A form names the file extensions it reads with
+ * {@link Extension}, so the shapes reading it name their files without one.
  */
 @AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
@@ -49,6 +55,26 @@ public abstract class Form {
   @NonNull
   public Shape shape() {
     return shape;
+  }
+
+  /**
+   * Names the file extensions a form reads, without their dots. The first is
+   * the one a file Tabbie creates in the form gets. A shape reading the form
+   * names its file without the extension, and may ask for another one it
+   * reads with {@code @Shaped(extension)}. A form reading a folder names
+   * none.
+   */
+  @Documented
+  @Retention(RetentionPolicy.RUNTIME)
+  @Target(ElementType.TYPE)
+  public @interface Extension {
+
+    /**
+     * Returns the extensions the form reads, the one Tabbie writes first.
+     *
+     * @return the extensions, at least one, such as {@code json}
+     */
+    String[] value();
   }
 
   /**

@@ -1,2 +1,3 @@
 cat.tabbie.sdk.registry.processor.ActionProcessor
 cat.tabbie.sdk.registry.processor.RegistrationProcessor
+cat.tabbie.sdk.registry.processor.ShapeProcessor

@@ -56,7 +56,7 @@ import lombok.experimental.NonFinal;
  */
 @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
 public abstract sealed class Processor extends AbstractProcessor
-    permits ActionProcessor, RegistrationProcessor {
+    permits ActionProcessor, RegistrationProcessor, ShapeProcessor {
 
   /**
    * Canonical names of the annotations the processor reads, or {@code *} for

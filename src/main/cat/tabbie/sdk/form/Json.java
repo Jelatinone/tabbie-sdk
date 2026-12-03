@@ -22,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
  * documents extend it in the modules that read them, as a pack's manifest
  * does.
  */
+@Form.Extension("json")
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class Json extends Form {
 

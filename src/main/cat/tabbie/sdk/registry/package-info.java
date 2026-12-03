@@ -4,6 +4,7 @@
  * its identifier too. While a module compiles, its processor lists those
  * types, and every type declaring a contribution, in the module's
  * {@link Registration} index, and core reads every module's index into a
- * {@link Registry}.
+ * {@link Registry}. A {@link Declaration} is how one declared type is read,
+ * and the SDK's {@link Rules} check it.
  */
 package cat.tabbie.sdk.registry;
