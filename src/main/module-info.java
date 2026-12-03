@@ -9,7 +9,8 @@
  * The packages divide the SDK by concern:
  * <ul>
  * <li>{@link cat.tabbie.sdk.registry}: registration, and the registry reading
- * every module's distributions, content families and contributions</li>
+ * every module's distributions, content families, shapes and contributions,
+ * reading each declaration and checking it by the SDK's rules</li>
  * <li>{@link cat.tabbie.sdk.meta.action}, {@link cat.tabbie.sdk.meta.attribute}
  * and {@link cat.tabbie.sdk.meta.registry}: actions, and choosing between
  * their contributors, until pass 6.1 retires them</li>
@@ -19,13 +20,14 @@
  * where the lock's files are installed</li>
  * <li>{@link cat.tabbie.sdk.metatabbie}: what a Cat keeps and wears, such as
  * its Collars</li>
- * <li>{@link cat.tabbie.sdk.content}: content, and how it is installed</li>
+ * <li>{@link cat.tabbie.sdk.content}: content, and the families it belongs
+ * to</li>
  * <li>{@link cat.tabbie.sdk.distribution}: runtime families, and the files
  * their releases carry</li>
  * <li>{@link cat.tabbie.sdk.target}: game versions, the targets content is
  * installed on, and which targets a declaration applies to</li>
- * <li>{@link cat.tabbie.sdk.tree}: shapes, their leases and rules,
- * addresses and namespaces</li>
+ * <li>{@link cat.tabbie.sdk.tree}: places in a tree, their leases and rules,
+ * and addresses</li>
  * <li>{@link cat.tabbie.sdk.failure}: why work fails, and the violations and
  * refusals carrying the reason</li>
  * <li>{@link cat.tabbie.sdk.revision}: descriptions of change, the deferred

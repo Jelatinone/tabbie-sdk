@@ -23,23 +23,17 @@ import lombok.NonNull;
  * Every action has the same shape, so a new action is only an annotation
  * marked with this one, which names its {@link #value() signature}:
  * <ul>
- * <li>An action whose contributions may act in different places declares
- * {@code Closure value() default Closure.ROOT}, where each acts, and the
- * registry checks every release places what each acts beneath; one that
- * declares none always acts in the root. Annotations inherit nothing, so each
- * action declares it itself.</li>
  * <li>Each contribution has the action's signature: an instance method takes
  * the action's context, a {@link Context} with the action's own parts added,
  * acting on the type declaring it; a static method takes the type it acts on,
  * then the context. An action acting on types rather than on instances, such
- * as a place, has a signature taking only its context: its contributions are
+ * as a start, has a signature taking only its context: its contributions are
  * static, and act on the type declaring them or on the one their
  * {@link cat.tabbie.sdk.meta.attribute.Subject Subject} names. Methods can
  * then not be overloaded, so they are named apart:
- * {@code <action><Qualifier>}, followed by their closure for an action that
- * declares one, and for versioned contributions by their bounds, such as
- * {@code install}, {@code installUnpacked}, {@code placeNamespaces} or
- * {@code install_1_20_5to26_3}.</li>
+ * {@code <action><Qualifier>}, and for versioned contributions followed by
+ * their bounds, such as {@code start}, {@code startServer} or
+ * {@code start_1_20_5to26_3}.</li>
  * <li>Each method carrying it is read into a {@link Contributor}, and the
  * contributors of one action to one subject in a type, by one key, are checked
  * together as a {@link Coverage}: no two apply to one version of a target,

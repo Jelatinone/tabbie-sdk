@@ -2,7 +2,6 @@ package cat.tabbie.sdk.failure;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -24,8 +23,7 @@ import lombok.NonNull;
  *
  * <p>
  * Reasons are grouped by what they are about: a {@link Place place} in a tree,
- * the {@link Placement placement} of content, a module's
- * {@link Declaration declarations}, a {@link Change change} that
+ * a module's {@link Declaration declarations}, a {@link Change change} that
  * cannot be described, a shape's {@link Content content}, and the
  * {@link Registry registry} of contributions.
  * Every reason states what went wrong as a sentence, and whether the same work
@@ -200,74 +198,6 @@ public sealed interface Reason {
       @Override
       public String message() {
         return String.format("%s changed since it was described: it holds %s.", address.shown(), found.phrase());
-      }
-    }
-  }
-
-  /**
-   * Content has nowhere, or no single place, to go.
-   */
-  sealed interface Placement extends Reason {
-
-    /**
-     * Returns the type of the content.
-     *
-     * @return content type
-     */
-    @NonNull
-    Class<?> type();
-
-    /**
-     * Content is placed where no rule accepts its type.
-     *
-     * @param address address of the placement
-     * @param type    type of the content
-     */
-    record Unaccepted(@NonNull Address address, @NonNull Class<?> type) implements Placement {
-
-      @Override
-      public String message() {
-        return String.format("Nothing at %s accepts %s.", address.shown(), type.getSimpleName());
-      }
-    }
-
-    /**
-     * No place accepts content of a type, so there is nowhere to put it.
-     *
-     * @param type type of the content
-     */
-    record Unplaced(@NonNull Class<?> type) implements Placement {
-
-      @Override
-      public String message() {
-        return String.format("No place accepts %s.", type.getSimpleName());
-      }
-    }
-
-    /**
-     * Several places accept content of a type, where the work placing it
-     * required exactly one.
-     *
-     * @param type      type of the content
-     * @param addresses immutable addresses of the accepting directories, in
-     *                  declaration order
-     */
-    record Ambiguous(@NonNull Class<?> type, @NonNull List<Address> addresses) implements Placement {
-
-      /**
-       * Copies the addresses.
-       */
-      public Ambiguous {
-        addresses = List.copyOf(addresses);
-      }
-
-      @Override
-      public String message() {
-        return String.format("Several places accept %s: %s.",
-            type.getSimpleName(),
-            addresses.stream()
-                .map(Address::shown)
-                .collect(Collectors.joining(", ")));
       }
     }
   }
@@ -952,29 +882,18 @@ public sealed interface Reason {
     }
 
     /**
-     * A release is incomplete: it has no place for something it holds, or
-     * that one of the contributors applying to it acts on or beneath, so core
-     * would have nowhere to put it. Placing finds the same lack later, as
-     * {@link Placement.Unplaced}; the registry finds it when it checks the
-     * release.
+     * A release is incomplete: no {@code @Install} shape of its distribution
+     * applies to it, so core would have nowhere to put what it holds. The
+     * registry finds it when it checks the release.
      *
-     * @param release     the release, by its canonical coordinates
-     * @param type        the type no place applies to, by name
-     * @param contributor the contributor acting on or beneath it, such as
-     *                    {@code @Install Mod.install(Install.Context)}, or
-     *                    empty when the release holds it
+     * @param release the release, by its canonical coordinates
+     * @param type    the type of what it holds, by name
      */
-    record Incomplete(
-        @NonNull String release,
-        @NonNull String type,
-        @NonNull Optional<String> contributor) implements Registry {
+    record Incomplete(@NonNull String release, @NonNull String type) implements Registry {
 
       @Override
       public String message() {
-        return contributor
-            .map(acting -> String.format("%s is incomplete: it places no %s, which %s acts on or beneath.", release,
-                type, acting))
-            .orElseGet(() -> String.format("%s is incomplete: it places no %s, which it holds.", release, type));
+        return String.format("%s is incomplete: no @Install shape applying to it takes its %s.", release, type);
       }
     }
 

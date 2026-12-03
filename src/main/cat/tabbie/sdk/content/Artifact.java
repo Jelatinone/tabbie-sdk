@@ -3,19 +3,11 @@ package cat.tabbie.sdk.content;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-import cat.tabbie.sdk.catalog.Addon;
 import cat.tabbie.sdk.catalog.Coordinate;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Release;
-import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.meta.action.Install;
-import cat.tabbie.sdk.meta.action.Place;
-import cat.tabbie.sdk.meta.registry.Contributions;
 import cat.tabbie.sdk.meta.registry.Registrable;
-import cat.tabbie.sdk.target.Compatibility;
-import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Parity;
 import cat.tabbie.sdk.target.Target;
 import cat.tabbie.sdk.tree.Shape;
@@ -23,14 +15,11 @@ import lombok.NonNull;
 
 /**
  * Provider-described content of a family: a type of it a module registers.
- * Where a family's content goes is contributed for it by
- * {@link cat.tabbie.sdk.meta.action.Place Place} methods, and how it is
- * installed there by {@link cat.tabbie.sdk.meta.action.Install Install}
- * methods, which receive the artifact's source at their head and describe
- * changes without writing to the Cat's files. The
- * {@link cat.tabbie.sdk.registry.Registry registry} chooses between them
- * for a target, and an artifact {@link Registry Registry} is the typed view
- * saying what a distribution supports. File coordinates identify the exact
+ * Where a family's content goes is said by its shapes: an
+ * {@link cat.tabbie.sdk.moment.Install @Install} shape nested in the family
+ * takes each artifact's file, and the
+ * {@link cat.tabbie.sdk.registry.Registry registry} reads them to say
+ * where a family is supported. File coordinates identify the exact
  * provider-scoped payload; relations name catalog coordinates at any level,
  * matched by {@link Coordinate#includes(Coordinate)}.
  */
@@ -151,9 +140,9 @@ public interface Artifact extends Release.Payload {
   /**
    * What every content family declares about an artifact, as its provider
    * describes it. Whether a declared target supports the artifact's family
-   * depends on the installs and places core has loaded, so it is not checked
-   * here: core decides it while resolving, through
-   * {@link Registry#compatibility(Artifact, Target)}.
+   * depends on the shapes core has loaded, so it is not checked here: core
+   * decides it while resolving, through
+   * {@link cat.tabbie.sdk.registry.Registry#compatibility(Artifact, Target)}.
    *
    * @param coordinates  exact provider file coordinates
    * @param artifactName non-blank display name
@@ -248,98 +237,6 @@ public interface Artifact extends Release.Payload {
      * @param coordinate embedded coordinate
      */
     record Embedded(@NonNull Coordinate coordinate) implements Relation {
-    }
-  }
-
-  /**
-   * Every content family the loaded modules register, and the installs and
-   * places they contribute, against the distributions targets are named in.
-   * What a distribution supports is derived from them: a family is supported
-   * where one of its installs and one of its places apply.
-   *
-   * @param distributions the distributions targets are named in
-   * @param families      every registered content family
-   * @param installs      every contributed install, and the precedence
-   *                      between them
-   * @param places        every contributed place, and the precedence between
-   *                      them
-   */
-  record Registry(
-      @NonNull Distribution.Registry distributions,
-      @NonNull Set<Class<? extends Artifact>> families,
-      @NonNull Contributions<Install.Signature> installs,
-      @NonNull Contributions<Place.Signature> places) {
-
-    /**
-     * Copies the families.
-     */
-    public Registry {
-      families = Set.copyOf(families);
-    }
-
-    /**
-     * Whether a distribution supports a family in an environment: whether an
-     * install and a place of the family both apply to the distribution there,
-     * in some version on some platform. Which would be chosen does not matter
-     * here, only that one of each applies.
-     *
-     * @param distribution distribution of a target
-     * @param environment  environment of the target
-     * @param family       family or concrete type of an artifact
-     * @return whether the target can install it
-     */
-    public boolean supports(
-        @NonNull Identity<Distribution> distribution,
-        @NonNull Environment environment,
-        @NonNull Class<? extends Artifact> family) {
-      Set<String> names = distributions.names(distribution);
-      return Stream.of(installs, places).allMatch(contributions -> contributions.contributions().stream()
-          .map(Contributions.Contributed::contributor)
-          .filter(contributor -> contributor.conditions().regions().stream()
-              .anyMatch(region -> region.appliesTo(names) && region.appliesTo(environment)))
-          .anyMatch(contributor -> family.isAssignableFrom(contributor.subject())
-              || contributor.subject().isAssignableFrom(family)));
-    }
-
-    /**
-     * Assesses an artifact against a target: unsupported when the target's
-     * distribution does not {@link #supports support} its family there,
-     * supported when the artifact also declares the target, and unknown
-     * otherwise. No compatibility between runtime forks is inferred.
-     *
-     * @param artifact artifact to assess
-     * @param target   target to assess it against
-     * @return structural rejection, declared support, or unknown support
-     */
-    public Compatibility compatibility(@NonNull Artifact artifact, @NonNull Target target) {
-      if (!supports(target.distribution(), target.environment(), artifact.getClass())) {
-        return Compatibility.UNSUPPORTED;
-      }
-      return artifact.targets().stream().anyMatch(candidate -> candidate.match(target))
-          ? Compatibility.SUPPORTED
-          : Compatibility.UNKNOWN;
-    }
-
-    /**
-     * Assesses an addon build against a target: unsupported when one of its
-     * artifacts is, supported when the build advertises the target and every
-     * artifact is supported there, and unknown otherwise.
-     *
-     * @param build  build to assess
-     * @param target target to assess it against
-     * @return structural rejection, declared support, or unknown support
-     */
-    public Compatibility compatibility(@NonNull Addon.Build build, @NonNull Target target) {
-      Set<Compatibility> assessments = build.content().stream()
-          .map(artifact -> compatibility(artifact, target))
-          .collect(Collectors.toSet());
-      if (assessments.contains(Compatibility.UNSUPPORTED)) {
-        return Compatibility.UNSUPPORTED;
-      }
-      return build.targets().stream().anyMatch(candidate -> candidate.match(target))
-          && assessments.stream().allMatch(result -> result == Compatibility.SUPPORTED)
-              ? Compatibility.SUPPORTED
-              : Compatibility.UNKNOWN;
     }
   }
 }

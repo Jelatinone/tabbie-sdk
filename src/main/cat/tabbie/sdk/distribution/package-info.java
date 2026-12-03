@@ -3,10 +3,10 @@
  * is a family, such as the vanilla game, a mod loader, or a plugin server: an
  * interface a module registers by its {@link Identity}, never
  * instantiated, related to others by what it extends, such as the base every
- * distribution of a game extends, which gives them the permissions and places
- * they share. A {@link Distributable} is one
- * file of a distribution's release, placed where the
- * {@link cat.tabbie.sdk.meta.action.Place place} for its type says.
+ * distribution of a game extends, which gives them the shapes they share. A
+ * {@link Distributable} is one file of a distribution's release, installed
+ * where its distribution's {@link cat.tabbie.sdk.moment.Install @Install}
+ * shape says.
  *
  * <p>
  * Installing a distributable captures only its own content: it never downloads

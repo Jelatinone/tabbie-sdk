@@ -18,11 +18,9 @@ import lombok.NonNull;
 /**
  * A place beneath a root on a plate: a file or a directory at its own
  * {@link Address}, whether or not anything exists there. A node reports the
- * {@link Rule rules} declared at its place, which core composes from the
- * {@link cat.tabbie.sdk.meta.action.Base @Base} and
- * {@link cat.tabbie.sdk.meta.action.Place @Place} contributions applying to
- * the Cat: the permissions they give are checked while a change is described
- * here, and again when a lease carries it out.
+ * {@link Rule rules} declared at its place, which core composes for the Cat:
+ * the permissions they give are checked while a change is described here,
+ * and again when a lease carries it out.
  *
  * <p>
  * A {@link cat.tabbie.sdk.revision.Plate Plate} implements the nodes of its
@@ -32,9 +30,8 @@ import lombok.NonNull;
  * nodes as images, and carried out only through the {@link Lease leases}
  * nodes grant. A plate implements only each node's {@link #address()},
  * {@link #parent()}, {@link #state()} and {@link #rules()}, a directory's
- * {@link Directory#children() children}, the places it
- * {@link Directory#file(Address) names} and the declared places it
- * {@link Directory#find(Class) finds}, and a file's
+ * {@link Directory#children() children} and the places it
+ * {@link Directory#file(Address) names}, and a file's
  * {@link Shape.File#describe() description} and leases; everything else here
  * follows from those. Plates' nodes are safe for concurrent use.
  */
@@ -46,7 +43,7 @@ public sealed interface Node extends Shape permits Node.File, Node.Directory {
 
   /**
    * Returns the rules declared at this place, as core composed them: the
-   * permissions given here and, for a directory, the types it accepts.
+   * permissions given here.
    *
    * @return immutable rules, empty where nothing is declared
    */
@@ -258,29 +255,6 @@ public sealed interface Node extends Shape permits Node.File, Node.Directory {
     }
 
     /**
-     * Whether this directory accepts content of a type.
-     *
-     * @param type type of the content to place
-     * @return true when one of its {@link Rule.Accepts} rules accepts the type
-     */
-    default boolean accepts(@NonNull Class<?> type) {
-      return rules().stream()
-          .anyMatch(rule -> rule instanceof Rule.Accepts accepts && accepts.accepts(type));
-    }
-
-    /**
-     * Finds the declared directories that accept content of a type, this one
-     * and those beneath it, whether or not they exist yet, a directory before
-     * those beneath it. Only core knows which places it declared beneath a
-     * directory, so it implements this.
-     *
-     * @param type type of the content to place
-     * @return the accepting directories, possibly none
-     */
-    @NonNull
-    Accepting find(@NonNull Class<?> type);
-
-    /**
      * Describes copying a shape into this directory, from any tree: a file
      * lands under its own name, and a directory's contents land beneath this
      * one, merging with what is described here. Each file's image is made from
@@ -363,61 +337,6 @@ public sealed interface Node extends Shape permits Node.File, Node.Directory {
         images.forEach(image -> placed.put(image.address(), image));
       }
       return Set.copyOf(placed.values());
-    }
-  }
-
-  /**
-   * The declared directories that accept one type of content, as
-   * {@link Directory#find(Class)} found them. Several directories may accept
-   * the same type: work placing the content picks among them, or requires
-   * {@link #unique() exactly one}.
-   *
-   * @param type        type of the content to place
-   * @param directories accepting directories, possibly none
-   */
-  record Accepting(@NonNull Class<?> type, @NonNull List<Node.Directory> directories) {
-
-    /**
-     * Copies the directories, and checks that each accepts the type and is
-     * listed once.
-     *
-     * @throws Violation                with {@link Reason.Placement.Unaccepted}
-     *                                  when a directory does not accept the
-     *                                  type
-     * @throws IllegalArgumentException when a directory is listed twice
-     */
-    public Accepting {
-      directories = List.copyOf(directories);
-      for (Node.Directory directory : directories) {
-        if (!directory.accepts(type)) {
-          throw new Violation(new Reason.Placement.Unaccepted(directory.address(), type));
-        }
-      }
-      if (directories.stream().map(Node::address).distinct().count() != directories.size()) {
-        throw new IllegalArgumentException("An accepting directory is listed only once.");
-      }
-    }
-
-    /**
-     * Requires exactly one accepting directory, for work that places content
-     * the same way wherever the Cat puts it.
-     *
-     * @return the only accepting directory
-     * @throws Violation with {@link Reason.Placement.Unplaced} when no
-     *                   directory accepts the type
-     * @throws Violation with {@link Reason.Placement.Ambiguous} when several do
-     */
-    @NonNull
-    public Node.Directory unique() {
-      if (directories.isEmpty()) {
-        throw new Violation(new Reason.Placement.Unplaced(type));
-      }
-      if (directories.size() > 1) {
-        throw new Violation(new Reason.Placement.Ambiguous(type, directories.stream()
-            .map(Node::address)
-            .toList()));
-      }
-      return directories.getFirst();
     }
   }
 }

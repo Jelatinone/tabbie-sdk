@@ -1,12 +1,9 @@
 package cat.tabbie.sdk.distribution;
 
-import java.io.IOException;
 import java.util.Set;
 
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Release;
-import cat.tabbie.sdk.meta.action.Action;
-import cat.tabbie.sdk.revision.Image;
 import cat.tabbie.sdk.target.Platform;
 import cat.tabbie.sdk.target.Target;
 import cat.tabbie.sdk.tree.Shape;
@@ -14,10 +11,10 @@ import lombok.NonNull;
 
 /**
  * One file of an exact distribution release, such as a server jar or a loader
- * profile. {@link #install} describes the images that place it, where the
- * {@link cat.tabbie.sdk.meta.action.Place place} for its type says. Installing
- * a distributable captures only its own content: it never downloads runtimes,
- * runs other installers, or starts processes. How a Cat running the release
+ * profile. Its distribution's {@link cat.tabbie.sdk.moment.Install @Install}
+ * shape says where it goes. Installing a distributable takes only its own
+ * content: it never downloads runtimes, runs other installers, or starts
+ * processes. How a Cat running the release
  * starts, stops and holds its saving is its distribution's
  * {@link cat.tabbie.sdk.meta.action.Start Start},
  * {@link cat.tabbie.sdk.meta.action.Stop Stop} and
@@ -86,23 +83,6 @@ public interface Distributable extends Release.Payload {
   default boolean supports(@NonNull Target target, @NonNull Platform platform) {
     return targets().stream().anyMatch(candidate -> candidate.match(target))
         && (platforms().isEmpty() || platforms().contains(platform));
-  }
-
-  /**
-   * Places the source as one file, named after it, at the context's head: the
-   * directory the {@link cat.tabbie.sdk.meta.action.Place place} for this
-   * distributable's type returns, where a start finds it again. Whoever
-   * installs chooses the distributable that {@link #supports} the target while
-   * resolving; installing does not ask again.
-   *
-   * @param context its head, the directory accepting this distributable's
-   *                type
-   * @return images placing it
-   * @throws IOException when the source cannot be described
-   */
-  @NonNull
-  default Set<Image<?>> install(@NonNull Action.Context context) throws IOException {
-    return context.head().receive(source());
   }
 
   /**

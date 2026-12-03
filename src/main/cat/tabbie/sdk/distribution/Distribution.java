@@ -35,11 +35,12 @@ import lombok.NonNull;
 
 /**
  * A runtime family, such as the vanilla game, a mod loader or a plugin server,
- * declared as an interface that is never instantiated. What content it
- * supports follows from the installs and places contributed for each content
- * family, which a {@link cat.tabbie.sdk.content.Artifact.Registry} derives,
- * and where content goes is declared by those
- * {@link cat.tabbie.sdk.meta.action.Place places}. Version resolution,
+ * declared as an interface that is never instantiated. It is the root of a
+ * Cat: the {@link cat.tabbie.sdk.shape.Shaped shapes} nested in it are paths
+ * from the Cat's folder, and its build goes where its
+ * {@link cat.tabbie.sdk.moment.Install @Install} shape says. What content it
+ * supports follows from each content family's install shapes, which the
+ * {@link cat.tabbie.sdk.registry.Registry registry} reads. Version resolution,
  * installation conflicts, filesystem observations and deployment belong to
  * core.
  *

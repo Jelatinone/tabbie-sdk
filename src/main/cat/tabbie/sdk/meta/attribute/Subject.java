@@ -8,9 +8,9 @@ import java.lang.annotation.Target;
 
 /**
  * Names the type a contribution acts on, when it is not the type declaring
- * it: a distribution's place for namespaces is
- * {@code @Place @Subject(Namespace.class)}. Only a contribution to an action
- * acting on types, such as a place or a base, names one, since nothing else
+ * it, such as {@code @Start @Subject(Vanilla.class)} on a group's start.
+ * Only a contribution to an action acting on types, such as a start, names
+ * one, since nothing else
  * says what it acts on. An instance method acts on the type declaring it, and
  * a static contribution to an action acting on instances takes what it acts
  * on as its first parameter, whose type is its subject.

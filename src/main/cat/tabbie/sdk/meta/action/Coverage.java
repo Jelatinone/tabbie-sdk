@@ -37,7 +37,7 @@ import lombok.NonNull;
  *                      compiling or once loaded
  * @param <Call>        how the contributions' method is held, as read while
  *                      compiling or once loaded
- * @param action        the action as written, such as {@code @Install}
+ * @param action        the action as written, such as {@code @Start}
  * @param contributions its contributions, in the order they are declared
  */
 public record Coverage<Subject, Call>(

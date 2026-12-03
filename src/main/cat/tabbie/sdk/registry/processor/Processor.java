@@ -30,7 +30,6 @@ import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
 
 import cat.tabbie.sdk.meta.action.Action;
-import cat.tabbie.sdk.meta.action.Closure;
 import cat.tabbie.sdk.meta.action.Contributor;
 import cat.tabbie.sdk.meta.action.Key;
 import cat.tabbie.sdk.meta.attribute.Conditions;
@@ -122,19 +121,17 @@ public abstract sealed class Processor extends AbstractProcessor
 
   /**
    * Reads a method contributing an action, as the registry reads it at run
-   * time: the type it acts on, the targets it applies to, where it acts, and
-   * its key.
+   * time: the type it acts on, the targets it applies to, and its key.
    *
    * @param method method carrying the action
    * @param action the action, as the method carries it
    * @return the contributor, holding the method's element
-   * @throws IllegalArgumentException when a declaration is malformed, or the
-   *                                  action does not declare where it acts
+   * @throws IllegalArgumentException when a declaration is malformed
    */
   protected Contributor<TypeElement, ExecutableElement> contributor(
       @NonNull ExecutableElement method,
       @NonNull AnnotationMirror action) {
-    return new Contributor<>(name(method), subject(method), conditions(method), closure(action), key(action), method);
+    return new Contributor<>(name(method), subject(method), conditions(method), key(action), method);
   }
 
   /**
@@ -197,32 +194,6 @@ public abstract sealed class Processor extends AbstractProcessor
     return ElementFilter.methodsIn(action.getEnclosedElements()).stream()
         .filter(element -> mirror(element, Key.class).isPresent())
         .toList();
-  }
-
-  /**
-   * Returns where a contribution acts: its action's {@code value} element, a
-   * {@link Closure}, as written or by default, or the root for an action that
-   * declares none.
-   *
-   * @param action the action, as a method carries it
-   * @return where it acts
-   * @throws IllegalArgumentException when the action's value is not a
-   *                                  closure
-   */
-  protected Closure closure(@NonNull AnnotationMirror action) {
-    Optional<AnnotationValue> value = element(action, "value");
-    if (value.isEmpty()) {
-      return Closure.ROOT;
-    }
-    return value
-        .map(AnnotationValue::getValue)
-        .filter(VariableElement.class::isInstance)
-        .map(constant -> ((VariableElement) constant).getSimpleName().toString())
-        .filter(name -> Stream.of(Closure.values()).anyMatch(closure -> closure.name().equals(name)))
-        .map(Closure::valueOf)
-        .orElseThrow(() -> new IllegalArgumentException(String.format(
-            "@%s is an action, so its value() is a Closure, where its contributions act.",
-            action.getAnnotationType().asElement().getSimpleName())));
   }
 
   /**
@@ -381,7 +352,7 @@ public abstract sealed class Processor extends AbstractProcessor
    * types of its parameters, as the registry names it at run time.
    *
    * @param method a method
-   * @return its name, such as {@code Mod.install(Install.Context)}
+   * @return its name, such as {@code Java.start(Start.Context)}
    */
   protected static String name(@NonNull ExecutableElement method) {
     return String.format("%s.%s(%s)", name((TypeElement) method.getEnclosingElement()), method.getSimpleName(),
@@ -396,7 +367,7 @@ public abstract sealed class Processor extends AbstractProcessor
    * a type includes.
    *
    * @param type a type
-   * @return its name, such as {@code Set<Namespace>}
+   * @return its name, such as {@code Set<Target>}
    */
   protected static String name(@NonNull TypeMirror type) {
     return switch (type) {

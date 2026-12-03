@@ -271,7 +271,7 @@ public record Contributions<Call>(
      *
      * @param <Marked> the action's annotation
      * @param type     the action's annotation type
-     * @return the action, such as a {@code Place} to read its permissions
+     * @return the action, such as a {@code Start} to read its elements
      * @throws ClassCastException when the action is another
      */
     public <Marked extends Annotation> Marked action(@NonNull Class<Marked> type) {
@@ -293,7 +293,7 @@ public record Contributions<Call>(
      * it comes from, and the method as written.
      *
      * @return such as
-     *         {@code cat.tabbie.minecraft/Mod.install(Install.Context)}
+     *         {@code cat.tabbie.minecraft/Java.start(Start.Context)}
      */
     public String identity() {
       return String.format("%s/%s", origin(), contributor.name());
@@ -302,7 +302,7 @@ public record Contributions<Call>(
     /**
      * Names the contributor and where it comes from, as core shows it.
      *
-     * @return such as {@code Mod.install(Install.Context), from
+     * @return such as {@code Java.start(Start.Context), from
      *         cat.tabbie.minecraft}
      */
     public String describe() {

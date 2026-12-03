@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
@@ -23,11 +24,12 @@ import javax.lang.model.util.ElementFilter;
 
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.meta.action.Action;
-import cat.tabbie.sdk.meta.action.Closure;
 import cat.tabbie.sdk.meta.action.Contributor;
 import cat.tabbie.sdk.meta.action.Coverage;
 import cat.tabbie.sdk.meta.action.Key;
 import cat.tabbie.sdk.meta.attribute.Subject;
+import cat.tabbie.sdk.moment.Install;
+import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.target.Applies;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
@@ -36,9 +38,7 @@ import lombok.experimental.FieldDefaults;
  * Checks every action, and every contribution to one, a module compiles.
  *
  * <p>
- * An action, when its contributions may act in different places, declares
- * where each acts, {@code Closure value()}; without one, every contribution
- * acts in the root. It marks at most one element {@link Key}. Its
+ * An action marks at most one element {@link Key}. Its
  * {@link Action} names its signature: a functional interface whose one method
  * takes the subject, then the action's context, or, for an action acting on
  * types, only its context.
@@ -57,7 +57,7 @@ import lombok.experimental.FieldDefaults;
  * each subject within a type are checked together as a {@link Coverage}, by
  * key, each conflict reported on the later of its two methods. An
  * {@link Applies} or {@link Subject} declaration on a method carrying no
- * action, an {@link Applies} on a type with no action within it, or a
+ * action, an {@link Applies} on a type with no action or shape within it, or a
  * {@link Key} on an element of anything but an action, is an error, since
  * nothing would read it, as is a malformed declaration, reported on each
  * method it reaches.
@@ -91,13 +91,15 @@ public final class ActionProcessor extends Processor {
           %s.%s() is marked @Key, but %s is no action; @Key only marks the element an action's contributors are \
           keyed by.""", type.getSimpleName(), element.getSimpleName(), type.getSimpleName()));
     }
-    // A distribution's own @Applies says the environments it runs in
-    if (attributed(type) && !distribution(type) && nested(List.of(type))
-        .flatMap(inner -> ElementFilter.methodsIn(inner.getEnclosedElements()).stream())
-        .allMatch(method -> actions(method).isEmpty())) {
+    // A distribution's own @Applies says the environments it runs in, and a shape's
+    // or its group's where it's laid
+    if (attributed(type) && !distribution(type) && nested(List.of(type)).noneMatch(this::laid)
+        && nested(List.of(type))
+            .flatMap(inner -> ElementFilter.methodsIn(inner.getEnclosedElements()).stream())
+            .allMatch(method -> actions(method).isEmpty())) {
       error(type, """
-          %s declares @Applies but no action within it; @Applies only says which targets an action applies \
-          to.""", type.getSimpleName());
+          %s declares @Applies but no action or shape within it; @Applies only says which targets an action or \
+          shape applies to.""", type.getSimpleName());
     }
     Map<Covered, List<Contributor<TypeElement, ExecutableElement>>> coverages = new LinkedHashMap<>();
     boolean contributes = false;
@@ -146,12 +148,6 @@ public final class ActionProcessor extends Processor {
   private void shape(TypeElement action) {
     Map<String, TypeMirror> elements = ElementFilter.methodsIn(action.getEnclosedElements()).stream()
         .collect(Collectors.toMap(element -> element.getSimpleName().toString(), ExecutableElement::getReturnType));
-    // An action acting only in the root declares no closure
-    if (elements.containsKey("value") && !same(elements.get("value"), Closure.class)) {
-      error(action, """
-          @%s is an action, so its value() is a Closure, where its contributions act; an action acting only in the \
-          root declares none.""", action.getSimpleName());
-    }
     List<ExecutableElement> keys = keys(action);
     if (keys.size() > 1) {
       error(action, "@%s marks %s with @Key; an action's contributors are keyed by one element at most.",
@@ -245,7 +241,7 @@ public final class ActionProcessor extends Processor {
   }
 
   /**
-   * Names an action as written, such as {@code @Install}.
+   * Names an action as written, such as {@code @Start}.
    */
   private static String written(AnnotationMirror action) {
     return "@%s".formatted(action.getAnnotationType().asElement().getSimpleName());
@@ -264,8 +260,15 @@ public final class ActionProcessor extends Processor {
   }
 
   /**
-   * Whether an element declares the targets it applies to itself.
+   * Whether a type is laid out: a shape of one of the four kinds, or a type
+   * marked {@link Shaped} or {@link Install}.
    */
+  private boolean laid(TypeElement type) {
+    return mirror(type, Shaped.class).isPresent() || mirror(type, Install.class).isPresent()
+        || Stream.of(Shaped.File.class, Shaped.Folder.class, Shaped.Files.class, Shaped.Folders.class)
+            .anyMatch(kind -> assignable(type.asType(), kind));
+  }
+
   /**
    * Whether a type is a distribution, whose own {@link Applies} says the
    * environments it runs in.
@@ -276,6 +279,9 @@ public final class ActionProcessor extends Processor {
         && types.isAssignable(types.erasure(type.asType()), types.erasure(distribution.asType()));
   }
 
+  /**
+   * Whether an element declares the targets it applies to itself.
+   */
   private static boolean attributed(Element element) {
     return element.getAnnotationsByType(Applies.class).length > 0;
   }
@@ -284,7 +290,7 @@ public final class ActionProcessor extends Processor {
    * One action, as written, contributed to one subject by one key: what a
    * coverage checks together.
    *
-   * @param action  the action, such as {@code @Install}
+   * @param action  the action, such as {@code @Start}
    * @param subject the type it acts on
    * @param key     the key it is contributed by, or empty for none
    */

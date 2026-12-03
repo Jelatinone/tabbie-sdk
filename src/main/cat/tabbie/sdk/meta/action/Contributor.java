@@ -21,8 +21,8 @@ import lombok.NonNull;
 
 /**
  * One method contributing an action, and what its annotations say: the
- * subject it acts on, the targets it applies to, where it acts, and the key
- * its action is contributed by. The processors read one for each method while
+ * subject it acts on, the targets it applies to, and the key its action is
+ * contributed by. The processors read one for each method while
  * a module compiles, holding the method's element; the registry reads one for
  * each method when it loads the module, holding the method as its action's
  * signature. Both read the same annotations into the same {@link Conditions}.
@@ -32,10 +32,9 @@ import lombok.NonNull;
  * @param <Call>     how the method is held: its element while compiling, its
  *                   action's signature calling it once loaded
  * @param name       the method as written, with the type declaring it, such as
- *                   {@code Mod.install(Install.Context)}
+ *                   {@code Java.start(Start.Context)}
  * @param subject    the type it acts on
  * @param conditions the targets it applies to
- * @param closure    where it acts
  * @param key        the value of its action's element marked {@link Key},
  *                   or empty for an action keyed by nothing
  * @param call       the method
@@ -44,7 +43,6 @@ public record Contributor<Subject, Call>(
     @NonNull String name,
     @NonNull Subject subject,
     @NonNull Conditions conditions,
-    @NonNull Closure closure,
     @NonNull Optional<String> key,
     @NonNull Call call) {
 
@@ -53,8 +51,7 @@ public record Contributor<Subject, Call>(
    * loads a module: the type it acts on, from its
    * {@link cat.tabbie.sdk.meta.attribute.Subject Subject}, or for a static
    * method taking more than its context its first parameter, or else the type
-   * declaring it; where it acts, from the action's {@code value} element,
-   * when it declares one; its key; the targets it applies to, from its own
+   * declaring it; its key; the targets it applies to, from its own
    * {@link Applies} declarations within its type's, within each enclosing
    * type's outwards; and the method, as its action's signature, called
    * through a public lookup.
@@ -87,10 +84,6 @@ public record Contributor<Subject, Call>(
         .orElseGet(() -> Modifier.isStatic(method.getModifiers()) && method.getParameterCount() > 1
             ? method.getParameterTypes()[0]
             : method.getDeclaringClass());
-    Closure closure = element(action, "value")
-        .filter(Closure.class::isInstance)
-        .map(Closure.class::cast)
-        .orElse(Closure.ROOT);
     Optional<String> key = Stream.of(action.annotationType().getDeclaredMethods())
         .filter(element -> element.isAnnotationPresent(Key.class))
         .findFirst()
@@ -105,7 +98,7 @@ public record Contributor<Subject, Call>(
         .reversed());
     try {
       Call call = MethodHandleProxies.asInterfaceInstance(signature, MethodHandles.publicLookup().unreflect(method));
-      return new Contributor<>(name(method), subject, conditions, closure, key, call);
+      return new Contributor<>(name(method), subject, conditions, key, call);
     } catch (IllegalAccessException exception) {
       throw new Violation(new Reason.Registry.Unreachable(name(method)), exception);
     }

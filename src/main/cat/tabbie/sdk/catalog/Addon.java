@@ -137,8 +137,9 @@ public interface Addon {
      * that every artifact is a distinct file of this release declaring every
      * target, and that no artifact conflicts with another of the same build.
      * Whether each target supports each artifact's family depends on the
-     * installs core has loaded, so
-     * {@link Artifact.Registry#compatibility(Addon.Build, Target)} assesses it.
+     * shapes core has loaded, so
+     * {@link cat.tabbie.sdk.registry.Registry#compatibility(Addon.Build, Target)}
+     * assesses it.
      *
      * @throws IllegalArgumentException when publication invariants are violated,
      *                                  no target is advertised, an artifact does

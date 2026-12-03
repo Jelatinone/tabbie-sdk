@@ -10,15 +10,13 @@
  * one target. The {@link cat.tabbie.sdk.meta.attribute attributes} on an
  * action's method, or on a type enclosing it, say which targets it applies to,
  * and the {@link cat.tabbie.sdk.registry.Registry registry} chooses one
- * for a subject at a target. Every action's context extends {@link Action.Context}, which
- * gives the head it starts from. {@link Place} says where what a Cat accepts
- * goes, {@link Base} gives the Cat's root its permissions, and
- * {@link Install} installs content where its family is placed.
+ * for a subject at a target. Every action's context extends
+ * {@link Action.Context}, which gives the head it starts from.
  * {@link Start}, {@link Stop}, {@link Restart}, {@link Hold} and
  * {@link Resume} describe how a Cat's distribution runs, stops, restarts in
- * place, and pauses and resumes its saving. Places, bases and the running
- * actions act on types, so their contributions are static and take only their
- * context.
+ * place, and pauses and resumes its saving. The running actions act on types,
+ * so their contributions are static and take only their context. Where files
+ * go is said by {@link cat.tabbie.sdk.shape.Shaped shapes}, not actions.
  *
  * <p>
  * The processors check a module's actions while the module compiles, so a

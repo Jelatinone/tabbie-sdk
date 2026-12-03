@@ -112,12 +112,11 @@ public interface Product {
    * packages they require, and every target it serves, as its provider
    * declares them. A release serves one environment, so a client build and a
    * server build of a distribution are separate releases, on channels of their
-   * own. Where its content goes is not the release's to say: the
-   * {@link cat.tabbie.sdk.meta.action.Place places} applying to its targets
-   * say it, by version, and the
+   * own. Where its content goes is not the release's to say: its
+   * distribution's {@link cat.tabbie.sdk.moment.Install @Install} shapes
+   * applying to its targets say it, by version, and the
    * {@link cat.tabbie.sdk.registry.Registry#check(Product.Build)
-   * registry checks} they place everything the release holds and its
-   * contributors act on.
+   * registry checks} one does.
    *
    * @param coordinates   exact release coordinates
    * @param releaseName   non-blank display name
