@@ -6,6 +6,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import cat.tabbie.sdk.registry.Registered;
+
 /**
  * Marks a registrable kind: a base contract whose subtypes a module registers
  * with {@link Registered}, such as distributions or content families, and

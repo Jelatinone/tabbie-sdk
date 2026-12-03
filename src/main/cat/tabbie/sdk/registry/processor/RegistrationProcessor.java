@@ -1,4 +1,4 @@
-package cat.tabbie.sdk.meta.processor;
+package cat.tabbie.sdk.registry.processor;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -29,9 +29,9 @@ import javax.tools.StandardLocation;
 import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.meta.registry.Registered;
 import cat.tabbie.sdk.meta.registry.Registrable;
-import cat.tabbie.sdk.meta.registry.Registration;
+import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.registry.Registration;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;

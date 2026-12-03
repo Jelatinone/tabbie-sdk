@@ -13,7 +13,7 @@ import lombok.NonNull;
 /**
  * Resumes a running Cat's saving after a {@link Hold hold}: the method
  * describes the console steps, for the targets its
- * {@link cat.tabbie.sdk.meta.attribute.Applies} declarations name, such as
+ * {@link cat.tabbie.sdk.target.Applies} declarations name, such as
  * Java's {@code save-on} or Bedrock's {@code save resume}. Like a
  * {@link Start start}, it acts on a distribution as a type and is given the
  * start's {@link Start.Context context}. At most one applies to a target, and a

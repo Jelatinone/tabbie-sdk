@@ -15,7 +15,7 @@ import lombok.NonNull;
  * are verbs whose method carries a behaviour out, such as installing a
  * family's content; some are nouns whose method returns what they name, such
  * as the directory a family's content goes in.
- * {@link cat.tabbie.sdk.meta.attribute.Applies} declarations on the method,
+ * {@link cat.tabbie.sdk.target.Applies} declarations on the method,
  * and on the types enclosing it, say which targets it applies to; a method
  * with none applies to every target.
  *

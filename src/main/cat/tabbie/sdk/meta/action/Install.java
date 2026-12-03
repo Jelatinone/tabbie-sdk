@@ -16,7 +16,7 @@ import lombok.NonNull;
 
 /**
  * Installs an artifact: the method describes the images placing it, for the
- * targets its {@link cat.tabbie.sdk.meta.attribute.Applies} declarations
+ * targets its {@link cat.tabbie.sdk.target.Applies} declarations
  * name, at the head core gives it: the directory its family's {@link Place}
  * returns, at the Cat's root or in each namespace, as that place's closure
  * says. Every install has the one {@link Signature}: an instance method takes

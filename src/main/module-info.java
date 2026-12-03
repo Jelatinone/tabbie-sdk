@@ -8,16 +8,16 @@
  * <p>
  * The packages divide the SDK by concern:
  * <ul>
+ * <li>{@link cat.tabbie.sdk.registry}: registration, and the registry reading
+ * every module's distributions, content families and contributions</li>
  * <li>{@link cat.tabbie.sdk.meta.action}, {@link cat.tabbie.sdk.meta.attribute}
- * and {@link cat.tabbie.sdk.meta.registry}: the annotations a module declares
- * what it contributes with, its registration, and the registry reading every
- * module's into the distributions, content families and contributions core
- * chooses between</li>
+ * and {@link cat.tabbie.sdk.meta.registry}: actions, and choosing between
+ * their contributors, until pass 6.1 retires them</li>
  * <li>{@link cat.tabbie.sdk.content}: content, and how it is installed</li>
  * <li>{@link cat.tabbie.sdk.distribution}: runtime families, and the files
  * their releases carry</li>
- * <li>{@link cat.tabbie.sdk.target}: game versions, and the targets content
- * is installed on</li>
+ * <li>{@link cat.tabbie.sdk.target}: game versions, the targets content is
+ * installed on, and which targets a declaration applies to</li>
  * <li>{@link cat.tabbie.sdk.tree}: shapes, their leases and rules,
  * addresses and namespaces</li>
  * <li>{@link cat.tabbie.sdk.failure}: why work fails, and the violations and
@@ -33,9 +33,9 @@
  * </ul>
  *
  * <p>
- * Every package is exported to every module but {@code meta.processor}, which
- * runs only in the compiler. A module declares what it contributes with the
- * {@code meta} actions and attributes, and puts the SDK on its processor path
+ * Every package is exported to every module but {@code registry.processor},
+ * which runs only in the compiler. A module declares what it contributes with
+ * the SDK's annotations, and puts the SDK on its processor path
  * to have those declarations checked, and its registration index written,
  * while it compiles. It exports every package holding a contribution, and
  * declares nothing else for core to find it. The compiler the processors run
@@ -62,6 +62,7 @@ module cat.tabbie.sdk {
   exports cat.tabbie.sdk.meta.attribute;
   exports cat.tabbie.sdk.meta.registry;
   exports cat.tabbie.sdk.platform;
+  exports cat.tabbie.sdk.registry;
   exports cat.tabbie.sdk.revision;
   exports cat.tabbie.sdk.target;
   exports cat.tabbie.sdk.tree;

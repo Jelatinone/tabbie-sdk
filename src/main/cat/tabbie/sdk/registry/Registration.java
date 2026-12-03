@@ -1,4 +1,4 @@
-package cat.tabbie.sdk.meta.registry;
+package cat.tabbie.sdk.registry;
 
 import java.io.IOException;
 import java.io.InputStream;

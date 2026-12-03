@@ -16,7 +16,7 @@ import lombok.NonNull;
 /**
  * Places what a Cat accepts: the method returns the directory accepting its
  * subject, found from the head its {@link Context} gives, for the targets its
- * {@link cat.tabbie.sdk.meta.attribute.Applies} declarations name, at the
+ * {@link cat.tabbie.sdk.target.Applies} declarations name, at the
  * Cat's root or in every namespace, as its {@link Closure closure} says. A
  * content family, the distributables of a release, and
  * {@link Namespace namespaces} themselves are placed this way. Core composes

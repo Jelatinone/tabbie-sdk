@@ -1,4 +1,4 @@
-package cat.tabbie.sdk.meta.registry;
+package cat.tabbie.sdk.registry;
 
 import java.io.IOException;
 import java.lang.annotation.Annotation;
@@ -29,6 +29,9 @@ import cat.tabbie.sdk.meta.action.Contributor;
 import cat.tabbie.sdk.meta.action.Install;
 import cat.tabbie.sdk.meta.action.Place;
 import cat.tabbie.sdk.meta.attribute.Region;
+import cat.tabbie.sdk.meta.registry.Contribution;
+import cat.tabbie.sdk.meta.registry.Contributions;
+import cat.tabbie.sdk.meta.registry.Registrable;
 import cat.tabbie.sdk.target.Platform;
 import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;

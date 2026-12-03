@@ -13,7 +13,7 @@ import lombok.NonNull;
 
 /**
  * Stops a running Cat: the method describes how its distribution stops, for
- * the targets its {@link cat.tabbie.sdk.meta.attribute.Applies} declarations
+ * the targets its {@link cat.tabbie.sdk.target.Applies} declarations
  * name. Like a {@link Start start}, it acts on a distribution as a type, is
  * given the start's {@link Start.Context context}, and exactly one applies to
  * every target a Cat can run on. A {@link Input line} or a {@link Signal signal}

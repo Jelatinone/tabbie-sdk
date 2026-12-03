@@ -28,7 +28,7 @@ import lombok.NonNull;
  * installed there by {@link cat.tabbie.sdk.meta.action.Install Install}
  * methods, which receive the artifact's source at their head and describe
  * changes without writing to the Cat's files. The
- * {@link cat.tabbie.sdk.meta.registry.Registry registry} chooses between them
+ * {@link cat.tabbie.sdk.registry.Registry registry} chooses between them
  * for a target, and an artifact {@link Registry Registry} is the typed view
  * saying what a distribution supports. File coordinates identify the exact
  * provider-scoped payload; relations name catalog coordinates at any level,

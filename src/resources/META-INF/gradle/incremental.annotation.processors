@@ -1,2 +1,2 @@
-cat.tabbie.sdk.meta.processor.ActionProcessor,aggregating
-cat.tabbie.sdk.meta.processor.RegistrationProcessor,aggregating
+cat.tabbie.sdk.registry.processor.ActionProcessor,aggregating
+cat.tabbie.sdk.registry.processor.RegistrationProcessor,aggregating

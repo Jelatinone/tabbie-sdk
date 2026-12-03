@@ -1,11 +1,12 @@
-package cat.tabbie.sdk.meta.registry;
-
+package cat.tabbie.sdk.registry;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+
+import cat.tabbie.sdk.meta.registry.Registrable;
 
 /**
  * Registers a type with tabbie, as a type of the {@link Registrable registrable

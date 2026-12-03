@@ -1,25 +1,12 @@
 /**
- * Attributes: information about what an annotation is placed on, unlike
- * {@link cat.tabbie.sdk.meta.action actions}. Placed on an action's method,
- * {@link Applies} says which targets it applies to: regions of
- * distributions, versions, environments and platforms. Leaving every
- * declaration out applies to every target. Where an action acts is not an
- * attribute but the action's own value, its
- * {@link cat.tabbie.sdk.meta.action.Closure closure}.
- *
- * <p>
- * A declaration may be placed on a type too, and then applies to every
- * action within it, in nested types too. Declarations nest element by
- * element: the method's own within its type's, within each enclosing type's
- * outwards, each taking what it leaves out from the one enclosing it. A
- * family's interface can so say once what every one of its actions share,
- * and a method narrow or widen any element of it.
- *
- * <p>
- * Each declaration reads into a {@link Region}, and a contribution's regions
- * together into its {@link Conditions}, which apply to a
- * {@link Conditions.Target} when one region does. The processors read them
- * while a module compiles, and the registry reads the same records from the
- * same annotations when it loads the module.
+ * What choosing reads from {@link cat.tabbie.sdk.target.Applies Applies}
+ * declarations: each declaration as a {@link Region}, a contribution's
+ * regions together as its {@link Conditions}, and the {@link Subject} a
+ * contribution acts on. Declarations nest element by element: a method's own
+ * within its type's, within each enclosing type's outwards, each taking what
+ * it leaves out from the one enclosing it. The processors read them while a
+ * module compiles, and the registry reads the same records from the same
+ * annotations when it loads the module. Choosing retires in pass 6.1, and
+ * these with it.
  */
 package cat.tabbie.sdk.meta.attribute;

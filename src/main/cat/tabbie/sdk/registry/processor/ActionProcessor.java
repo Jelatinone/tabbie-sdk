@@ -1,4 +1,4 @@
-package cat.tabbie.sdk.meta.processor;
+package cat.tabbie.sdk.registry.processor;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,8 +27,8 @@ import cat.tabbie.sdk.meta.action.Closure;
 import cat.tabbie.sdk.meta.action.Contributor;
 import cat.tabbie.sdk.meta.action.Coverage;
 import cat.tabbie.sdk.meta.action.Key;
-import cat.tabbie.sdk.meta.attribute.Applies;
 import cat.tabbie.sdk.meta.attribute.Subject;
+import cat.tabbie.sdk.target.Applies;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 

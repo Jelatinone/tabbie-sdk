@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.catalog.Identity;
+import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Platform;
 import cat.tabbie.sdk.target.Version;

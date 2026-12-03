@@ -1,4 +1,4 @@
-package cat.tabbie.sdk.meta.attribute;
+package cat.tabbie.sdk.target;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
@@ -7,11 +7,10 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-import cat.tabbie.sdk.target.Environment;
 
 /**
  * The targets a contribution applies to: one region of distributions,
- * versions, environments and platforms, which a {@link Region} reads.
+ * versions, environments and platforms, which a {@link cat.tabbie.sdk.meta.attribute.Region Region} reads.
  * Repeated, it names several regions, and the contribution applies to each,
  * so one method can apply to several distributions, each at versions of its
  * own, such as {@code @Applies(to = "minecraft-java:launcher", since = "1.14")}

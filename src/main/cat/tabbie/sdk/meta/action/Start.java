@@ -15,7 +15,7 @@ import lombok.NonNull;
 
 /**
  * Starts a Cat: the method describes how its distribution runs, for the
- * targets its {@link cat.tabbie.sdk.meta.attribute.Applies} declarations name,
+ * targets its {@link cat.tabbie.sdk.target.Applies} declarations name,
  * and runs nothing. A start acts on a distribution as a type: its
  * {@link Signature} takes only its {@link Context}, and every start is a static
  * method acting on the distribution type declaring it, or on the one its

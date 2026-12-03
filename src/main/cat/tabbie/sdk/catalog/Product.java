@@ -115,7 +115,7 @@ public interface Product {
    * own. Where its content goes is not the release's to say: the
    * {@link cat.tabbie.sdk.meta.action.Place places} applying to its targets
    * say it, by version, and the
-   * {@link cat.tabbie.sdk.meta.registry.Registry#check(Product.Build)
+   * {@link cat.tabbie.sdk.registry.Registry#check(Product.Build)
    * registry checks} they place everything the release holds and its
    * contributors act on.
    *

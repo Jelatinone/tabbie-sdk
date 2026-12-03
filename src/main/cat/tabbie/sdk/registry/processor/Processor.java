@@ -1,4 +1,4 @@
-package cat.tabbie.sdk.meta.processor;
+package cat.tabbie.sdk.registry.processor;
 
 import java.lang.annotation.Annotation;
 import java.util.Collection;
@@ -33,9 +33,9 @@ import cat.tabbie.sdk.meta.action.Action;
 import cat.tabbie.sdk.meta.action.Closure;
 import cat.tabbie.sdk.meta.action.Contributor;
 import cat.tabbie.sdk.meta.action.Key;
-import cat.tabbie.sdk.meta.attribute.Applies;
 import cat.tabbie.sdk.meta.attribute.Conditions;
 import cat.tabbie.sdk.meta.attribute.Subject;
+import cat.tabbie.sdk.target.Applies;
 import lombok.AccessLevel;
 import lombok.NonNull;
 import lombok.experimental.FieldDefaults;

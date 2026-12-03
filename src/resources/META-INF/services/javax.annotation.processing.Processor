@@ -1,2 +1,2 @@
-cat.tabbie.sdk.meta.processor.ActionProcessor
-cat.tabbie.sdk.meta.processor.RegistrationProcessor
+cat.tabbie.sdk.registry.processor.ActionProcessor
+cat.tabbie.sdk.registry.processor.RegistrationProcessor

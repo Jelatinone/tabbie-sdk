@@ -15,8 +15,8 @@ import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
-import cat.tabbie.sdk.meta.attribute.Applies;
 import cat.tabbie.sdk.meta.attribute.Conditions;
+import cat.tabbie.sdk.target.Applies;
 import lombok.NonNull;
 
 /**

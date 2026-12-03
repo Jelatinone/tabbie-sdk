@@ -14,7 +14,7 @@ import lombok.NonNull;
 /**
  * Restarts a running Cat in place, for a distribution that can: the method
  * describes how, for the targets its
- * {@link cat.tabbie.sdk.meta.attribute.Applies} declarations name. Like a
+ * {@link cat.tabbie.sdk.target.Applies} declarations name. Like a
  * {@link Start start}, it acts on a distribution as a type and is given the
  * start's {@link Start.Context context}. At most one applies to a target; where
  * none does, core restarts a Cat by {@link Stop stopping} and starting it.

@@ -13,7 +13,7 @@ import lombok.NonNull;
 
 /**
  * Gives a Cat's root its permissions, for the distributions its
- * {@link cat.tabbie.sdk.meta.attribute.Applies} declarations name. Every
+ * {@link cat.tabbie.sdk.target.Applies} declarations name. Every
  * place beneath the root follows them, and a {@link Place} may tighten them
  * for its own directory; core composes both into the {@link Rule rules} the
  * Cat's nodes report. A base acts on a distribution as a type, not on an

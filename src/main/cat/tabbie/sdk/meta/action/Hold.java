@@ -16,7 +16,7 @@ import lombok.NonNull;
 /**
  * Holds a running Cat's saving, so its files can be copied whole: the method
  * describes the console steps that pause it, for the targets its
- * {@link cat.tabbie.sdk.meta.attribute.Applies} declarations name, such as
+ * {@link cat.tabbie.sdk.target.Applies} declarations name, such as
  * Java's {@code save-off} and {@code save-all flush}, or Bedrock's
  * {@code save hold} and {@code save query}. Like a {@link Start start}, it acts
  * on a distribution as a type and is given the start's
