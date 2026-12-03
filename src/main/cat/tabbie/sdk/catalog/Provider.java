@@ -8,7 +8,7 @@ import java.util.Set;
 
 import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.revision.Intermediate;
-import cat.tabbie.sdk.target.Label;
+import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;
 
 /**
@@ -111,7 +111,7 @@ public interface Provider<Result, Published extends Release<?>> extends Queryabl
    *         provider cannot list them
    * @throws IllegalArgumentException when the limit is not positive
    */
-  default Intermediate<Collection<Published>> builds(@NonNull Coordinate.Project project, @NonNull Set<Label> targets,
+  default Intermediate<Collection<Published>> builds(@NonNull Coordinate.Project project, @NonNull Set<Target> targets,
       int limit) {
     return releases().query(new Query.Several<>(Search.of(project).withTargets(targets), limit));
   }
@@ -160,7 +160,7 @@ public interface Provider<Result, Published extends Release<?>> extends Queryabl
      *
      * @return target filter, empty for any
      */
-    default Set<Label> targets() {
+    default Set<Target> targets() {
       return Set.of();
     }
 
@@ -205,7 +205,7 @@ public interface Provider<Result, Published extends Release<?>> extends Queryabl
     record Default(
         @NonNull Optional<Coordinate> identifier,
         @NonNull Optional<String> text,
-        @NonNull Set<Label> targets,
+        @NonNull Set<Target> targets,
         @NonNull Set<Class<? extends Artifact>> families,
         @NonNull Optional<Duration> duration) implements Search {
 
@@ -226,7 +226,7 @@ public interface Provider<Result, Published extends Release<?>> extends Queryabl
        * @param targets targets of which a match must declare one
        * @return updated criteria
        */
-      public Default withTargets(@NonNull Set<Label> targets) {
+      public Default withTargets(@NonNull Set<Target> targets) {
         return new Default(identifier, text, targets, families, duration);
       }
 

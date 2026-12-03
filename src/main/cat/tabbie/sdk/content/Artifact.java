@@ -16,8 +16,8 @@ import cat.tabbie.sdk.meta.registry.Contributions;
 import cat.tabbie.sdk.meta.registry.Registrable;
 import cat.tabbie.sdk.target.Compatibility;
 import cat.tabbie.sdk.target.Environment;
-import cat.tabbie.sdk.target.Label;
 import cat.tabbie.sdk.target.Parity;
+import cat.tabbie.sdk.target.Target;
 import cat.tabbie.sdk.tree.Shape;
 import lombok.NonNull;
 
@@ -89,8 +89,8 @@ public interface Artifact extends Release.Payload {
    * @return immutable, nonempty supported targets
    */
   @NonNull
-  default Set<Label> labels() {
-    return details().labels();
+  default Set<Target> targets() {
+    return details().targets();
   }
 
   /**
@@ -153,12 +153,12 @@ public interface Artifact extends Release.Payload {
    * describes it. Whether a declared target supports the artifact's family
    * depends on the installs and places core has loaded, so it is not checked
    * here: core decides it while resolving, through
-   * {@link Registry#compatibility(Artifact, Label)}.
+   * {@link Registry#compatibility(Artifact, Target)}.
    *
    * @param coordinates  exact provider file coordinates
    * @param artifactName non-blank display name
    * @param source       the content's file, as its provider declares it
-   * @param labels       nonempty supported targets
+   * @param targets      nonempty supported targets
    * @param parity       multiplayer side parity
    * @param relations    catalog relationships, one per coordinate
    */
@@ -166,7 +166,7 @@ public interface Artifact extends Release.Payload {
       @NonNull Coordinate.File coordinates,
       @NonNull String artifactName,
       @NonNull Shape.File source,
-      @NonNull Set<Label> labels,
+      @NonNull Set<Target> targets,
       @NonNull Parity parity,
       @NonNull Set<Relation> relations) {
 
@@ -180,10 +180,10 @@ public interface Artifact extends Release.Payload {
      *                                  includes another relation
      */
     public Details {
-      labels = Set.copyOf(labels);
+      targets = Set.copyOf(targets);
       relations = Set.copyOf(relations);
-      if (artifactName.isBlank() || labels.isEmpty()) {
-        throw new IllegalArgumentException("An artifact needs a non-blank name and supported labels.");
+      if (artifactName.isBlank() || targets.isEmpty()) {
+        throw new IllegalArgumentException("An artifact needs a non-blank name and supported targets.");
       }
       if (relations.stream().anyMatch(relation -> relation.coordinate().includes(coordinates))) {
         throw new IllegalArgumentException("Relations must not reference this artifact.");
@@ -311,11 +311,11 @@ public interface Artifact extends Release.Payload {
      * @param target   target to assess it against
      * @return structural rejection, declared support, or unknown support
      */
-    public Compatibility compatibility(@NonNull Artifact artifact, @NonNull Label target) {
+    public Compatibility compatibility(@NonNull Artifact artifact, @NonNull Target target) {
       if (!supports(target.distribution(), target.environment(), artifact.getClass())) {
         return Compatibility.UNSUPPORTED;
       }
-      return artifact.labels().stream().anyMatch(label -> label.match(target))
+      return artifact.targets().stream().anyMatch(candidate -> candidate.match(target))
           ? Compatibility.SUPPORTED
           : Compatibility.UNKNOWN;
     }
@@ -329,14 +329,14 @@ public interface Artifact extends Release.Payload {
      * @param target target to assess it against
      * @return structural rejection, declared support, or unknown support
      */
-    public Compatibility compatibility(@NonNull Addon.Build build, @NonNull Label target) {
+    public Compatibility compatibility(@NonNull Addon.Build build, @NonNull Target target) {
       Set<Compatibility> assessments = build.content().stream()
           .map(artifact -> compatibility(artifact, target))
           .collect(Collectors.toSet());
       if (assessments.contains(Compatibility.UNSUPPORTED)) {
         return Compatibility.UNSUPPORTED;
       }
-      return build.labels().stream().anyMatch(label -> label.match(target))
+      return build.targets().stream().anyMatch(candidate -> candidate.match(target))
           && assessments.stream().allMatch(result -> result == Compatibility.SUPPORTED)
               ? Compatibility.SUPPORTED
               : Compatibility.UNKNOWN;

@@ -8,7 +8,7 @@ import cat.tabbie.sdk.distribution.Distributable;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.platform.Package;
 import cat.tabbie.sdk.target.Environment;
-import cat.tabbie.sdk.target.Label;
+import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;
 
 /**
@@ -127,7 +127,7 @@ public interface Product {
    *                      release
    * @param packages      system packages the distributables require
    * @param distribution  distribution the release is for
-   * @param labels        nonempty targets the release serves, such as every
+   * @param targets       nonempty targets the release serves, such as every
    *                      game version it runs, all of one environment
    */
   record Build(
@@ -138,58 +138,58 @@ public interface Product {
       @NonNull Set<Distributable> content,
       @NonNull Set<Package> packages,
       @NonNull Distribution distribution,
-      @NonNull Set<Label> labels) implements Release<Distributable> {
+      @NonNull Set<Target> targets) implements Release<Distributable> {
 
     /**
-     * Copies the distributables, packages and labels, then checks shared
+     * Copies the distributables, packages and targets, then checks shared
      * release invariants, that every distributable is a distinct file of this
-     * release, that the labels are of its distribution and of one environment,
-     * and that the distributables serve exactly the labels, and so only its
+     * release, that the targets are of its distribution and of one environment,
+     * and that the distributables serve exactly the targets, and so only its
      * distribution.
      *
      * @throws IllegalArgumentException when publication invariants are
-     *                                  violated, no label is given, a label is
+     *                                  violated, no target is given, a target is
      *                                  of another distribution or environment,
      *                                  a distributable serves a target that is
-     *                                  not a label, or a label is served by no
+     *                                  not a target, or a target is served by no
      *                                  distributable
      */
     public Build {
       content = Set.copyOf(content);
       packages = Set.copyOf(packages);
-      labels = Set.copyOf(labels);
+      targets = Set.copyOf(targets);
       Release.validate(releaseName, releaseNumber);
       Release.Payload.validate(coordinates, content);
-      if (labels.isEmpty()) {
-        throw new IllegalArgumentException("A distribution release needs at least one label.");
+      if (targets.isEmpty()) {
+        throw new IllegalArgumentException("A distribution release needs at least one target.");
       }
-      if (labels.stream().anyMatch(label -> !label.distribution().equals(distribution))) {
-        throw new IllegalArgumentException("Every label of a release must be of its distribution.");
+      if (targets.stream().anyMatch(candidate -> !candidate.distribution().equals(distribution))) {
+        throw new IllegalArgumentException("Every target of a release must be of its distribution.");
       }
-      if (labels.stream().map(Label::environment).distinct().count() != 1) {
-        throw new IllegalArgumentException("Every label of a release must be of one environment; a client build and "
+      if (targets.stream().map(Target::environment).distinct().count() != 1) {
+        throw new IllegalArgumentException("Every target of a release must be of one environment; a client build and "
             + "a server build are separate releases.");
       }
-      Set<Label> served = labels;
+      Set<Target> served = targets;
       Set<Distributable> distributables = content;
       if (distributables.stream()
-          .flatMap(distributable -> distributable.labels().stream())
+          .flatMap(distributable -> distributable.targets().stream())
           .anyMatch(target -> served.stream().noneMatch(target::match))) {
-        throw new IllegalArgumentException("Every distributable target must be a label of its release.");
+        throw new IllegalArgumentException("Every target a distributable serves must be one of its release's.");
       }
-      if (served.stream().anyMatch(label -> distributables.stream()
-          .noneMatch(distributable -> distributable.labels().stream().anyMatch(label::match)))) {
-        throw new IllegalArgumentException("Every label of a release must be served by one of its distributables.");
+      if (served.stream().anyMatch(candidate -> distributables.stream()
+          .noneMatch(distributable -> distributable.targets().stream().anyMatch(candidate::match)))) {
+        throw new IllegalArgumentException("Every target of a release must be served by one of its distributables.");
       }
     }
 
     /**
-     * Returns the environment the release serves, which every label shares.
+     * Returns the environment the release serves, which every target shares.
      *
-     * @return environment of the labels
+     * @return environment of the targets
      */
     public Environment environment() {
-      return labels.iterator().next().environment();
+      return targets.iterator().next().environment();
     }
   }
 }

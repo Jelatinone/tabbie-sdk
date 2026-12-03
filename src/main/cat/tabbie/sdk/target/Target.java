@@ -14,12 +14,12 @@ import lombok.NonNull;
  * @param distribution runtime distribution
  * @param environment  physical runtime environment
  */
-public record Label(@NonNull Version version, @NonNull Distribution distribution, @NonNull Environment environment) {
+public record Target(@NonNull Version version, @NonNull Distribution distribution, @NonNull Environment environment) {
 
   /**
    * Checks edition and environment support without resolving a runtime release.
    */
-  public Label {
+  public Target {
     if (!distribution.applicable(version)) {
       throw new IllegalArgumentException("Distribution does not support this version!");
     }
@@ -31,10 +31,10 @@ public record Label(@NonNull Version version, @NonNull Distribution distribution
   /**
    * Returns stable text naming the target, such as
    * {@code java:fabric/1.21.1/server}, for persistence. The distribution
-   * identifier implies the edition. Labels that {@link #match(Label)} share
+   * identifier implies the edition. Targets that {@link #match(Target)} share
    * canonical text.
    *
-   * @return canonical label text
+   * @return canonical target text
    */
   public String canonical() {
     return distribution.id() + "/" + version.id() + "/" + environment.name().toLowerCase(Locale.ROOT);
@@ -44,17 +44,17 @@ public record Label(@NonNull Version version, @NonNull Distribution distribution
    * Parses text produced by {@link #canonical()}. Release metadata is not part
    * of the canonical text, so the version has an unknown release type and date.
    *
-   * @param canonical canonical label text
+   * @param canonical canonical target text
    * @param registry  registry finding the distribution the text names
-   * @return label
+   * @return target
    * @throws IllegalArgumentException when the text is not canonical, names a
    *                                  distribution the registry does not
    *                                  know, or describes an unsupported target
    */
-  public static Label parse(@NonNull String canonical, @NonNull Distribution.Registry registry) {
+  public static Target parse(@NonNull String canonical, @NonNull Distribution.Registry registry) {
     String[] parts = canonical.split("/", -1);
     if (parts.length != 3) {
-      throw new IllegalArgumentException("Not canonical label text: " + canonical);
+      throw new IllegalArgumentException("Not canonical target text: " + canonical);
     }
     Distribution distribution = registry.distribution(parts[0])
         .orElseThrow(() -> new IllegalArgumentException("Unknown distribution: " + parts[0]));
@@ -63,11 +63,11 @@ public record Label(@NonNull Version version, @NonNull Distribution distribution
         .filter(candidate -> candidate.name().toLowerCase(Locale.ROOT).equals(parts[2]))
         .findFirst()
         .orElseThrow(() -> new IllegalArgumentException("Unknown environment: " + parts[2]));
-    Label label = new Label(Version.parse(edition + ":" + parts[1]), distribution, environment);
-    if (!label.canonical().equals(canonical)) {
-      throw new IllegalArgumentException("Not canonical label text: " + canonical);
+    Target target = new Target(Version.parse(edition + ":" + parts[1]), distribution, environment);
+    if (!target.canonical().equals(canonical)) {
+      throw new IllegalArgumentException("Not canonical target text: " + canonical);
     }
-    return label;
+    return target;
   }
 
   /**
@@ -76,7 +76,7 @@ public record Label(@NonNull Version version, @NonNull Distribution distribution
    * @param other target declaration to compare
    * @return whether edition, game version, distribution, and environment agree
    */
-  public boolean match(@NonNull Label other) {
+  public boolean match(@NonNull Target other) {
     return version.match(other.version)
         && distribution.equals(other.distribution)
         && environment == other.environment;

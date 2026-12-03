@@ -5,7 +5,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import cat.tabbie.sdk.content.Artifact;
-import cat.tabbie.sdk.target.Label;
+import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;
 
 /**
@@ -112,7 +112,7 @@ public interface Addon {
 
   /**
    * A published release of one fixed set of artifacts, installed together for
-   * every advertised label. Every artifact explicitly supports every label and
+   * every advertised target. Every artifact explicitly supports every target and
    * may declare further targets of its own. External dependency availability is
    * resolved later.
    *
@@ -120,7 +120,7 @@ public interface Addon {
    * @param releaseName   non-blank display name
    * @param releaseDate   publication instant
    * @param releaseNumber positive provider-assigned release number
-   * @param labels        nonempty targets advertised for the entire build
+   * @param targets       nonempty targets advertised for the entire build
    * @param content       nonempty artifacts, each a distinct file of this
    *                      release
    */
@@ -129,35 +129,35 @@ public interface Addon {
       @NonNull String releaseName,
       @NonNull Instant releaseDate,
       long releaseNumber,
-      @NonNull Set<Label> labels,
+      @NonNull Set<Target> targets,
       @NonNull Set<Artifact> content) implements Release<Artifact> {
 
     /**
-     * Copies the labels and artifacts, then checks shared release invariants,
+     * Copies the targets and artifacts, then checks shared release invariants,
      * that every artifact is a distinct file of this release declaring every
-     * label, and that no artifact conflicts with another of the same build.
-     * Whether each label supports each artifact's family depends on the
+     * target, and that no artifact conflicts with another of the same build.
+     * Whether each target supports each artifact's family depends on the
      * installs core has loaded, so
-     * {@link Artifact.Registry#compatibility(Addon.Build, Label)} assesses it.
+     * {@link Artifact.Registry#compatibility(Addon.Build, Target)} assesses it.
      *
      * @throws IllegalArgumentException when publication invariants are violated,
-     *                                  no label is advertised, an artifact does
-     *                                  not declare every label, or artifacts
+     *                                  no target is advertised, an artifact does
+     *                                  not declare every target, or artifacts
      *                                  conflict with each other
      */
     public Build {
-      labels = Set.copyOf(labels);
+      targets = Set.copyOf(targets);
       content = Set.copyOf(content);
       Release.validate(releaseName, releaseNumber);
       Release.Payload.validate(coordinates, content);
-      if (labels.isEmpty()) {
-        throw new IllegalArgumentException("A build needs at least one advertised label.");
+      if (targets.isEmpty()) {
+        throw new IllegalArgumentException("A build needs at least one advertised target.");
       }
-      Set<Label> advertised = labels;
+      Set<Target> advertised = targets;
       Set<Artifact> artifacts = content;
       if (artifacts.stream().anyMatch(artifact -> advertised.stream()
-          .anyMatch(label -> artifact.labels().stream().noneMatch(label::match)))) {
-        throw new IllegalArgumentException("Every build artifact must declare every advertised label.");
+          .anyMatch(candidate -> artifact.targets().stream().noneMatch(candidate::match)))) {
+        throw new IllegalArgumentException("Every build artifact must declare every advertised target.");
       }
       if (artifacts.stream().anyMatch(artifact -> artifact.conflicts().stream()
           .anyMatch(conflict -> artifacts.stream().anyMatch(other -> conflict.includes(other.coordinates()))))) {
@@ -166,14 +166,14 @@ public interface Addon {
     }
 
     /**
-     * Creates a build of a single artifact installed for every label.
+     * Creates a build of a single artifact installed for every target.
      *
      * @param coordinates   exact release coordinates
      * @param releaseName   non-blank display name
      * @param releaseDate   publication instant
      * @param releaseNumber positive provider-assigned release number
-     * @param labels        nonempty targets advertised for the entire build
-     * @param content       artifact supporting every label
+     * @param targets       nonempty targets advertised for the entire build
+     * @param content       artifact supporting every target
      * @return build
      * @throws IllegalArgumentException when publication invariants are violated
      */
@@ -182,10 +182,10 @@ public interface Addon {
         @NonNull String releaseName,
         @NonNull Instant releaseDate,
         long releaseNumber,
-        @NonNull Set<Label> labels,
+        @NonNull Set<Target> targets,
         @NonNull Artifact content) {
       return new Build(coordinates, releaseName, releaseDate, releaseNumber,
-          labels, Set.of(content));
+          targets, Set.of(content));
     }
   }
 }

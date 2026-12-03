@@ -27,8 +27,8 @@ import cat.tabbie.sdk.meta.action.Action;
 import cat.tabbie.sdk.meta.action.Contributor;
 import cat.tabbie.sdk.meta.action.Install;
 import cat.tabbie.sdk.meta.action.Place;
-import cat.tabbie.sdk.target.Label;
 import cat.tabbie.sdk.target.Platform;
+import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;
 
 /**
@@ -188,7 +188,7 @@ public record Registry(
    * among those precedence cannot decide between. It serves every action
    * alike: core installs an artifact by
    * {@code choose(Install.class, Install.Signature.class, artifact.getClass(),
-   * label, platform)}, then calls the chosen contributor's
+   * target, platform)}, then calls the chosen contributor's
    * {@code call().install(artifact, context)}, and reads a place's
    * permissions from the chosen contribution's
    * {@link Contributions.Contributed#action(Class) action}.
@@ -197,7 +197,7 @@ public record Registry(
    * @param action    the action's annotation
    * @param signature the signature its {@link Action} names
    * @param subject   the type the contributor acts on, or a subtype of it
-   * @param label     the target's label
+   * @param target    the target to choose for
    * @param platform  the target's platform
    * @param preferred {@link Contributions.Contributed#identity() identities}
    *                  of the contributors the user prefers
@@ -213,10 +213,10 @@ public record Registry(
       @NonNull Class<? extends Annotation> action,
       @NonNull Class<Call> signature,
       @NonNull Class<?> subject,
-      @NonNull Label label,
+      @NonNull Target target,
       @NonNull Platform platform,
       @NonNull Set<String> preferred) {
-    return switch (contributions(action, signature).choose(subject, distributions.target(label, platform),
+    return switch (contributions(action, signature).choose(subject, distributions.target(target, platform),
         preferred)) {
       case Contribution.Concur<Call>(var chosen) -> chosen.stream().findFirst();
       case Contribution.Clash<Call> clash -> throw new Violation(new Reason.Registry.Clash(
@@ -228,14 +228,14 @@ public record Registry(
 
   /**
    * Chooses the contributor of an action for a subject at a target, as
-   * {@link #choose(Class, Class, Class, Label, Platform, Set)} does, when the
+   * {@link #choose(Class, Class, Class, Target, Platform, Set)} does, when the
    * user prefers none.
    *
    * @param <Call>    the action's signature
    * @param action    the action's annotation
    * @param signature the signature its {@link Action} names
    * @param subject   the type the contributor acts on, or a subtype of it
-   * @param label     the target's label
+   * @param target    the target to choose for
    * @param platform  the target's platform
    * @return the chosen contribution, its contributor ready to call, or empty
    *         when none applies
@@ -246,9 +246,9 @@ public record Registry(
       @NonNull Class<? extends Annotation> action,
       @NonNull Class<Call> signature,
       @NonNull Class<?> subject,
-      @NonNull Label label,
+      @NonNull Target target,
       @NonNull Platform platform) {
-    return choose(action, signature, subject, label, platform, Set.of());
+    return choose(action, signature, subject, target, platform, Set.of());
   }
 
   /**
@@ -259,7 +259,7 @@ public record Registry(
    * place applies for every distributable of the release. A distribution is
    * the Cat's root itself, so it needs no place. A contributor applies to the
    * release when one of its regions applies to the release's distribution and
-   * environment, and to the version of one of its labels, on some platform;
+   * environment, and to the version of one of its targets, on some platform;
    * a place for a type serves its subtypes too. Which of several applying
    * places is chosen is precedence's to say, not this check's.
    *
@@ -272,7 +272,7 @@ public record Registry(
     Set<String> names = distributions.names(build.distribution());
     Predicate<Contributor<Class<?>, ?>> applying = contributor -> contributor.conditions().regions().stream()
         .anyMatch(region -> region.appliesTo(names) && region.appliesTo(build.environment())
-            && build.labels().stream().anyMatch(label -> region.versions().appliesTo(label.version())));
+            && build.targets().stream().anyMatch(candidate -> region.versions().appliesTo(candidate.version())));
     List<Class<?>> placed = contributions(Place.class, Place.Signature.class).contributions().stream()
         .map(Contributions.Contributed::contributor)
         .filter(applying)

@@ -7,8 +7,8 @@ import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Release;
 import cat.tabbie.sdk.meta.action.Action;
 import cat.tabbie.sdk.revision.Image;
-import cat.tabbie.sdk.target.Label;
 import cat.tabbie.sdk.target.Platform;
+import cat.tabbie.sdk.target.Target;
 import cat.tabbie.sdk.tree.Shape;
 import lombok.NonNull;
 
@@ -63,7 +63,7 @@ public interface Distributable extends Release.Payload {
    * @return immutable, nonempty supported targets
    */
   @NonNull
-  Set<Label> labels();
+  Set<Target> targets();
 
   /**
    * Returns the machine platforms this distributable runs on, such as a native
@@ -81,10 +81,10 @@ public interface Distributable extends Release.Payload {
    *
    * @param target   selected target
    * @param platform target machine platform
-   * @return whether a label matches the target and the platform is accepted
+   * @return whether one of its targets matches the target and the platform is accepted
    */
-  default boolean supports(@NonNull Label target, @NonNull Platform platform) {
-    return labels().stream().anyMatch(label -> label.match(target))
+  default boolean supports(@NonNull Target target, @NonNull Platform platform) {
+    return targets().stream().anyMatch(candidate -> candidate.match(target))
         && (platforms().isEmpty() || platforms().contains(platform));
   }
 
@@ -109,15 +109,15 @@ public interface Distributable extends Release.Payload {
    * Checks declarations before a distributable is published.
    *
    * @param distributableName candidate display name
-   * @param labels        candidate targets
+   * @param targets       candidate targets
    * @throws IllegalArgumentException when the name is blank, there are no
-   *                                  labels, or labels span distributions
+   *                                  targets, or targets span distributions
    */
-  static void validate(@NonNull String distributableName, @NonNull Set<Label> labels) {
-    if (distributableName.isBlank() || labels.isEmpty()) {
+  static void validate(@NonNull String distributableName, @NonNull Set<Target> targets) {
+    if (distributableName.isBlank() || targets.isEmpty()) {
       throw new IllegalArgumentException("A distributable needs a non-blank name and targets.");
     }
-    if (labels.stream().map(Label::distribution).distinct().count() != 1) {
+    if (targets.stream().map(Target::distribution).distinct().count() != 1) {
       throw new IllegalArgumentException("A distributable serves exactly one distribution.");
     }
   }

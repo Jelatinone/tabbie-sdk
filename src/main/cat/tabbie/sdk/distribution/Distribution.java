@@ -14,8 +14,8 @@ import cat.tabbie.sdk.meta.attribute.Applies;
 import cat.tabbie.sdk.meta.attribute.Conditions;
 import cat.tabbie.sdk.meta.registry.Registrable;
 import cat.tabbie.sdk.target.Environment;
-import cat.tabbie.sdk.target.Label;
 import cat.tabbie.sdk.target.Platform;
+import cat.tabbie.sdk.target.Target;
 import cat.tabbie.sdk.target.Version;
 import lombok.NonNull;
 
@@ -157,12 +157,12 @@ public interface Distribution {
      * Describes a selected target on a platform as contributions are chosen
      * for it.
      *
-     * @param label    the selected target
+     * @param target   the selected target
      * @param platform the platform it runs on
      * @return the target, its distribution named by its groups too
      */
-    public Conditions.Target target(@NonNull Label label, @NonNull Platform platform) {
-      return new Conditions.Target(names(label.distribution()), label.environment(), platform, label.version());
+    public Conditions.Target target(@NonNull Target target, @NonNull Platform platform) {
+      return new Conditions.Target(names(target.distribution()), target.environment(), platform, target.version());
     }
   }
 }

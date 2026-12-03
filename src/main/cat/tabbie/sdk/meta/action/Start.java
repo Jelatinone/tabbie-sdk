@@ -10,7 +10,6 @@ import java.util.Optional;
 
 import cat.tabbie.sdk.catalog.Product;
 import cat.tabbie.sdk.platform.Execution;
-import cat.tabbie.sdk.target.Label;
 import cat.tabbie.sdk.target.Platform;
 import lombok.NonNull;
 
@@ -60,10 +59,10 @@ public @interface Start {
     /**
      * Returns the target the Cat runs as.
      *
-     * @return the target's label
+     * @return the target the Cat runs
      */
     @NonNull
-    Label label();
+    cat.tabbie.sdk.target.Target target();
 
     /**
      * Returns the platform of the machine the Cat runs on, for choosing a

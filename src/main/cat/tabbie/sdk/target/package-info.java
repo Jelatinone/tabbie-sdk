@@ -1,5 +1,5 @@
 /**
- * The targets content is installed on. A {@link Label} declares one target: a
+ * The targets content is installed on. A {@link Target} declares one target: a
  * game {@link Version}, a runtime distribution, and a physical
  * {@link Environment}. A {@link Platform} is the kernel and architecture a
  * target runs on. {@link Compatibility} is the ternary outcome of matching
