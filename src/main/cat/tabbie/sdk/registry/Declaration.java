@@ -2,6 +2,7 @@ package cat.tabbie.sdk.registry;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
@@ -13,7 +14,9 @@ import java.util.stream.Stream;
 
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.form.Form;
+import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.metatabbie.Collar;
+import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.moment.Install;
 import cat.tabbie.sdk.shape.Collared;
 import cat.tabbie.sdk.shape.Shaped;
@@ -62,6 +65,12 @@ public record Declaration(@NonNull Type type) {
   private static final String DISTRIBUTION = Distribution.class.getCanonicalName();
 
   private static final String REGISTERED = Registered.class.getCanonicalName();
+
+  private static final String METATABBIE = Metatabbie.class.getCanonicalName();
+
+  private static final String PARAMETER = Metatabbie.Parameter.class.getCanonicalName();
+
+  private static final String OUTFIT = Coat.Outfit.class.getCanonicalName();
 
   /**
    * The four kinds of shape, by the interface each extends, and the one each
@@ -264,6 +273,28 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
+   * Where a record Tabbie keeps is kept.
+   */
+  public enum Place {
+
+    /**
+     * On the Coat: a record declared in a distribution.
+     */
+    COAT,
+
+    /**
+     * On each Collar: a record declared in a Collar kind, or marked
+     * {@code @Collared}.
+     */
+    COLLAR,
+
+    /**
+     * Aside, in the Bed: a record marked {@code @Untracked}.
+     */
+    BED
+  }
+
+  /**
    * Whether a declaration is kept, and why: what decided it when the
    * declaration itself says nothing.
    *
@@ -380,6 +411,13 @@ public record Declaration(@NonNull Type type) {
     boolean defaulted();
 
     /**
+     * Whether it is a record.
+     *
+     * @return true when it is
+     */
+    boolean record();
+
+    /**
      * Whether it declares no methods, fields or nested types.
      *
      * @return true when its body is empty
@@ -491,6 +529,14 @@ public record Declaration(@NonNull Type type) {
      * @return true when it is
      */
     boolean collared();
+
+    /**
+     * Returns its type arguments, as written.
+     *
+     * @return the arguments, empty when it has none
+     */
+    @NonNull
+    List<Use> arguments();
   }
 
   /**
@@ -529,6 +575,89 @@ public record Declaration(@NonNull Type type) {
    */
   public boolean tracked() {
     return type.has(TRACKED) || !type.has(UNTRACKED) && around().kept();
+  }
+
+  /**
+   * Whether it is a record Tabbie keeps.
+   *
+   * @return true when it is a {@link Metatabbie} record
+   */
+  public boolean metatabbie() {
+    return type.record() && type.is(METATABBIE);
+  }
+
+  /**
+   * Whether it is a record users set.
+   *
+   * @return true when it is a {@link Metatabbie.Parameter}
+   */
+  public boolean parameter() {
+    return type.record() && type.is(PARAMETER);
+  }
+
+  /**
+   * Whether it is a distribution's outfit.
+   *
+   * @return true when it is a {@link Coat.Outfit}
+   */
+  public boolean outfit() {
+    return type.is(OUTFIT) && !type.qualified().equals(OUTFIT);
+  }
+
+  /**
+   * Returns the key a record Tabbie keeps is kept under: its owner's
+   * registered identifier, a slash, and its simple name in kebab case. Its
+   * owner is the outermost registered type it is written in.
+   *
+   * @return the key, such as {@code minecraft-java:base/settings}, or empty
+   *         when it is no record Tabbie keeps, or no registered type is
+   *         around it
+   */
+  public Optional<String> key() {
+    if (!metatabbie()) {
+      return Optional.empty();
+    }
+    Optional<String> owner = Optional.empty();
+    for (Optional<Type> outer = type.enclosing(); outer.isPresent(); outer = outer.get().enclosing()) {
+      Optional<String> registered = outer.get().annotation(REGISTERED).flatMap(each -> each.string("value"));
+      if (registered.isPresent()) {
+        owner = registered;
+      }
+    }
+    return owner.map(id -> String.format("%s/%s", id, type.name()
+        .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
+        .toLowerCase(Locale.ROOT)));
+  }
+
+  /**
+   * Returns where a record Tabbie keeps is kept: aside in the Bed when it is
+   * {@code @Untracked}, on each Collar when it is declared in a Collar kind or
+   * marked {@code @Collared}, and otherwise on the Coat.
+   *
+   * @return the place, or empty when it is no record Tabbie keeps
+   */
+  public Optional<Place> place() {
+    if (!metatabbie()) {
+      return Optional.empty();
+    }
+    if (type.has(UNTRACKED)) {
+      return Optional.of(Place.BED);
+    }
+    return Optional.of(collared() || collarAround().isPresent() ? Place.COLLAR : Place.COAT);
+  }
+
+  /**
+   * Returns the outfits declared directly in it, by name, so both readers
+   * list them alike.
+   *
+   * @return the outfits, empty when it declares none
+   */
+  public List<Declaration> outfits() {
+    return type.nested().stream()
+        .map(Declaration::new)
+        .filter(Declaration::outfit)
+        .sorted(Comparator.comparing(each -> each.type().name()))
+        .toList();
   }
 
   /**

@@ -9,13 +9,16 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.form.Properties;
 import cat.tabbie.sdk.metatabbie.Collar;
+import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.shape.Tracked;
 import cat.tabbie.sdk.shape.Untracked;
+import cat.tabbie.sdk.target.Environment;
 import lombok.NonNull;
 
 /**
@@ -44,9 +47,20 @@ public final class Rules {
 
   private static final String COLLAR = Collar.class.getCanonicalName();
 
+  private static final String DISTRIBUTION = Distribution.class.getCanonicalName();
+
   private static final String PROPERTIES = Properties.class.getCanonicalName();
 
   private static final String ENUM = Enum.class.getCanonicalName();
+
+  private static final String PARAMETER = Metatabbie.Parameter.class.getCanonicalName();
+
+  private static final List<String> WRAPPERS = List.of(Optional.class.getCanonicalName(),
+      List.class.getCanonicalName());
+
+  private static final Set<String> SIDES = Stream.of(Environment.values())
+      .map(Environment::name)
+      .collect(Collectors.toUnmodifiableSet());
 
   private static final Set<String> WORDED = Form.Keyed.TYPES.stream()
       .map(Class::getCanonicalName)
@@ -65,7 +79,7 @@ public final class Rules {
    */
   public static List<Reason.Declaration> check(@NonNull Declaration declaration) {
     return Stream.of(marker(declaration).stream(), tracking(declaration).stream(), names(declaration),
-        elements(declaration).stream(), keys(declaration))
+        elements(declaration).stream(), keys(declaration), records(declaration), outfits(declaration))
         .flatMap(refusals -> refusals)
         .toList();
   }
@@ -103,7 +117,7 @@ public final class Rules {
     if (tracked && untracked) {
       return Optional.of(new Reason.Declaration.Torn(type.display()));
     }
-    if (!tracked && !untracked) {
+    if (!tracked && !untracked || declaration.metatabbie()) {
       return Optional.empty();
     }
     Declaration.Kept around = declaration.around();
@@ -118,7 +132,7 @@ public final class Rules {
    */
   private static Stream<Reason.Declaration> names(Declaration declaration) {
     if (declaration.written().isEmpty()) {
-      return declaration.collared()
+      return declaration.collared() && !declaration.metatabbie()
           ? Stream.of(new Reason.Declaration.Nameless(declaration.type().display(), "%s"))
           : Stream.empty();
     }
@@ -272,7 +286,7 @@ public final class Rules {
       return Stream.of(new Reason.Declaration.Keyless(declaration.type().display(), form.map(Declaration.Type::name)));
     }
     Declaration.Type kept = record.get();
-    Stream<Reason.Declaration> defaults = kept.defaulted()
+    Stream<Reason.Declaration> defaults = kept.defaulted() || kept.is(PARAMETER)
         ? Stream.empty()
         : Stream.of(new Reason.Declaration.Defaultless(kept.display()));
     Stream<Reason.Declaration> components = kept.components().stream()
@@ -304,6 +318,78 @@ public final class Rules {
         ? Optional.empty()
         : Optional.of(new Reason.Declaration.Unworded(name, type.type().map(Declaration.Type::name)
             .orElse(type.qualified())));
+  }
+
+  /**
+   * A record Tabbie keeps has a key; and a parameter has defaults, and
+   * travels with its Cat.
+   */
+  private static Stream<Reason.Declaration> records(Declaration declaration) {
+    if (!declaration.metatabbie()) {
+      return Stream.empty();
+    }
+    String name = declaration.type().display();
+    Stream<Reason.Declaration> ownerless = declaration.key().isEmpty()
+        ? Stream.of(new Reason.Declaration.Ownerless(name))
+        : Stream.empty();
+    if (!declaration.parameter()) {
+      return ownerless;
+    }
+    Stream<Reason.Declaration> defaultless = declaration.type().defaulted()
+        ? Stream.empty()
+        : Stream.of(new Reason.Declaration.Defaultless(name));
+    Stream<Reason.Declaration> aside = declaration.type().has(UNTRACKED)
+        ? Stream.of(new Reason.Declaration.Aside(name))
+        : Stream.empty();
+    return Stream.of(ownerless, defaultless, aside).flatMap(refusals -> refusals);
+  }
+
+  /**
+   * An outfit is a record in the distribution wearing it, of Collar kinds,
+   * or an {@code Optional} or {@code List} of one; and a distribution has one
+   * outfit for each side at most.
+   */
+  private static Stream<Reason.Declaration> outfits(Declaration declaration) {
+    Stream<Reason.Declaration> own = Stream.empty();
+    if (declaration.outfit()) {
+      String name = declaration.type().display();
+      boolean placed = declaration.type().record() && declaration.type().enclosing()
+          .filter(each -> each.is(DISTRIBUTION))
+          .isPresent();
+      own = placed
+          ? declaration.type().components().stream()
+              .filter(component -> !worn(component.type()))
+              .map(component -> new Reason.Declaration.Unworn(String.format("%s.%s", name, component.name()),
+                  component.type().type().map(Declaration.Type::name).orElse(component.type().qualified())))
+          : Stream.of(new Reason.Declaration.Adrift(name));
+    }
+    List<Declaration> outfits = declaration.outfits();
+    Stream<Reason.Declaration> twinned = outfits.stream()
+        .flatMap(first -> outfits.subList(outfits.indexOf(first) + 1, outfits.size()).stream()
+            .filter(second -> sides(first).stream().anyMatch(sides(second)::contains))
+            .<Reason.Declaration>map(second -> new Reason.Declaration.Twinned(declaration.type().display(),
+                first.type().name(), second.type().name())))
+        .limit(1);
+    return Stream.concat(own, twinned);
+  }
+
+  /**
+   * Whether a type is something a Cat wears: a Collar kind, or an
+   * {@code Optional} or {@code List} of one.
+   */
+  private static boolean worn(Declaration.Use type) {
+    if (WRAPPERS.contains(type.qualified())) {
+      return type.arguments().size() == 1 && worn(type.arguments().getFirst());
+    }
+    return type.type().filter(each -> each.is(COLLAR)).isPresent();
+  }
+
+  /**
+   * Returns the sides an outfit applies to: those its {@code @Applies} names,
+   * or every one.
+   */
+  private static Set<String> sides(Declaration outfit) {
+    return outfit.environments().isEmpty() ? SIDES : Set.copyOf(outfit.environments());
   }
 
   /**

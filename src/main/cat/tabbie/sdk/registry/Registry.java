@@ -75,23 +75,26 @@ import lombok.experimental.FieldDefaults;
  * @param families      every registered content family
  * @param declarations  every registered type and every type nested in it,
  *                      as read, by type
+ * @param records       every record Tabbie keeps, by its key
  */
 public record Registry(
     @NonNull List<Registration> registrations,
     @NonNull Distribution.Registry distributions,
     @NonNull Map<Class<? extends Annotation>, Contributions<?>> actions,
     @NonNull Set<Class<? extends Artifact>> families,
-    @NonNull Map<Class<?>, Declaration> declarations) {
+    @NonNull Map<Class<?>, Declaration> declarations,
+    @NonNull Map<String, Declaration> records) {
 
   /**
-   * Copies the registrations, the actions, the families and the
-   * declarations.
+   * Copies the registrations, the actions, the families, the declarations
+   * and the records.
    */
   public Registry {
     registrations = List.copyOf(registrations);
     actions = Map.copyOf(actions);
     families = Set.copyOf(families);
     declarations = Map.copyOf(declarations);
+    records = Map.copyOf(records);
   }
 
   /**
@@ -283,6 +286,38 @@ public record Registry(
   }
 
   /**
+   * Finds the outfit a distribution wears on one side: the one declared in
+   * the distribution, or else in the nearest distribution it extends, that
+   * applies to the environment.
+   *
+   * @param distribution the distribution's identifier
+   * @param environment  the side
+   * @return the outfit, or empty when the distribution and every distribution
+   *         it extends declare none for that side
+   */
+  public Optional<Declaration> outfit(
+      @NonNull Identity<Distribution> distribution,
+      @NonNull Environment environment) {
+    Deque<Class<?>> pending = new ArrayDeque<>(distributions.type(distribution).stream().toList());
+    Set<Class<?>> seen = new HashSet<>();
+    while (!pending.isEmpty()) {
+      Class<?> next = pending.removeFirst();
+      if (!seen.add(next)) {
+        continue;
+      }
+      Optional<Declaration> worn = Optional.ofNullable(declarations.get(next)).stream()
+          .flatMap(declaration -> declaration.outfits().stream())
+          .filter(outfit -> outfit.environments().isEmpty() || outfit.environments().contains(environment.name()))
+          .findFirst();
+      if (worn.isPresent()) {
+        return worn;
+      }
+      supertypes(next).forEach(pending::addLast);
+    }
+    return Optional.empty();
+  }
+
+  /**
    * Assesses an artifact on a target: unsupported where its family installs
    * nowhere on the target's distribution and environment, and otherwise
    * supported where it names the target.
@@ -449,7 +484,13 @@ public record Registry(
       Set<Class<? extends Artifact>> families = types.getOrDefault(Artifact.class, Set.of()).stream()
           .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
           .collect(Collectors.toCollection(LinkedHashSet::new));
-      return new Registry(registrations, vocabulary, actions, families, declarations);
+      Map<String, Declaration> records = new LinkedHashMap<>();
+      declarations.values().forEach(declaration -> declaration.key().ifPresent(key -> {
+        if (records.putIfAbsent(key, declaration) != null) {
+          throw new Violation(new Reason.Registry.Duplicate(key));
+        }
+      }));
+      return new Registry(registrations, vocabulary, actions, families, declarations, records);
     }
 
     /**

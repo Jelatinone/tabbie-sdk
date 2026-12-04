@@ -681,8 +681,88 @@ public sealed interface Reason {
       @Override
       public String message() {
         return String.format("""
-            %s has no public constructor taking nothing, so a key a file doesn't have has no default. Add one \
-            that gives every default.""", declaration);
+            %s has no public constructor taking nothing, so it has no defaults to fall back on. Add one that \
+            gives every default.""", declaration);
+      }
+    }
+
+    /**
+     * A record Tabbie keeps with no registered type around it, so it has no
+     * key to be kept under.
+     *
+     * @param declaration the record
+     */
+    record Ownerless(@NonNull String declaration) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s is a record Tabbie keeps, but no registered type is around it to key it under. Declare it in a \
+            distribution or a Collar kind.""", declaration);
+      }
+    }
+
+    /**
+     * A parameter set aside in the Bed, though a Cat's parameters travel with
+     * it.
+     *
+     * @param declaration the parameter
+     */
+    record Aside(@NonNull String declaration) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s is a Metatabbie.Parameter, so it can't be @Untracked: a Cat's parameters travel with it, not \
+            with its Bed. Remove @Untracked.""", declaration);
+      }
+    }
+
+    /**
+     * An outfit's component that is not something a Cat wears.
+     *
+     * @param declaration the component, within its outfit
+     * @param type        its type
+     */
+    record Unworn(@NonNull String declaration, @NonNull String type) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's type, %s, isn't something a Cat wears. Wear a Collar kind, or an Optional or List of one.""",
+            declaration, type);
+      }
+    }
+
+    /**
+     * An outfit that is not a record declared in a distribution.
+     *
+     * @param declaration the outfit
+     */
+    record Adrift(@NonNull String declaration) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s is a Coat.Outfit, so it's a record declared in the distribution that wears it.""", declaration);
+      }
+    }
+
+    /**
+     * Two outfits a distribution declares for one side.
+     *
+     * @param declaration the distribution
+     * @param first       the first outfit
+     * @param second      the second outfit
+     */
+    record Twinned(@NonNull String declaration, @NonNull String first, @NonNull String second)
+        implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s declares two outfits, %s and %s, that apply to one side. Give each side its own, with \
+            @Applies(environments).""", declaration, first, second);
       }
     }
 

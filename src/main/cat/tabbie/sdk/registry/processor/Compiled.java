@@ -7,6 +7,7 @@ import java.util.Optional;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
@@ -135,6 +136,11 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
   }
 
   @Override
+  public boolean record() {
+    return type.getKind() == ElementKind.RECORD;
+  }
+
+  @Override
   public boolean empty() {
     return type.getEnclosedElements().isEmpty();
   }
@@ -219,6 +225,15 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
     public boolean collared() {
       return use.getAnnotationMirrors().stream()
           .anyMatch(each -> Compiled.qualified(each).equals(Collared.class.getCanonicalName()));
+    }
+
+    @Override
+    public List<Declaration.Use> arguments() {
+      return use instanceof DeclaredType declared
+          ? declared.getTypeArguments().stream()
+              .<Declaration.Use>map(each -> new Typed(each, elements, types))
+              .toList()
+          : List.of();
     }
   }
 }

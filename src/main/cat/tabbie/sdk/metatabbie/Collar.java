@@ -8,9 +8,11 @@ import lombok.NonNull;
  * Shapes nested in it are paths from the save's folder, wherever the Cat
  * keeps it, and everything inside it is one per Collar. A distribution lays
  * out where its saves go with a shape such as
- * {@code Shaped.Folders.Of<@Collared World>}.
+ * {@code Shaped.Folders.Of<@Collared World>}, and wears them with a
+ * {@link Coat.Outfit}. A Collar is a {@link Coat} that also holds a save, so
+ * records declared in it are kept with each Collar.
  */
-public interface Collar {
+public interface Collar extends Coat {
 
   /**
    * Returns the name the Cat knows this Collar by. The runner implements it.

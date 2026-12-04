@@ -116,6 +116,11 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
   }
 
   @Override
+  public boolean record() {
+    return type.isRecord();
+  }
+
+  @Override
   public boolean empty() {
     return Arrays.stream(type.getDeclaredMethods()).allMatch(each -> each.isSynthetic() || each.isBridge())
         && type.getDeclaredFields().length == 0 && type.getDeclaredClasses().length == 0;
@@ -179,7 +184,12 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
 
     @Override
     public String qualified() {
-      return use.getType() instanceof Class<?> named ? named.getCanonicalName() : use.getType().getTypeName();
+      return switch (use.getType()) {
+        case Class<?> named -> named.getCanonicalName();
+        case ParameterizedType parameterized when parameterized.getRawType() instanceof Class<?> raw ->
+            raw.getCanonicalName();
+        default -> use.getType().getTypeName();
+      };
     }
 
     @Override
@@ -195,6 +205,13 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
     @Override
     public boolean collared() {
       return use.isAnnotationPresent(Collared.class);
+    }
+
+    @Override
+    public List<Declaration.Use> arguments() {
+      return use instanceof AnnotatedParameterizedType parameterized
+          ? Arrays.stream(parameterized.getAnnotatedActualTypeArguments()).<Declaration.Use>map(Typed::new).toList()
+          : List.of();
     }
   }
 }

@@ -28,6 +28,7 @@ import cat.tabbie.sdk.meta.action.Contributor;
 import cat.tabbie.sdk.meta.action.Coverage;
 import cat.tabbie.sdk.meta.action.Key;
 import cat.tabbie.sdk.meta.attribute.Subject;
+import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.moment.Install;
 import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.target.Applies;
@@ -57,10 +58,10 @@ import lombok.experimental.FieldDefaults;
  * each subject within a type are checked together as a {@link Coverage}, by
  * key, each conflict reported on the later of its two methods. An
  * {@link Applies} or {@link Subject} declaration on a method carrying no
- * action, an {@link Applies} on a type with no action or shape within it, or a
- * {@link Key} on an element of anything but an action, is an error, since
- * nothing would read it, as is a malformed declaration, reported on each
- * method it reaches.
+ * action, an {@link Applies} on a type with no action, shape or outfit
+ * within it, or a {@link Key} on an element of anything but an action, is an
+ * error, since nothing would read it, as is a malformed declaration, reported
+ * on each method it reaches.
  */
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public final class ActionProcessor extends Processor {
@@ -98,8 +99,8 @@ public final class ActionProcessor extends Processor {
             .flatMap(inner -> ElementFilter.methodsIn(inner.getEnclosedElements()).stream())
             .allMatch(method -> actions(method).isEmpty())) {
       error(type, """
-          %s declares @Applies but no action or shape within it; @Applies only says which targets an action or \
-          shape applies to.""", type.getSimpleName());
+          %s declares @Applies but no action, shape or outfit within it; @Applies only says which targets \
+          one applies to.""", type.getSimpleName());
     }
     Map<Covered, List<Contributor<TypeElement, ExecutableElement>>> coverages = new LinkedHashMap<>();
     boolean contributes = false;
@@ -260,13 +261,13 @@ public final class ActionProcessor extends Processor {
   }
 
   /**
-   * Whether a type is laid out: a shape of one of the four kinds, or a type
-   * marked {@link Shaped} or {@link Install}.
+   * Whether a type is laid out or worn: a shape of one of the four kinds, a
+   * type marked {@link Shaped} or {@link Install}, or an outfit.
    */
   private boolean laid(TypeElement type) {
     return mirror(type, Shaped.class).isPresent() || mirror(type, Install.class).isPresent()
-        || Stream.of(Shaped.File.class, Shaped.Folder.class, Shaped.Files.class, Shaped.Folders.class)
-            .anyMatch(kind -> assignable(type.asType(), kind));
+        || Stream.of(Shaped.File.class, Shaped.Folder.class, Shaped.Files.class, Shaped.Folders.class,
+            Coat.Outfit.class).anyMatch(kind -> assignable(type.asType(), kind));
   }
 
   /**
