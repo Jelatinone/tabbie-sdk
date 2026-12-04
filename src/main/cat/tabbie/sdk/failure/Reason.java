@@ -2,6 +2,7 @@ package cat.tabbie.sdk.failure;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -595,6 +596,93 @@ public sealed interface Reason {
         return String.format("""
             %s reads %s, which is neither a form nor a Collar. Read a type extending Form, or one extending \
             Collar.""", declaration, type);
+      }
+    }
+
+    /**
+     * A shape keeping a record, key by key, in a file whose form keeps no
+     * keys.
+     *
+     * @param declaration the shape
+     * @param form        the form it reads, or empty when it reads none
+     */
+    record Keyless(@NonNull String declaration, @NonNull Optional<String> form) implements Declaration {
+
+      @Override
+      public String message() {
+        return form
+            .map(reads -> String.format("""
+                %s keeps a record key by key, but its form, %s, keeps no keys. Read the file as Properties.""",
+                declaration, reads))
+            .orElseGet(() -> String.format("""
+                %s keeps a record key by key, but reads no form. Make it a Shaped.File.Of<Properties>.""",
+                declaration));
+      }
+    }
+
+    /**
+     * A kept record's component with no key to be kept under.
+     *
+     * @param declaration the component, within its record
+     * @param example     a key it could have
+     */
+    record Unkeyed(@NonNull String declaration, @NonNull String example) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s has no @Form.Key, so it has no key to be kept under. Name its key, such as \
+            @Form.Key("%s").""", declaration, example);
+      }
+    }
+
+    /**
+     * Two of a kept record's components under one key.
+     *
+     * @param declaration the record
+     * @param key         the key they share
+     * @param first       the first component under it
+     * @param second      the second component under it
+     */
+    record Repeated(@NonNull String declaration, @NonNull String key, @NonNull String first, @NonNull String second)
+        implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("%s keeps %s and %s under one key, %s. Give each its own key.", declaration, first,
+            second, key);
+      }
+    }
+
+    /**
+     * A kept record's component of a type a file can't keep as text.
+     *
+     * @param declaration the component, within its record
+     * @param type        its type
+     */
+    record Unworded(@NonNull String declaration, @NonNull String type) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's type, %s, is one a file can't keep as text. Use a string, a number, a boolean or an enum.""",
+            declaration, type);
+      }
+    }
+
+    /**
+     * A kept record with no constructor taking nothing, so a key a file
+     * doesn't have has no default.
+     *
+     * @param declaration the record
+     */
+    record Defaultless(@NonNull String declaration) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s has no public constructor taking nothing, so a key a file doesn't have has no default. Add one \
+            that gives every default.""", declaration);
       }
     }
 

@@ -7,14 +7,17 @@ import java.util.Optional;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 
+import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.shape.Collared;
 import lombok.NonNull;
@@ -100,6 +103,35 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
             && !each.getTypeArguments().isEmpty())
         .<Declaration.Use>map(each -> new Typed(each.getTypeArguments().getFirst(), elements, types))
         .findFirst();
+  }
+
+  @Override
+  public Optional<Declaration.Use> keyed() {
+    return type.getInterfaces().stream()
+        .filter(DeclaredType.class::isInstance)
+        .map(DeclaredType.class::cast)
+        .filter(each -> ((TypeElement) each.asElement()).getQualifiedName()
+            .contentEquals(Form.Keyed.class.getCanonicalName()) && !each.getTypeArguments().isEmpty())
+        .<Declaration.Use>map(each -> new Typed(each.getTypeArguments().getFirst(), elements, types))
+        .findFirst();
+  }
+
+  @Override
+  public List<Declaration.Component> components() {
+    return type.getRecordComponents().stream()
+        .map(component -> new Declaration.Component(component.getSimpleName().toString(),
+            new Typed(component.asType(), elements, types), component.getAnnotationMirrors().stream()
+                .filter(mirror -> qualified(mirror).equals(Form.Key.class.getCanonicalName()))
+                .findFirst()
+                .flatMap(mirror -> new Annotated(mirror, elements, types).string("value"))))
+        .toList();
+  }
+
+  @Override
+  public boolean defaulted() {
+    return ElementFilter.constructorsIn(type.getEnclosedElements()).stream()
+        .anyMatch(constructor -> constructor.getParameters().isEmpty()
+            && constructor.getModifiers().contains(Modifier.PUBLIC));
   }
 
   @Override

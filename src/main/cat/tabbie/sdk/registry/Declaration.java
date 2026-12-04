@@ -355,6 +355,31 @@ public record Declaration(@NonNull Type type) {
     Optional<Use> of();
 
     /**
+     * Returns {@code Kept} in the {@code Form.Keyed<Kept>} it extends itself,
+     * as written.
+     *
+     * @return the record it keeps, or empty when it extends no
+     *         {@code Form.Keyed}
+     */
+    @NonNull
+    Optional<Use> keyed();
+
+    /**
+     * Returns its record components, in order.
+     *
+     * @return the components, empty when it is no record
+     */
+    @NonNull
+    List<Component> components();
+
+    /**
+     * Whether it has a public constructor taking nothing.
+     *
+     * @return true when it does
+     */
+    boolean defaulted();
+
+    /**
      * Whether it declares no methods, fields or nested types.
      *
      * @return true when its body is empty
@@ -391,6 +416,16 @@ public record Declaration(@NonNull Type type) {
       }
       return false;
     }
+  }
+
+  /**
+   * One record component, as a reader sees it.
+   *
+   * @param name its name
+   * @param type its type, as written
+   * @param key  the key {@code Form.Key} names, or empty when it names none
+   */
+  public record Component(@NonNull String name, @NonNull Use type, @NonNull Optional<String> key) {
   }
 
   /**
@@ -546,6 +581,17 @@ public record Declaration(@NonNull Type type) {
   public Optional<Type> form() {
     return type.of().flatMap(Use::type)
         .or(() -> supertypes().stream().map(Declaration::form).flatMap(Optional::stream).findFirst());
+  }
+
+  /**
+   * Returns the record it keeps in its file, key by key: {@code Kept} in its
+   * own {@code Form.Keyed<Kept>}, or in that of a shape it redefines.
+   *
+   * @return the record, or empty when it keeps none
+   */
+  public Optional<Type> kept() {
+    return type.keyed().flatMap(Use::type)
+        .or(() -> supertypes().stream().map(Declaration::kept).flatMap(Optional::stream).findFirst());
   }
 
   /**

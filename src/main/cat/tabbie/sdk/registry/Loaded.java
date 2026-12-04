@@ -14,6 +14,7 @@ import java.util.stream.IntStream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
+import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.shape.Collared;
 import lombok.NonNull;
 
@@ -86,6 +87,32 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
             && parameterized.getRawType() instanceof Class<?> raw && Declaration.Kind.reads(raw.getCanonicalName()))
         .<Declaration.Use>map(each -> new Typed(each.getAnnotatedActualTypeArguments()[0]))
         .findFirst();
+  }
+
+  @Override
+  public Optional<Declaration.Use> keyed() {
+    return Arrays.stream(type.getAnnotatedInterfaces())
+        .filter(AnnotatedParameterizedType.class::isInstance)
+        .map(AnnotatedParameterizedType.class::cast)
+        .filter(each -> each.getType() instanceof ParameterizedType parameterized
+            && parameterized.getRawType() == Form.Keyed.class)
+        .<Declaration.Use>map(each -> new Typed(each.getAnnotatedActualTypeArguments()[0]))
+        .findFirst();
+  }
+
+  @Override
+  public List<Declaration.Component> components() {
+    return type.isRecord()
+        ? Arrays.stream(type.getRecordComponents())
+            .map(component -> new Declaration.Component(component.getName(), new Typed(component.getAnnotatedType()),
+                Optional.ofNullable(component.getAnnotation(Form.Key.class)).map(Form.Key::value)))
+            .toList()
+        : List.of();
+  }
+
+  @Override
+  public boolean defaulted() {
+    return Arrays.stream(type.getConstructors()).anyMatch(constructor -> constructor.getParameterCount() == 0);
   }
 
   @Override

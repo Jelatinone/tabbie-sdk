@@ -1,11 +1,17 @@
 package cat.tabbie.sdk.registry;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.form.Form;
+import cat.tabbie.sdk.form.Properties;
 import cat.tabbie.sdk.metatabbie.Collar;
 import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.shape.Tracked;
@@ -38,6 +44,14 @@ public final class Rules {
 
   private static final String COLLAR = Collar.class.getCanonicalName();
 
+  private static final String PROPERTIES = Properties.class.getCanonicalName();
+
+  private static final String ENUM = Enum.class.getCanonicalName();
+
+  private static final Set<String> WORDED = Form.Keyed.TYPES.stream()
+      .map(Class::getCanonicalName)
+      .collect(Collectors.toUnmodifiableSet());
+
   private Rules() {
   }
 
@@ -51,7 +65,7 @@ public final class Rules {
    */
   public static List<Reason.Declaration> check(@NonNull Declaration declaration) {
     return Stream.of(marker(declaration).stream(), tracking(declaration).stream(), names(declaration),
-        elements(declaration).stream())
+        elements(declaration).stream(), keys(declaration))
         .flatMap(refusals -> refusals)
         .toList();
   }
@@ -241,6 +255,55 @@ public final class Rules {
         .filter(form -> form.is(COLLAR) && declaration.type().of().isPresent() && !declaration.collared()
             && declaration.perCollarAround().isEmpty())
         .map(form -> new Reason.Declaration.Uncollared(name, form.name(), declaration.many()));
+  }
+
+  /**
+   * A shape keeping a record reads a form keeping keys; the record gives a
+   * default for every key, and keeps each component under a key of its own,
+   * in a type a file keeps as text.
+   */
+  private static Stream<Reason.Declaration> keys(Declaration declaration) {
+    Optional<Declaration.Type> record = declaration.type().keyed().flatMap(Declaration.Use::type);
+    if (record.isEmpty()) {
+      return Stream.empty();
+    }
+    Optional<Declaration.Type> form = declaration.form();
+    if (form.filter(each -> each.is(PROPERTIES)).isEmpty()) {
+      return Stream.of(new Reason.Declaration.Keyless(declaration.type().display(), form.map(Declaration.Type::name)));
+    }
+    Declaration.Type kept = record.get();
+    Stream<Reason.Declaration> defaults = kept.defaulted()
+        ? Stream.empty()
+        : Stream.of(new Reason.Declaration.Defaultless(kept.display()));
+    Stream<Reason.Declaration> components = kept.components().stream()
+        .flatMap(component -> component(kept, component).stream());
+    Map<String, List<String>> keys = kept.components().stream()
+        .filter(component -> component.key().isPresent())
+        .collect(Collectors.groupingBy(component -> component.key().orElseThrow(), LinkedHashMap::new,
+            Collectors.mapping(Declaration.Component::name, Collectors.toList())));
+    Stream<Reason.Declaration> repeated = keys.entrySet().stream()
+        .filter(entry -> entry.getValue().size() > 1)
+        .map(entry -> new Reason.Declaration.Repeated(kept.display(), entry.getKey(), entry.getValue().get(0),
+            entry.getValue().get(1)));
+    return Stream.of(defaults, components, repeated).flatMap(refusals -> refusals);
+  }
+
+  /**
+   * A kept record's component has a key, and a type a file keeps as text.
+   */
+  private static Optional<Reason.Declaration> component(Declaration.Type kept, Declaration.Component component) {
+    String name = String.format("%s.%s", kept.display(), component.name());
+    if (component.key().isEmpty()) {
+      return Optional.of(new Reason.Declaration.Unkeyed(name, component.name()
+          .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
+          .toLowerCase(Locale.ROOT)));
+    }
+    Declaration.Use type = component.type();
+    boolean worded = WORDED.contains(type.qualified()) || type.type().filter(each -> each.is(ENUM)).isPresent();
+    return worded
+        ? Optional.empty()
+        : Optional.of(new Reason.Declaration.Unworded(name, type.type().map(Declaration.Type::name)
+            .orElse(type.qualified())));
   }
 
   /**
