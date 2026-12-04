@@ -5,8 +5,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -70,7 +72,7 @@ public record Declaration(@NonNull Type type) {
 
   private static final String METATABBIE = Metatabbie.class.getCanonicalName();
 
-  private static final String PARAMETER = Metatabbie.Parameter.class.getCanonicalName();
+  private static final String PARAMETER = cat.tabbie.sdk.metatabbie.Parameter.class.getCanonicalName();
 
   private static final String OUTFIT = Coat.Outfit.class.getCanonicalName();
 
@@ -275,18 +277,20 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
-   * Where a record Tabbie keeps is kept.
+   * Where a record Tabbie keeps is kept, or a type's parameters.
    */
   public enum Place {
 
     /**
-     * On the Coat: a record declared in a distribution.
+     * On the Coat: a record declared in a distribution, or the parameters of
+     * a distribution or of a shape of the Cat's.
      */
     COAT,
 
     /**
      * On each Collar: a record declared in a Collar kind, or marked
-     * {@code @Collared}.
+     * {@code @Collared}, or the parameters of a Collar kind or of a shape in
+     * one.
      */
     COLLAR,
 
@@ -427,29 +431,12 @@ public record Declaration(@NonNull Type type) {
     Optional<Use> of();
 
     /**
-     * Returns {@code Kept} in the {@code Form.Keyed<Kept>} it extends itself,
-     * as written.
-     *
-     * @return the record it keeps, or empty when it extends no
-     *         {@code Form.Keyed}
-     */
-    @NonNull
-    Optional<Use> keyed();
-
-    /**
      * Returns its record components, in order.
      *
      * @return the components, empty when it is no record
      */
     @NonNull
     List<Component> components();
-
-    /**
-     * Whether it has a public constructor taking nothing.
-     *
-     * @return true when it does
-     */
-    boolean defaulted();
 
     /**
      * Whether it is a record.
@@ -491,16 +478,117 @@ public record Declaration(@NonNull Type type) {
    * One method written in a declared type, as a reader sees it.
    */
   public interface Method extends Element {
+
+    /**
+     * Returns the type it returns, as written.
+     *
+     * @return the type, {@code void} for none
+     */
+    @NonNull
+    Use returns();
+
+    /**
+     * Returns the types of what it takes, as written, in order.
+     *
+     * @return the types, empty when it takes nothing
+     */
+    @NonNull
+    List<Use> arguments();
+
+    /**
+     * Whether it is a default method of an interface: an instance method with
+     * a body.
+     *
+     * @return true when it is
+     */
+    boolean defaulted();
+
+    /**
+     * Whether it is abstract: a method with no body.
+     *
+     * @return true when it is
+     */
+    boolean abstracted();
   }
 
   /**
    * One record component, as a reader sees it.
    *
-   * @param name its name
-   * @param type its type, as written
-   * @param key  the key {@code Form.Key} names, or empty when it names none
+   * @param name      its name
+   * @param type      its type, as written
+   * @param parameter the {@code @Parameter} written on it, or empty when none
+   *                  is
    */
-  public record Component(@NonNull String name, @NonNull Use type, @NonNull Optional<String> key) {
+  public record Component(@NonNull String name, @NonNull Use type, @NonNull Optional<Values> parameter) {
+
+    /**
+     * Returns the key its {@code @Parameter} names.
+     *
+     * @return the key, or empty when it carries none or names none
+     */
+    public Optional<String> key() {
+      return parameter.flatMap(written -> written.string("value"));
+    }
+  }
+
+  /**
+   * A parameter as declared: the method or bundle field carrying
+   * {@code @Parameter}, with its key, type and bounds.
+   *
+   * @param name the method's or field's name
+   * @param key  the key it names, empty when it names none
+   * @param type its type, as written
+   * @param min  its lower bound, negative infinity for none
+   * @param max  its upper bound, positive infinity for none
+   */
+  public record Parameter(@NonNull String name, @NonNull String key, @NonNull Use type, double min, double max) {
+
+    /**
+     * Reads a {@code @Parameter} as written on a method or a bundle's field.
+     *
+     * @param name    the method's or field's name
+     * @param type    its type, as written
+     * @param written the annotation's values
+     * @return the parameter
+     */
+    public static Parameter of(@NonNull String name, @NonNull Use type, @NonNull Values written) {
+      return new Parameter(name, written.string("value").orElse(""), type,
+          written.strings("min").stream().findFirst().map(Double::parseDouble).orElse(Double.NEGATIVE_INFINITY),
+          written.strings("max").stream().findFirst().map(Double::parseDouble).orElse(Double.POSITIVE_INFINITY));
+    }
+
+    /**
+     * Whether it names a bound.
+     *
+     * @return true when its lower or upper bound is not open
+     */
+    public boolean bounded() {
+      return min != Double.NEGATIVE_INFINITY || max != Double.POSITIVE_INFINITY;
+    }
+
+    /**
+     * Describes its bounds as a message names them.
+     *
+     * @return such as {@code from 1 to 20}, {@code 1 or more},
+     *         {@code 20 or less} or {@code any value}
+     */
+    public String bounds() {
+      if (min != Double.NEGATIVE_INFINITY && max != Double.POSITIVE_INFINITY) {
+        return String.format("from %s to %s", shown(min), shown(max));
+      }
+      if (min != Double.NEGATIVE_INFINITY) {
+        return String.format("%s or more", shown(min));
+      }
+      return max != Double.POSITIVE_INFINITY ? String.format("%s or less", shown(max)) : "any value";
+    }
+
+    /**
+     * Writes a bound as a message shows it: a whole number without a
+     * fraction.
+     */
+    private static String shown(double bound) {
+      return bound == Math.rint(bound) && Math.abs(bound) < 1e15 ? String.valueOf((long) bound) : String.valueOf(bound);
+    }
   }
 
   /**
@@ -645,12 +733,44 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
-   * Whether it is a record users set.
+   * Returns the parameters it declares itself: each of its methods carrying
+   * {@code @Parameter}. A record declares none, since a bundle's fields are
+   * its components.
    *
-   * @return true when it is a {@link Metatabbie.Parameter}
+   * @return the parameters, by method name, empty when it declares none
    */
-  public boolean parameter() {
-    return type.record() && type.is(PARAMETER);
+  public List<Parameter> parameters() {
+    if (type.record()) {
+      return List.of();
+    }
+    return type.methods().stream()
+        .flatMap(method -> method.annotation(PARAMETER)
+            .map(written -> Parameter.of(method.name(), method.returns(), written))
+            .stream())
+        .toList();
+  }
+
+  /**
+   * Returns the parameters the types it extends declare, nearest first, each
+   * once by its method's name.
+   *
+   * @return the parameters, empty when what it extends declares none
+   */
+  public List<Parameter> inherited() {
+    Map<String, Parameter> found = new LinkedHashMap<>();
+    supertypes().forEach(each -> Stream.concat(each.parameters().stream(), each.inherited().stream())
+        .forEach(parameter -> found.putIfAbsent(parameter.name(), parameter)));
+    return List.copyOf(found.values());
+  }
+
+  /**
+   * Whether it keeps something on a Cat: it is a record Tabbie keeps, or it
+   * declares parameters.
+   *
+   * @return true when it does
+   */
+  public boolean keeps() {
+    return metatabbie() || !parameters().isEmpty();
   }
 
   /**
@@ -663,45 +783,79 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
-   * Returns the key a record Tabbie keeps is kept under: its owner's
-   * registered identifier, a slash, and its simple name in kebab case. Its
-   * owner is the outermost registered type it is written in.
+   * Returns the key what it keeps is kept under: its owner's registered
+   * identifier, then, unless it is its own owner, a slash and its simple name
+   * in kebab case. Its owner is the outermost registered type it is, or is
+   * written in. A redefinition's parameters are kept with those of the type
+   * it redefines, under that type's key.
    *
-   * @return the key, such as {@code minecraft-java:base/settings}, or empty
-   *         when it is no record Tabbie keeps, or no registered type is
-   *         around it
+   * @return the key, such as {@code minecraft-java:base/server-properties},
+   *         or empty when it keeps nothing, or no registered type is around it
    */
   public Optional<String> key() {
-    if (!metatabbie()) {
+    if (!keeps()) {
       return Optional.empty();
     }
-    Optional<String> owner = Optional.empty();
-    for (Optional<Type> outer = type.enclosing(); outer.isPresent(); outer = outer.get().enclosing()) {
-      Optional<String> registered = outer.get().annotation(REGISTERED).flatMap(each -> each.string("value"));
-      if (registered.isPresent()) {
-        owner = registered;
+    Declaration holder = metatabbie() ? this : holder();
+    Optional<Type> owner = Optional.empty();
+    for (Optional<Type> each = Optional.of(holder.type); each.isPresent(); each = each.get().enclosing()) {
+      if (each.get().annotation(REGISTERED).flatMap(registered -> registered.string("value")).isPresent()) {
+        owner = each;
       }
     }
-    return owner.map(id -> String.format("%s/%s", id, type.name()
-        .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
-        .toLowerCase(Locale.ROOT)));
+    return owner.map(found -> {
+      String id = found.annotation(REGISTERED).flatMap(registered -> registered.string("value")).orElseThrow();
+      return found.qualified().equals(holder.type.qualified())
+          ? id
+          : String.format("%s/%s", id, holder.type.name()
+              .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
+              .toLowerCase(Locale.ROOT));
+    });
   }
 
   /**
-   * Returns where a record Tabbie keeps is kept: aside in the Bed when it is
-   * {@code @Untracked}, on each Collar when it is declared in a Collar kind or
-   * marked {@code @Collared}, and otherwise on the Coat.
+   * Returns where what it keeps is kept: a record aside in the Bed when it is
+   * {@code @Untracked}; on each Collar when it, or the type whose parameters
+   * a redefinition shares, is a Collar kind, is declared in one, or is marked
+   * {@code @Collared}; and otherwise on the Coat.
    *
-   * @return the place, or empty when it is no record Tabbie keeps
+   * @return the place, or empty when it keeps nothing
    */
   public Optional<Place> place() {
-    if (!metatabbie()) {
+    if (!keeps()) {
       return Optional.empty();
     }
-    if (type.has(UNTRACKED)) {
+    if (metatabbie() && type.has(UNTRACKED)) {
       return Optional.of(Place.BED);
     }
-    return Optional.of(collared() || collarAround().isPresent() ? Place.COLLAR : Place.COAT);
+    Declaration holder = metatabbie() ? this : holder();
+    return Optional.of(holder.type.is(COLLAR) || holder.collared() || holder.collarAround().isPresent()
+        ? Place.COLLAR
+        : Place.COAT);
+  }
+
+  /**
+   * Whether its parameters are kept in the record of a type it redefines,
+   * rather than in one of its own.
+   *
+   * @return true when it declares parameters and redefines a type that
+   *         declares or inherits some
+   */
+  public boolean shared() {
+    return !metatabbie() && !parameters().isEmpty() && !holder().type.qualified().equals(type.qualified());
+  }
+
+  /**
+   * Returns the declaration whose record its parameters are kept in: for a
+   * redefinition, that of the type it redefines that declares or inherits
+   * parameters, and otherwise itself.
+   */
+  private Declaration holder() {
+    return redefines().stream()
+        .filter(each -> !each.parameters().isEmpty() || !each.inherited().isEmpty())
+        .findFirst()
+        .map(Declaration::holder)
+        .orElse(this);
   }
 
   /**
@@ -768,17 +922,6 @@ public record Declaration(@NonNull Type type) {
   public Optional<Type> form() {
     return type.of().flatMap(Use::type)
         .or(() -> supertypes().stream().map(Declaration::form).flatMap(Optional::stream).findFirst());
-  }
-
-  /**
-   * Returns the record it keeps in its file, key by key: {@code Kept} in its
-   * own {@code Form.Keyed<Kept>}, or in that of a shape it redefines.
-   *
-   * @return the record, or empty when it keeps none
-   */
-  public Optional<Type> kept() {
-    return type.keyed().flatMap(Use::type)
-        .or(() -> supertypes().stream().map(Declaration::kept).flatMap(Optional::stream).findFirst());
   }
 
   /**

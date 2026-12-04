@@ -2,7 +2,7 @@ package cat.tabbie.sdk.metatabbie;
 
 /**
  * What a Cat wears that carries settings. The root Coat is a distribution's
- * own: the {@link Metatabbie.Parameter parameters} declared in it. A
+ * own: the {@link Parameter parameters} it and its shapes declare. A
  * {@link Collar} is a Coat that also holds a save. A distribution says what
  * it wears besides its own settings with an {@link Outfit}.
  */

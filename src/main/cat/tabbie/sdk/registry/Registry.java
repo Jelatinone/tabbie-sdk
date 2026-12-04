@@ -2,9 +2,12 @@ package cat.tabbie.sdk.registry;
 
 import java.io.IOException;
 import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -111,7 +114,8 @@ public record Registry(
    * @throws Violation with a {@link Reason.Declaration} when a type the
    *                   registry reads breaks one of the SDK's {@link Rules},
    *                   or names in {@code @Applies(to)} a distribution no
-   *                   module registers; with
+   *                   module registers, or a parameter's default lies
+   *                   outside its bounds; with
    *                   {@link Reason.Registry.Duplicate} when a type is
    *                   registered twice, two distributions share an
    *                   identifier, two catalogs are equally near a
@@ -120,8 +124,8 @@ public record Registry(
    *                   {@link Reason.Registry.Unregistered} when a registered
    *                   type is of neither kind, a distribution is not an
    *                   interface, or its identifier is not one; with
-   *                   {@link Reason.Registry.Unreachable} when a catalog
-   *                   cannot be called; and with
+   *                   {@link Reason.Registry.Unreachable} when a catalog or
+   *                   a parameter's default cannot be called; and with
    *                   {@link Reason.Registry.Unaligned} when a region bounds
    *                   versions for distributions reading different catalogs
    */
@@ -574,14 +578,76 @@ public record Registry(
           .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
           .collect(Collectors.toCollection(LinkedHashSet::new));
       Map<String, Declaration> records = new LinkedHashMap<>();
-      declarations.values().forEach(declaration -> declaration.key().ifPresent(key -> {
-        if (records.putIfAbsent(key, declaration) != null) {
-          throw new Violation(new Reason.Registry.Duplicate(key));
-        }
-      }));
+      declarations.values().stream().filter(declaration -> !declaration.shared()).forEach(declaration -> declaration
+          .key().ifPresent(key -> {
+            if (records.putIfAbsent(key, declaration) != null) {
+              throw new Violation(new Reason.Registry.Duplicate(key));
+            }
+          }));
       Registry registry = new Registry(registrations, distributions, catalogs, families, declarations, records);
       align(registry);
+      declarations.forEach(this::bounded);
       return registry;
+    }
+
+    /**
+     * Checks every default a type's parameters give lies within their bounds,
+     * those it inherits and may override included, and a bundle's fields', by
+     * calling each once, as the runner would for a Cat that sets none.
+     */
+    private void bounded(Class<?> type, Declaration declaration) {
+      List<Declaration.Parameter> parameters = Stream.concat(declaration.parameters().stream(),
+          declaration.inherited().stream()).toList();
+      if (parameters.isEmpty() || !type.isInterface()) {
+        return;
+      }
+      Object defaults = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+          (proxy, method, arguments) -> {
+            if (method.isDefault()) {
+              return InvocationHandler.invokeDefault(proxy, method, arguments);
+            }
+            throw new IllegalStateException(String.format("%s.%s gives no default.", type.getName(),
+                method.getName()));
+          });
+      for (Declaration.Parameter parameter : parameters) {
+        String name = String.format("%s.%s", declaration.type().display(), parameter.name());
+        Object value;
+        try {
+          value = type.getMethod(parameter.name()).invoke(defaults);
+        } catch (ReflectiveOperationException | RuntimeException exception) {
+          throw new Violation(new Reason.Registry.Unreachable(name), exception);
+        }
+        within(name, parameter, value);
+        if (value instanceof Record bundle) {
+          Loaded read = new Loaded(bundle.getClass());
+          List<Declaration.Component> fields = read.components();
+          RecordComponent[] components = bundle.getClass().getRecordComponents();
+          for (int index = 0; index < components.length; index++) {
+            Declaration.Component field = fields.get(index);
+            Optional<Declaration.Parameter> part = field.parameter()
+                .map(written -> Declaration.Parameter.of(field.name(), field.type(), written));
+            if (part.isEmpty()) {
+              continue;
+            }
+            String within = String.format("%s.%s", read.display(), field.name());
+            try {
+              within(within, part.get(), components[index].getAccessor().invoke(bundle));
+            } catch (ReflectiveOperationException exception) {
+              throw new Violation(new Reason.Registry.Unreachable(within), exception);
+            }
+          }
+        }
+      }
+    }
+
+    /**
+     * Refuses a number outside its parameter's bounds.
+     */
+    private static void within(String name, Declaration.Parameter parameter, Object value) {
+      if (value instanceof Number number
+          && (number.doubleValue() < parameter.min() || number.doubleValue() > parameter.max())) {
+        throw new Violation(new Reason.Declaration.Outbound(name, String.valueOf(value), parameter.bounds()));
+      }
     }
 
     /**

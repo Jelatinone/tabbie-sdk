@@ -14,8 +14,11 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SequencedMap;
+import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Refusal;
@@ -37,8 +40,10 @@ import lombok.experimental.FieldDefaults;
  * The text is read as UTF-8, or as ISO-8859-1, {@code java.util.Properties}'
  * own charset, when its bytes are not UTF-8, and it is written back in the
  * charset it was read in, so a file never changes encoding behind the program
- * reading it. A shape keeps a record in it, key by key, through
- * {@link Form.Keyed}.
+ * reading it. A shape's {@link cat.tabbie.sdk.metatabbie.Parameter parameters}
+ * are kept in it, key by key: a value is written as text, a string as it is,
+ * a number or a boolean as Java writes it and an enum by its lower-cased
+ * name, and read back the same way, an enum's name in any case.
  */
 @Form.Extension({"properties", "txt"})
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
@@ -123,11 +128,12 @@ public final class Properties extends Form {
    * already has its last line rewritten in place, and a new key is added at
    * the end. Every other line stays as it was.
    *
-   * @param values the values to write, by key
+   * @param values the values to write, by key: text as it is, any other
+   *               value as text, as this file keeps it
    * @return the file with those keys written
    */
   @NonNull
-  public Source.File with(@NonNull Map<String, String> values) {
+  public Source.File with(@NonNull Map<String, ?> values) {
     Map<String, Entry> last = new LinkedHashMap<>();
     entries.forEach(entry -> last.put(entry.key(), entry));
     List<Entry> replaced = values.keySet().stream()
@@ -137,7 +143,7 @@ public final class Properties extends Form {
         .toList();
     StringBuilder written = new StringBuilder(text);
     for (Entry entry : replaced) {
-      written.replace(entry.start(), entry.end(), line(entry.key(), values.get(entry.key())));
+      written.replace(entry.start(), entry.end(), line(entry.key(), text(values.get(entry.key()))));
     }
     String separator = text.contains("\r\n") ? "\r\n" : "\n";
     values.forEach((key, value) -> {
@@ -145,41 +151,104 @@ public final class Properties extends Form {
         if (!written.isEmpty() && written.charAt(written.length() - 1) != '\n') {
           written.append(separator);
         }
-        written.append(line(key, value)).append(separator);
+        written.append(line(key, text(value))).append(separator);
       }
     });
     return Source.of(shape.name(), written.toString().getBytes(charset));
   }
 
   /**
-   * Reads the record a shape keeps in this file, key by key, as
-   * {@link Form.Keyed#read(Class, Map)} reads it.
+   * Reads one key's value as a type a parameter may be.
    *
-   * @param <Kept> the record's type
-   * @param type   the record's type
-   * @return the record, a key the file doesn't have taking its default
-   * @throws Refusal with {@link Reason.Content.Malformed} when a value cannot
-   *                 be read as its component's type
+   * @param <Value> the value's type
+   * @param key     the key
+   * @param type    the value's type: one of
+   *                {@link cat.tabbie.sdk.metatabbie.Parameter#TYPES}, or an
+   *                enum
+   * @return the value, or empty when the file doesn't have the key
+   * @throws Refusal                  with {@link Reason.Content.Malformed}
+   *                                  when the value cannot be read as the
+   *                                  type
+   * @throws IllegalArgumentException when the type is not one a file keeps
+   *                                  as text
    */
   @NonNull
-  public <Kept extends Record> Kept read(@NonNull Class<Kept> type) throws Refusal {
+  public <Value> Optional<Value> value(@NonNull String key, @NonNull Class<Value> type) throws Refusal {
+    String text = values().get(key);
+    if (text == null) {
+      return Optional.empty();
+    }
     try {
-      return Form.Keyed.read(type, values());
-    } catch (IllegalArgumentException exception) {
+      @SuppressWarnings("unchecked")
+      Value read = (Value) parse(type, text, key);
+      return Optional.of(read);
+    } catch (NumberFormatException exception) {
+      throw new Refusal(new Reason.Content.Malformed(shape, Properties.class, String.format(
+          "The key %s holds \"%s\", which isn't a %s.", key, text, type.getSimpleName().toLowerCase(Locale.ROOT))),
+          exception);
+    } catch (IllegalStateException exception) {
       throw new Refusal(new Reason.Content.Malformed(shape, Properties.class, exception.getMessage()), exception);
     }
   }
 
   /**
-   * Writes the record a shape keeps in this file, key by key, as
-   * {@link Form.Keyed#write(Record)} writes it.
-   *
-   * @param kept the record
-   * @return the file with the record's keys written
+   * Writes a value as this file keeps it: text as it is, an enum by its
+   * lower-cased name, and anything else as Java writes it.
    */
-  @NonNull
-  public Source.File with(@NonNull Record kept) {
-    return with(Form.Keyed.write(kept));
+  private static String text(Object value) {
+    return value instanceof Enum<?> constant ? constant.name().toLowerCase(Locale.ROOT) : String.valueOf(value);
+  }
+
+  /**
+   * Reads one value as a type a parameter may be.
+   *
+   * @throws NumberFormatException    when a number cannot be read
+   * @throws IllegalStateException    when the text is no constant of an enum,
+   *                                  or neither true nor false for a boolean
+   * @throws IllegalArgumentException when the type is not one a file keeps
+   *                                  as text
+   */
+  private static Object parse(Class<?> type, String text, String key) {
+    if (type == String.class) {
+      return text;
+    }
+    String word = text.strip();
+    if (type.isEnum()) {
+      return Stream.of(type.getEnumConstants())
+          .map(Enum.class::cast)
+          .filter(constant -> constant.name().equalsIgnoreCase(word))
+          .findFirst()
+          .orElseThrow(() -> new IllegalStateException(String.format(
+              "The key %s holds \"%s\", which isn't one of %s.", key, text, String.join(", ",
+                  Stream.of(type.getEnumConstants()).map(constant -> ((Enum<?>) constant).name()
+                      .toLowerCase(Locale.ROOT)).toList()))));
+    }
+    if (type == boolean.class || type == Boolean.class) {
+      if (word.equalsIgnoreCase("true") || word.equalsIgnoreCase("false")) {
+        return Boolean.parseBoolean(word);
+      }
+      throw new IllegalStateException(String.format("The key %s holds \"%s\", which isn't true or false.", key,
+          text));
+    }
+    if (type == int.class || type == Integer.class) {
+      return Integer.parseInt(word);
+    }
+    if (type == long.class || type == Long.class) {
+      return Long.parseLong(word);
+    }
+    if (type == short.class || type == Short.class) {
+      return Short.parseShort(word);
+    }
+    if (type == byte.class || type == Byte.class) {
+      return Byte.parseByte(word);
+    }
+    if (type == double.class || type == Double.class) {
+      return Double.parseDouble(word);
+    }
+    if (type == float.class || type == Float.class) {
+      return Float.parseFloat(word);
+    }
+    throw new IllegalArgumentException(String.format("A %s is no type a file keeps as text.", type.getName()));
   }
 
   /**

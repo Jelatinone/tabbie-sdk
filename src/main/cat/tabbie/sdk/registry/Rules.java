@@ -1,5 +1,6 @@
 package cat.tabbie.sdk.registry;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -14,7 +15,7 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.form.Properties;
 import cat.tabbie.sdk.metatabbie.Collar;
-import cat.tabbie.sdk.metatabbie.Metatabbie;
+import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.shape.Tracked;
 import cat.tabbie.sdk.shape.Untracked;
@@ -55,7 +56,11 @@ public final class Rules {
 
   private static final String ENUM = Enum.class.getCanonicalName();
 
-  private static final String PARAMETER = Metatabbie.Parameter.class.getCanonicalName();
+  private static final String PARAMETER = Parameter.class.getCanonicalName();
+
+  private static final String LIST = List.class.getCanonicalName();
+
+  private static final String WHERE = "a shape whose file keeps keys, a distribution or a Collar kind";
 
   private static final List<String> WRAPPERS = List.of(Optional.class.getCanonicalName(),
       List.class.getCanonicalName());
@@ -64,7 +69,12 @@ public final class Rules {
       .map(Environment::name)
       .collect(Collectors.toUnmodifiableSet());
 
-  private static final Set<String> WORDED = Form.Keyed.TYPES.stream()
+  private static final Set<String> WORDED = Parameter.TYPES.stream()
+      .map(Class::getCanonicalName)
+      .collect(Collectors.toUnmodifiableSet());
+
+  private static final Set<String> NUMBERS = Stream.of(byte.class, Byte.class, short.class, Short.class, int.class,
+      Integer.class, long.class, Long.class, float.class, Float.class, double.class, Double.class)
       .map(Class::getCanonicalName)
       .collect(Collectors.toUnmodifiableSet());
 
@@ -81,7 +91,7 @@ public final class Rules {
    */
   public static List<Reason.Declaration> check(@NonNull Declaration declaration) {
     return Stream.of(marker(declaration).stream(), tracking(declaration).stream(), names(declaration),
-        elements(declaration).stream(), keys(declaration), records(declaration), outfits(declaration),
+        elements(declaration).stream(), parameters(declaration), records(declaration), outfits(declaration),
         applies(declaration))
         .flatMap(refusals -> refusals)
         .toList();
@@ -275,76 +285,141 @@ public final class Rules {
   }
 
   /**
-   * A shape keeping a record reads a form keeping keys; the record gives a
-   * default for every key, and keeps each component under a key of its own,
-   * in a type a file keeps as text.
+   * A parameter is a default method taking nothing, of a shape whose file
+   * keeps keys, a distribution or a Collar kind, kept with its Cat under a
+   * registered owner, of a type a parameter can be, bounded only as a
+   * number, the right way round; an override takes its key and bounds from
+   * the original; and no two share a key.
    */
-  private static Stream<Reason.Declaration> keys(Declaration declaration) {
-    Optional<Declaration.Type> record = declaration.type().keyed().flatMap(Declaration.Use::type);
-    if (record.isEmpty()) {
+  private static Stream<Reason.Declaration> parameters(Declaration declaration) {
+    Declaration.Type type = declaration.type();
+    List<Declaration.Method> declared = type.record()
+        ? List.of()
+        : type.methods().stream().filter(method -> method.has(PARAMETER)).toList();
+    if (declared.isEmpty()) {
       return Stream.empty();
     }
-    Optional<Declaration.Type> form = declaration.form();
-    if (form.filter(each -> each.is(PROPERTIES)).isEmpty()) {
-      return Stream.of(new Reason.Declaration.Keyless(declaration.type().display(), form.map(Declaration.Type::name)));
+    String name = type.display();
+    boolean file = declaration.kind().filter(Declaration.Kind.FILE::equals).isPresent();
+    if (!file && !type.is(DISTRIBUTION) && !type.is(COLLAR)) {
+      return Stream.of(new Reason.Declaration.Displaced(name, "Parameter", WHERE));
     }
-    Declaration.Type kept = record.get();
-    Stream<Reason.Declaration> defaults = kept.defaulted() || kept.is(PARAMETER)
-        ? Stream.empty()
-        : Stream.of(new Reason.Declaration.Defaultless(kept.display()));
-    Stream<Reason.Declaration> components = kept.components().stream()
-        .flatMap(component -> component(kept, component).stream());
-    Map<String, List<String>> keys = kept.components().stream()
-        .filter(component -> component.key().isPresent())
-        .collect(Collectors.groupingBy(component -> component.key().orElseThrow(), LinkedHashMap::new,
-            Collectors.mapping(Declaration.Component::name, Collectors.toList())));
-    Stream<Reason.Declaration> repeated = keys.entrySet().stream()
-        .filter(entry -> entry.getValue().size() > 1)
-        .map(entry -> new Reason.Declaration.Repeated(kept.display(), entry.getKey(), entry.getValue().get(0),
-            entry.getValue().get(1)));
-    return Stream.of(defaults, components, repeated).flatMap(refusals -> refusals);
+    Optional<Declaration.Type> form = declaration.form();
+    if (file && form.filter(each -> each.is(PROPERTIES)).isEmpty()) {
+      return Stream.of(new Reason.Declaration.Keyless(name, form.map(Declaration.Type::name)));
+    }
+    List<Reason.Declaration> refusals = new ArrayList<>();
+    if (type.has(UNTRACKED)) {
+      refusals.add(new Reason.Declaration.Aside(name));
+    }
+    if (declaration.key().isEmpty()) {
+      refusals.add(new Reason.Declaration.Ownerless(name));
+    }
+    Map<String, Declaration.Parameter> inherited = new LinkedHashMap<>();
+    declaration.inherited().forEach(parameter -> inherited.put(parameter.name(), parameter));
+    Map<String, List<String>> keys = new LinkedHashMap<>();
+    inherited.values().forEach(parameter -> keys.computeIfAbsent(parameter.key(), _ -> new ArrayList<>())
+        .add(parameter.name()));
+    for (Declaration.Method method : declared) {
+      Declaration.Parameter parameter = Declaration.Parameter.of(method.name(), method.returns(),
+          method.annotation(PARAMETER).orElseThrow());
+      String at = String.format("%s.%s", name, parameter.name());
+      if (inherited.containsKey(parameter.name())) {
+        refusals.add(new Reason.Declaration.Restated(at, inherited.get(parameter.name()).key()));
+        continue;
+      }
+      if (method.abstracted()) {
+        refusals.add(new Reason.Declaration.Defaultless(at));
+      } else if (!method.defaulted() || !method.arguments().isEmpty()) {
+        refusals.add(new Reason.Declaration.Unfit(at, "Parameter",
+            "is a default method of an interface that takes nothing, whose body gives the default"));
+      }
+      refusals.addAll(field(at, parameter, file, false));
+      keys.computeIfAbsent(parameter.key(), _ -> new ArrayList<>()).add(parameter.name());
+      Optional<Declaration.Type> bundle = parameter.type().type().filter(Declaration.Type::record);
+      if (bundle.isEmpty()) {
+        continue;
+      }
+      Map<String, List<String>> fields = file ? keys : new LinkedHashMap<>();
+      for (Declaration.Component component : bundle.get().components()) {
+        String within = String.format("%s.%s", bundle.get().display(), component.name());
+        if (component.parameter().isEmpty()) {
+          refusals.add(new Reason.Declaration.Unkeyed(within, component.name()
+              .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
+              .toLowerCase(Locale.ROOT)));
+          continue;
+        }
+        Declaration.Parameter part = Declaration.Parameter.of(component.name(), component.type(),
+            component.parameter().get());
+        refusals.addAll(field(within, part, file, true));
+        fields.computeIfAbsent(part.key(), _ -> new ArrayList<>()).add(part.name());
+      }
+      if (!file) {
+        repeated(bundle.get().display(), fields).ifPresent(refusals::add);
+      }
+    }
+    repeated(name, keys).ifPresent(refusals::add);
+    return refusals.stream();
   }
 
   /**
-   * A kept record's component has a key, and a type a file keeps as text.
+   * A parameter, or a bundle's field, names a key, has a type a parameter can
+   * be, and is bounded only as a number, the right way round.
    */
-  private static Optional<Reason.Declaration> component(Declaration.Type kept, Declaration.Component component) {
-    String name = String.format("%s.%s", kept.display(), component.name());
-    if (component.key().isEmpty()) {
-      return Optional.of(new Reason.Declaration.Unkeyed(name, component.name()
+  private static List<Reason.Declaration> field(String at, Declaration.Parameter parameter, boolean file,
+      boolean within) {
+    List<Reason.Declaration> refusals = new ArrayList<>();
+    if (parameter.key().isEmpty()) {
+      refusals.add(new Reason.Declaration.Unkeyed(at, parameter.name()
           .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
           .toLowerCase(Locale.ROOT)));
     }
-    Declaration.Use type = component.type();
-    boolean worded = WORDED.contains(type.qualified()) || type.type().filter(each -> each.is(ENUM)).isPresent();
-    return worded
-        ? Optional.empty()
-        : Optional.of(new Reason.Declaration.Unworded(name, type.type().map(Declaration.Type::name)
-            .orElse(type.qualified())));
+    Declaration.Use type = parameter.type();
+    String shown = type.type().map(Declaration.Type::name).orElse(type.qualified());
+    if (!worded(type, file, within)) {
+      refusals.add(new Reason.Declaration.Unworded(at, shown, file));
+    }
+    if (parameter.bounded() && !NUMBERS.contains(type.qualified())) {
+      refusals.add(new Reason.Declaration.Unmeasured(at, shown));
+    } else if (parameter.min() > parameter.max()) {
+      refusals.add(new Reason.Declaration.Reversed(at, parameter.bounds()));
+    }
+    return refusals;
   }
 
   /**
-   * A record Tabbie keeps has a key; and a parameter has defaults, and
-   * travels with its Cat.
+   * Whether a type is one a parameter can be: a string, a number, a boolean
+   * or an enum; a bundle, but within none; or, outside a file, a list of
+   * those.
+   */
+  private static boolean worded(Declaration.Use type, boolean file, boolean within) {
+    if (WORDED.contains(type.qualified()) || type.type().filter(each -> each.is(ENUM)).isPresent()) {
+      return true;
+    }
+    if (type.qualified().equals(LIST)) {
+      return !file && type.arguments().size() == 1 && worded(type.arguments().getFirst(), false, within);
+    }
+    return !within && type.type().filter(Declaration.Type::record).isPresent();
+  }
+
+  /**
+   * Refuses the first key two parameters share.
+   */
+  private static Optional<Reason.Declaration> repeated(String name, Map<String, List<String>> keys) {
+    return keys.entrySet().stream()
+        .filter(entry -> !entry.getKey().isEmpty() && entry.getValue().size() > 1)
+        .findFirst()
+        .map(entry -> new Reason.Declaration.Repeated(name, entry.getKey(), entry.getValue().get(0),
+            entry.getValue().get(1)));
+  }
+
+  /**
+   * A record Tabbie keeps has a key.
    */
   private static Stream<Reason.Declaration> records(Declaration declaration) {
-    if (!declaration.metatabbie()) {
-      return Stream.empty();
-    }
-    String name = declaration.type().display();
-    Stream<Reason.Declaration> ownerless = declaration.key().isEmpty()
-        ? Stream.of(new Reason.Declaration.Ownerless(name))
+    return declaration.metatabbie() && declaration.key().isEmpty()
+        ? Stream.of(new Reason.Declaration.Ownerless(declaration.type().display()))
         : Stream.empty();
-    if (!declaration.parameter()) {
-      return ownerless;
-    }
-    Stream<Reason.Declaration> defaultless = declaration.type().defaulted()
-        ? Stream.empty()
-        : Stream.of(new Reason.Declaration.Defaultless(name));
-    Stream<Reason.Declaration> aside = declaration.type().has(UNTRACKED)
-        ? Stream.of(new Reason.Declaration.Aside(name))
-        : Stream.empty();
-    return Stream.of(ownerless, defaultless, aside).flatMap(refusals -> refusals);
   }
 
   /**

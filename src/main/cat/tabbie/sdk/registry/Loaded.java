@@ -6,6 +6,7 @@ import java.lang.reflect.AnnotatedType;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -16,7 +17,7 @@ import java.util.stream.IntStream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
-import cat.tabbie.sdk.form.Form;
+import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.shape.Collared;
 import lombok.NonNull;
 
@@ -103,29 +104,13 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
   }
 
   @Override
-  public Optional<Declaration.Use> keyed() {
-    return Arrays.stream(type.getAnnotatedInterfaces())
-        .filter(AnnotatedParameterizedType.class::isInstance)
-        .map(AnnotatedParameterizedType.class::cast)
-        .filter(each -> each.getType() instanceof ParameterizedType parameterized
-            && parameterized.getRawType() == Form.Keyed.class)
-        .<Declaration.Use>map(each -> new Typed(each.getAnnotatedActualTypeArguments()[0]))
-        .findFirst();
-  }
-
-  @Override
   public List<Declaration.Component> components() {
     return type.isRecord()
         ? Arrays.stream(type.getRecordComponents())
             .map(component -> new Declaration.Component(component.getName(), new Typed(component.getAnnotatedType()),
-                Optional.ofNullable(component.getAnnotation(Form.Key.class)).map(Form.Key::value)))
+                Optional.ofNullable(component.getAnnotation(Parameter.class)).map(Reflected::new)))
             .toList()
         : List.of();
-  }
-
-  @Override
-  public boolean defaulted() {
-    return Arrays.stream(type.getConstructors()).anyMatch(constructor -> constructor.getParameterCount() == 0);
   }
 
   @Override
@@ -221,6 +206,26 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
           .filter(each -> each.annotationType().getCanonicalName().equals(annotation))
           .<Declaration.Values>map(Reflected::new)
           .findFirst();
+    }
+
+    @Override
+    public Declaration.Use returns() {
+      return new Typed(method.getAnnotatedReturnType());
+    }
+
+    @Override
+    public List<Declaration.Use> arguments() {
+      return Arrays.stream(method.getAnnotatedParameterTypes()).<Declaration.Use>map(Typed::new).toList();
+    }
+
+    @Override
+    public boolean defaulted() {
+      return method.isDefault();
+    }
+
+    @Override
+    public boolean abstracted() {
+      return Modifier.isAbstract(method.getModifiers());
     }
   }
 

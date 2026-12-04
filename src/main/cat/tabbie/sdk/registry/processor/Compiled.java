@@ -20,7 +20,7 @@ import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 
-import cat.tabbie.sdk.form.Form;
+import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.shape.Collared;
 import lombok.NonNull;
@@ -118,32 +118,14 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
   }
 
   @Override
-  public Optional<Declaration.Use> keyed() {
-    return type.getInterfaces().stream()
-        .filter(DeclaredType.class::isInstance)
-        .map(DeclaredType.class::cast)
-        .filter(each -> ((TypeElement) each.asElement()).getQualifiedName()
-            .contentEquals(Form.Keyed.class.getCanonicalName()) && !each.getTypeArguments().isEmpty())
-        .<Declaration.Use>map(each -> new Typed(each.getTypeArguments().getFirst(), elements, types))
-        .findFirst();
-  }
-
-  @Override
   public List<Declaration.Component> components() {
     return type.getRecordComponents().stream()
         .map(component -> new Declaration.Component(component.getSimpleName().toString(),
             new Typed(component.asType(), elements, types), component.getAnnotationMirrors().stream()
-                .filter(mirror -> qualified(mirror).equals(Form.Key.class.getCanonicalName()))
+                .filter(mirror -> qualified(mirror).equals(Parameter.class.getCanonicalName()))
                 .findFirst()
-                .flatMap(mirror -> new Annotated(mirror, elements, types).string("value"))))
+                .map(mirror -> new Annotated(mirror, elements, types))))
         .toList();
-  }
-
-  @Override
-  public boolean defaulted() {
-    return ElementFilter.constructorsIn(type.getEnclosedElements()).stream()
-        .anyMatch(constructor -> constructor.getParameters().isEmpty()
-            && constructor.getModifiers().contains(Modifier.PUBLIC));
   }
 
   @Override
@@ -243,6 +225,28 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
           .filter(each -> qualified(each).equals(annotation))
           .<Declaration.Values>map(each -> new Annotated(each, elements, types))
           .findFirst();
+    }
+
+    @Override
+    public Declaration.Use returns() {
+      return new Typed(method.getReturnType(), elements, types);
+    }
+
+    @Override
+    public List<Declaration.Use> arguments() {
+      return method.getParameters().stream()
+          .<Declaration.Use>map(parameter -> new Typed(parameter.asType(), elements, types))
+          .toList();
+    }
+
+    @Override
+    public boolean defaulted() {
+      return method.getModifiers().contains(Modifier.DEFAULT);
+    }
+
+    @Override
+    public boolean abstracted() {
+      return method.getModifiers().contains(Modifier.ABSTRACT);
     }
   }
 

@@ -600,8 +600,7 @@ public sealed interface Reason {
     }
 
     /**
-     * A shape keeping a record, key by key, in a file whose form keeps no
-     * keys.
+     * A file shape declaring parameters, though its form keeps no keys.
      *
      * @param declaration the shape
      * @param form        the form it reads, or empty when it reads none
@@ -612,18 +611,18 @@ public sealed interface Reason {
       public String message() {
         return form
             .map(reads -> String.format("""
-                %s keeps a record key by key, but its form, %s, keeps no keys. Read the file as Properties.""",
+                %s declares parameters, but its form, %s, keeps no keys. Read the file as Properties.""",
                 declaration, reads))
             .orElseGet(() -> String.format("""
-                %s keeps a record key by key, but reads no form. Make it a Shaped.File.Of<Properties>.""",
+                %s declares parameters, but reads no form. Make it a Shaped.File.Of<Properties>.""",
                 declaration));
       }
     }
 
     /**
-     * A kept record's component with no key to be kept under.
+     * A parameter, or a bundle's field, with no key to be kept under.
      *
-     * @param declaration the component, within its record
+     * @param declaration the method or field, within its type
      * @param example     a key it could have
      */
     record Unkeyed(@NonNull String declaration, @NonNull String example) implements Declaration {
@@ -631,18 +630,19 @@ public sealed interface Reason {
       @Override
       public String message() {
         return String.format("""
-            %s has no @Form.Key, so it has no key to be kept under. Name its key, such as \
-            @Form.Key("%s").""", declaration, example);
+            %s has no key, so it has nothing to be kept under. Name its key, such as \
+            @Parameter("%s").""", declaration, example);
       }
     }
 
     /**
-     * Two of a kept record's components under one key.
+     * Two parameters under one key: in one type and what it extends, in a
+     * file together with a bundle's fields, or within one bundle.
      *
-     * @param declaration the record
+     * @param declaration the type or bundle
      * @param key         the key they share
-     * @param first       the first component under it
-     * @param second      the second component under it
+     * @param first       the first under it
+     * @param second      the second under it
      */
     record Repeated(@NonNull String declaration, @NonNull String key, @NonNull String first, @NonNull String second)
         implements Declaration {
@@ -655,66 +655,74 @@ public sealed interface Reason {
     }
 
     /**
-     * A kept record's component of a type a file can't keep as text.
+     * A parameter, or a bundle's field, of a type no parameter can be: a
+     * string, a number, a boolean or an enum, a bundle of those, or, outside
+     * a file, a list of them.
      *
-     * @param declaration the component, within its record
+     * @param declaration the method or field, within its type
      * @param type        its type
+     * @param filed       whether it is kept in a file, which keeps no lists
      */
-    record Unworded(@NonNull String declaration, @NonNull String type) implements Declaration {
+    record Unworded(@NonNull String declaration, @NonNull String type, boolean filed) implements Declaration {
 
       @Override
       public String message() {
-        return String.format("""
-            %s's type, %s, is one a file can't keep as text. Use a string, a number, a boolean or an enum.""",
-            declaration, type);
+        return filed
+            ? String.format("""
+                %s's type, %s, is one a file can't keep as text. Use a string, a number, a boolean or an enum, or a \
+                bundle of those.""", declaration, type)
+            : String.format("""
+                %s's type, %s, isn't one a parameter can be. Use a string, a number, a boolean or an enum, a \
+                bundle of those, or a list of them.""", declaration, type);
       }
     }
 
     /**
-     * A kept record with no constructor taking nothing, so a key a file
-     * doesn't have has no default.
+     * A parameter with no default: an abstract method, with no body to give
+     * one.
      *
-     * @param declaration the record
+     * @param declaration the method, within its type
      */
     record Defaultless(@NonNull String declaration) implements Declaration {
 
       @Override
       public String message() {
         return String.format("""
-            %s has no public constructor taking nothing, so it has no defaults to fall back on. Add one that \
-            gives every default.""", declaration);
+            %s is a parameter with no default. Make it a default method whose body returns the default.""",
+            declaration);
       }
     }
 
     /**
-     * A record Tabbie keeps with no registered type around it, so it has no
-     * key to be kept under.
+     * A record Tabbie keeps, or a type declaring parameters, with no
+     * registered type around it, or itself registered, so it has no key to be
+     * kept under.
      *
-     * @param declaration the record
+     * @param declaration the record or type
      */
     record Ownerless(@NonNull String declaration) implements Declaration {
 
       @Override
       public String message() {
         return String.format("""
-            %s is a record Tabbie keeps, but no registered type is around it to key it under. Declare it in a \
-            distribution or a Collar kind.""", declaration);
+            %s is kept by Tabbie, but neither it nor any type around it is registered, so it has no key to be \
+            kept under. Declare it in a distribution.""", declaration);
       }
     }
 
     /**
-     * A parameter set aside in the Bed, though a Cat's parameters travel with
-     * it.
+     * A type declaring parameters set aside in the Bed, though a Cat's
+     * parameters travel with it.
      *
-     * @param declaration the parameter
+     * @param declaration the type
      */
     record Aside(@NonNull String declaration) implements Declaration {
 
       @Override
       public String message() {
         return String.format("""
-            %s is a Metatabbie.Parameter, so it can't be @Untracked: a Cat's parameters travel with it, not \
-            with its Bed. Remove @Untracked.""", declaration);
+            %s declares parameters, so it can't be @Untracked: a Cat's parameters travel with it, not with its \
+            Bed. Remove @Untracked.""", declaration);
       }
     }
 
@@ -782,6 +790,105 @@ public sealed interface Reason {
         return String.format("""
             %s applies to %s, which no module registers. Name a registered distribution, or register one by that \
             identifier.""", declaration, distribution);
+      }
+    }
+
+    /**
+     * A method carrying an annotation it doesn't fit, such as a parameter
+     * that takes something.
+     *
+     * @param declaration the method, within its type
+     * @param annotation  the annotation, without its {@code @}
+     * @param fit         what it is to fit it, as a clause after "so it"
+     */
+    record Unfit(@NonNull String declaration, @NonNull String annotation, @NonNull String fit)
+        implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("%s has @%s, so it %s.", declaration, annotation, fit);
+      }
+    }
+
+    /**
+     * An annotation where it doesn't belong, such as a parameter on a type
+     * that keeps none.
+     *
+     * @param declaration the method or type carrying it
+     * @param annotation  the annotation, without its {@code @}
+     * @param belongs     where it belongs
+     */
+    record Displaced(@NonNull String declaration, @NonNull String annotation, @NonNull String belongs)
+        implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("%s has @%s, which belongs on %s. Move it there.", declaration, annotation, belongs);
+      }
+    }
+
+    /**
+     * Bounds on a parameter, or a bundle's field, that isn't a number.
+     *
+     * @param declaration the method or field, within its type
+     * @param type        its type
+     */
+    record Unmeasured(@NonNull String declaration, @NonNull String type) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s names a min or a max, but its type, %s, isn't a number. Bound only numbers, or remove the \
+            bounds.""", declaration, type);
+      }
+    }
+
+    /**
+     * Bounds that run backwards: a min above the max.
+     *
+     * @param declaration the method or field, within its type
+     * @param bounds      its bounds, as written
+     */
+    record Reversed(@NonNull String declaration, @NonNull String bounds) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("%s's bounds, %s, run backwards. Swap its min and max.", declaration, bounds);
+      }
+    }
+
+    /**
+     * An override of a parameter that writes {@code @Parameter} again, though
+     * it takes its key and bounds from the original.
+     *
+     * @param declaration the override, within its type
+     * @param key         the original's key
+     */
+    record Restated(@NonNull String declaration, @NonNull String key) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s overrides the parameter %s, so it takes its key and bounds from there. Remove @Parameter, and \
+            change only the default.""", declaration, key);
+      }
+    }
+
+    /**
+     * A parameter, or a bundle's field, whose default lies outside its
+     * bounds. Only the registry finds it, since it calls the default.
+     *
+     * @param declaration the method or field, within its type
+     * @param value       the default, as text
+     * @param bounds      its bounds, as written
+     */
+    record Outbound(@NonNull String declaration, @NonNull String value, @NonNull String bounds)
+        implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("%s defaults to %s, outside its bounds, %s. Give it a default within them.",
+            declaration, value, bounds);
       }
     }
 
