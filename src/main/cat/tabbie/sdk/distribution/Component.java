@@ -12,7 +12,7 @@ import lombok.NonNull;
 /**
  * One file of an exact distribution release, such as a server jar or a loader
  * profile. Its distribution's {@link cat.tabbie.sdk.moment.Install @Install}
- * shape says where it goes. Installing a distributable takes only its own
+ * shape says where it goes. Installing a component takes only its own
  * content: it never downloads runtimes, runs other installers, or starts
  * processes. How a Cat running the release starts, stops and holds its saving
  * is its distribution's to say, and carrying any of it out belongs to core.
@@ -21,28 +21,28 @@ import lombok.NonNull;
  * Implementations are records whose compact constructors copy their
  * collections and call {@link #validate(String, Set)}.
  */
-public interface Distributable extends Release.Payload {
+public interface Component extends Release.Payload {
 
   /**
-   * Stable distributable identity derived from the file coordinates, so equal
+   * Stable component identity derived from the file coordinates, so equal
    * coordinates always yield the same identity across processes.
    *
-   * @return distributable identity
+   * @return component identity
    */
-  default Identity<Distributable> distributableId() {
+  default Identity<Component> componentId() {
     return Identity.create(coordinates().canonical());
   }
 
   /**
-   * Human-readable canonical distributable name.
+   * Human-readable canonical component name.
    *
-   * @return distributable name
+   * @return component name
    */
   @NonNull
-  String distributableName();
+  String componentName();
 
   /**
-   * Returns this distributable's primary content, as its provider declares
+   * Returns this component's primary content, as its provider declares
    * it.
    *
    * @return the content's file
@@ -51,7 +51,7 @@ public interface Distributable extends Release.Payload {
   Shape.File source();
 
   /**
-   * Returns the targets this distributable supports as a whole.
+   * Returns the targets this component supports as a whole.
    *
    * @return immutable, nonempty supported targets
    */
@@ -59,7 +59,7 @@ public interface Distributable extends Release.Payload {
   Set<Target> targets();
 
   /**
-   * Returns the machine platforms this distributable runs on, such as a native
+   * Returns the machine platforms this component runs on, such as a native
    * server built for one operating system.
    *
    * @return immutable platforms, empty for every platform
@@ -70,7 +70,7 @@ public interface Distributable extends Release.Payload {
   }
 
   /**
-   * Checks whether this distributable supports a target on a platform.
+   * Checks whether this component supports a target on a platform.
    *
    * @param target   selected target
    * @param platform target machine platform
@@ -82,19 +82,19 @@ public interface Distributable extends Release.Payload {
   }
 
   /**
-   * Checks declarations before a distributable is published.
+   * Checks declarations before a component is published.
    *
-   * @param distributableName candidate display name
+   * @param componentName candidate display name
    * @param targets       candidate targets
    * @throws IllegalArgumentException when the name is blank, there are no
    *                                  targets, or targets span distributions
    */
-  static void validate(@NonNull String distributableName, @NonNull Set<Target> targets) {
-    if (distributableName.isBlank() || targets.isEmpty()) {
-      throw new IllegalArgumentException("A distributable needs a non-blank name and targets.");
+  static void validate(@NonNull String componentName, @NonNull Set<Target> targets) {
+    if (componentName.isBlank() || targets.isEmpty()) {
+      throw new IllegalArgumentException("A component needs a non-blank name and targets.");
     }
     if (targets.stream().map(Target::distribution).distinct().count() != 1) {
-      throw new IllegalArgumentException("A distributable serves exactly one distribution.");
+      throw new IllegalArgumentException("A component serves exactly one distribution.");
     }
   }
 }

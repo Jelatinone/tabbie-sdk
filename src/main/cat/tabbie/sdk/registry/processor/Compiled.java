@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
@@ -247,6 +248,22 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
     @Override
     public boolean abstracted() {
       return method.getModifiers().contains(Modifier.ABSTRACT);
+    }
+
+    @Override
+    public boolean exposed() {
+      return method.getModifiers().contains(Modifier.PUBLIC);
+    }
+
+    @Override
+    public Optional<String> statement() {
+      return Optional.ofNullable(elements.getDocComment(method))
+          .map(comment -> comment.lines()
+              .map(String::strip)
+              .takeWhile(line -> !line.startsWith("@"))
+              .filter(line -> !line.isEmpty())
+              .collect(Collectors.joining(" ")))
+          .filter(description -> !description.isEmpty());
     }
   }
 

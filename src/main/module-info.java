@@ -14,13 +14,14 @@
  * <li>{@link cat.tabbie.sdk.shape}: shapes, the files and folders a type says
  * something about</li>
  * <li>{@link cat.tabbie.sdk.moment}: the moments declarations act at, such as
- * where the lock's files are installed</li>
+ * where the lock's files are installed, a parameter's changes and commands</li>
+ * <li>{@link cat.tabbie.sdk.dialogue}: what moments say and hear</li>
  * <li>{@link cat.tabbie.sdk.metatabbie}: what a Cat keeps and wears, such as
  * its Collars</li>
  * <li>{@link cat.tabbie.sdk.content}: content, and the families it belongs
  * to</li>
- * <li>{@link cat.tabbie.sdk.distribution}: runtime families, and the files
- * their releases carry</li>
+ * <li>{@link cat.tabbie.sdk.distribution}: runtime families, how they start,
+ * stop and hold, and the files their releases carry</li>
  * <li>{@link cat.tabbie.sdk.target}: game versions, the targets content is
  * installed on, and which targets a declaration applies to, read as
  * regions</li>
@@ -62,6 +63,7 @@ module cat.tabbie.sdk {
 
   exports cat.tabbie.sdk.catalog;
   exports cat.tabbie.sdk.content;
+  exports cat.tabbie.sdk.dialogue;
   exports cat.tabbie.sdk.distribution;
   exports cat.tabbie.sdk.failure;
   exports cat.tabbie.sdk.form;

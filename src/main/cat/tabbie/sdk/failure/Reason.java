@@ -23,7 +23,8 @@ import lombok.NonNull;
  * switch over the reason, never over exception types.
  *
  * <p>
- * Reasons are grouped by what they are about: a {@link Place place} in a tree,
+ * A moment saying no is {@link Declined}. Other reasons are grouped by what
+ * they are about: a {@link Place place} in a tree,
  * a module's {@link Declaration declarations}, a {@link Change change} that
  * cannot be described, a shape's {@link Content content}, and the
  * {@link Registry registry} of what modules register.
@@ -50,6 +51,15 @@ public sealed interface Reason {
    */
   default boolean retryable() {
     return false;
+  }
+
+  /**
+   * A moment said no: a hook or a guard refusing what was asked, or dialogue
+   * nobody could answer. Its message is the sentence the user sees.
+   *
+   * @param message the reason, as a sentence
+   */
+  record Declined(@NonNull String message) implements Reason {
   }
 
   /**
@@ -274,16 +284,18 @@ public sealed interface Reason {
     }
 
     /**
-     * {@code @Tracked} and {@code @Untracked} together.
+     * Two markers together that say opposite things, such as {@code @Tracked}
+     * and {@code @Untracked}, or {@code @Home} and {@code @Collared}.
      *
-     * @param declaration the shape
+     * @param declaration the declaration carrying them
+     * @param first       the first marker, without its {@code @}
+     * @param second      the second marker, without its {@code @}
      */
-    record Torn(@NonNull String declaration) implements Declaration {
-
+    record Torn(@NonNull String declaration, @NonNull String first, @NonNull String second) implements Declaration {
 
       @Override
       public String message() {
-        return String.format("%s has @Tracked and @Untracked. Keep one.", declaration);
+        return String.format("%s has @%s and @%s. Keep one.", declaration, first, second);
       }
     }
 
@@ -889,6 +901,146 @@ public sealed interface Reason {
       public String message() {
         return String.format("%s defaults to %s, outside its bounds, %s. Give it a default within them.",
             declaration, value, bounds);
+      }
+    }
+
+    /**
+     * One verb declared twice in one distribution, though a distribution has
+     * one way each to start, stop, hold and resume.
+     *
+     * @param declaration the distribution
+     * @param verb        the verb, without its {@code @}
+     * @param first       the first method declaring it
+     * @param second      the second method declaring it
+     */
+    record Rival(@NonNull String declaration, @NonNull String verb, @NonNull String first, @NonNull String second)
+        implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s declares @%s twice, %s and %s. Keep one, and let an if inside it decide how.""", declaration, verb,
+            first, second);
+      }
+    }
+
+    /**
+     * A distribution that holds its saving with nothing to resume it.
+     *
+     * @param declaration the distribution
+     */
+    record Unresumed(@NonNull String declaration) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s holds its saving with @Hold, but neither it nor what it extends declares @Resume. Add one that \
+            resumes it.""", declaration);
+      }
+    }
+
+    /**
+     * A moment taking an argument Tabbie can't hand over.
+     *
+     * @param declaration the moment, within its type
+     * @param type        the argument's type
+     */
+    record Unbound(@NonNull String declaration, @NonNull String type) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s takes a %s, which Tabbie can't hand over. Take a shape, an outfit, a record the code keeps, as a \
+            Metatabbie.Document or an Optional, and read parameters through this or a handle.""", declaration,
+            type);
+      }
+    }
+
+    /**
+     * A change method watching a key no parameter of its type, or of what it
+     * extends, has.
+     *
+     * @param declaration the change method, within its type
+     * @param key         the key it names
+     */
+    record Unmatched(@NonNull String declaration, @NonNull String key) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s watches the parameter %s, but nothing here or in what it extends declares one by that key. Name a \
+            parameter's key.""", declaration, key);
+      }
+    }
+
+    /**
+     * A moment reaching a shape or record outside its scope: its own type's,
+     * and those of what its type extends.
+     *
+     * @param declaration the moment, within its type
+     * @param reads       the shape or record it reaches
+     * @param owner       the type that one belongs to
+     */
+    record Snoop(@NonNull String declaration, @NonNull String reads, @NonNull String owner) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s reads %s, which belongs to %s. A moment sees its own type's shapes and records, and those of what \
+            it extends. Extend %s, or remove it.""", declaration, reads, owner, owner);
+      }
+    }
+
+    /**
+     * Two parameters of one bundle type in one type, so a command on the
+     * bundle couldn't say which it changes.
+     *
+     * @param declaration the type
+     * @param bundle      the bundle type
+     * @param first       the first parameter
+     * @param second      the second parameter
+     */
+    record Paired(@NonNull String declaration, @NonNull String bundle, @NonNull String first, @NonNull String second)
+        implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s declares two parameters of the bundle %s, %s and %s, so a command on %s couldn't tell which it \
+            changes. Give each its own bundle type.""", declaration, bundle, first, second, bundle);
+      }
+    }
+
+    /**
+     * An override of a guard, though a guard binds every type extending its
+     * own.
+     *
+     * @param declaration the override, within its type
+     * @param guard       the guard it overrides, within its type
+     */
+    record Overridden(@NonNull String declaration, @NonNull String guard) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s overrides the guard %s, but a guard binds every type extending its own. Remove the override, and \
+            change what it guards with a hook.""", declaration, guard);
+      }
+    }
+
+    /**
+     * A guard with no Javadoc, though its Javadoc is what Tabbie says when it
+     * refuses.
+     *
+     * @param declaration the guard, within its type
+     */
+    record Unstated(@NonNull String declaration) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s is a guard, but has no Javadoc, which is what Tabbie says when it refuses. Write the promise it \
+            keeps as its Javadoc.""", declaration);
       }
     }
 

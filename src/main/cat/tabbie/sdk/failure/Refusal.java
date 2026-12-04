@@ -49,6 +49,17 @@ public final class Refusal extends IOException {
   }
 
   /**
+   * Refuses work from a moment, with the sentence the user sees, as a hook
+   * or a guard says no.
+   *
+   * @param message the reason, as a sentence
+   * @return the refusal, with {@link Reason.Declined}
+   */
+  public static Refusal of(@NonNull String message) {
+    return new Refusal(new Reason.Declined(message));
+  }
+
+  /**
    * Returns why the work was refused.
    *
    * @return refusal reason

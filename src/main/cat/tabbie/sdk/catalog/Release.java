@@ -107,7 +107,7 @@ public interface Release<Content> {
    * jar, resource pack archive, or server jar. Content types that correspond to
    * provider files implement this so releases can check payload ownership.
    * Where a payload goes is said by an {@code @Install} shape: its
-   * distribution's for a distributable, its family's for an artifact.
+   * distribution's for a component, its family's for an artifact.
    */
   interface Payload {
 

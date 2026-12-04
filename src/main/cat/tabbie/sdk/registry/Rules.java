@@ -11,11 +11,21 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.distribution.Hold;
+import cat.tabbie.sdk.distribution.Resume;
+import cat.tabbie.sdk.distribution.Start;
+import cat.tabbie.sdk.distribution.Stop;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.form.Properties;
+import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.metatabbie.Collar;
+import cat.tabbie.sdk.metatabbie.Home;
+import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.metatabbie.Parameter;
+import cat.tabbie.sdk.moment.Change;
+import cat.tabbie.sdk.moment.Command;
+import cat.tabbie.sdk.shape.Collared;
 import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.shape.Tracked;
 import cat.tabbie.sdk.shape.Untracked;
@@ -62,6 +72,45 @@ public final class Rules {
 
   private static final String WHERE = "a shape whose file keeps keys, a distribution or a Collar kind";
 
+  private static final Map<String, String> VERBS = Map.of(Start.class.getCanonicalName(), "Start",
+      Stop.class.getCanonicalName(), "Stop", Hold.class.getCanonicalName(), "Hold", Resume.class.getCanonicalName(),
+      "Resume");
+
+  private static final Map<String, String> HOOKS = Map.of(Start.Before.class.getCanonicalName(), "Start.Before",
+      Start.After.class.getCanonicalName(), "Start.After");
+
+  private static final String START = Start.class.getCanonicalName();
+
+  private static final String HOLD = Hold.class.getCanonicalName();
+
+  private static final String RESUME = Resume.class.getCanonicalName();
+
+  private static final String RUNNING = Start.Running.class.getCanonicalName();
+
+  private static final String HELD = Hold.Held.class.getCanonicalName();
+
+  private static final String CHANGE = Change.class.getCanonicalName();
+
+  private static final String CHANGE_AFTER = Change.After.class.getCanonicalName();
+
+  private static final String COMMAND = Command.class.getCanonicalName();
+
+  private static final String HOME = Home.class.getCanonicalName();
+
+  private static final String COLLARED = Collared.class.getCanonicalName();
+
+  private static final String METATABBIE = Metatabbie.class.getCanonicalName();
+
+  private static final String DOCUMENT = Metatabbie.Document.class.getCanonicalName();
+
+  private static final String OUTFIT = Coat.Outfit.class.getCanonicalName();
+
+  private static final String OPTIONAL = Optional.class.getCanonicalName();
+
+  private static final Map<String, String> BOXES = Map.of("boolean", "java.lang.Boolean", "byte", "java.lang.Byte",
+      "short", "java.lang.Short", "int", "java.lang.Integer", "long", "java.lang.Long", "float", "java.lang.Float",
+      "double", "java.lang.Double", "char", "java.lang.Character");
+
   private static final List<String> WRAPPERS = List.of(Optional.class.getCanonicalName(),
       List.class.getCanonicalName());
 
@@ -92,7 +141,7 @@ public final class Rules {
   public static List<Reason.Declaration> check(@NonNull Declaration declaration) {
     return Stream.of(marker(declaration).stream(), tracking(declaration).stream(), names(declaration),
         elements(declaration).stream(), parameters(declaration), records(declaration), outfits(declaration),
-        applies(declaration))
+        applies(declaration), moments(declaration), commands(declaration), homes(declaration))
         .flatMap(refusals -> refusals)
         .toList();
   }
@@ -128,7 +177,7 @@ public final class Rules {
     boolean tracked = type.has(TRACKED);
     boolean untracked = type.has(UNTRACKED);
     if (tracked && untracked) {
-      return Optional.of(new Reason.Declaration.Torn(type.display()));
+      return Optional.of(new Reason.Declaration.Torn(type.display(), "Tracked", "Untracked"));
     }
     if (!tracked && !untracked || declaration.metatabbie()) {
       return Optional.empty();
@@ -295,7 +344,7 @@ public final class Rules {
     Declaration.Type type = declaration.type();
     List<Declaration.Method> declared = type.record()
         ? List.of()
-        : type.methods().stream().filter(method -> method.has(PARAMETER)).toList();
+        : type.methods().stream().filter(method -> method.has(PARAMETER) && !method.has(CHANGE_AFTER)).toList();
     if (declared.isEmpty()) {
       return Stream.empty();
     }
@@ -359,7 +408,258 @@ public final class Rules {
       }
     }
     repeated(name, keys).ifPresent(refusals::add);
+    Map<String, List<String>> bundles = new LinkedHashMap<>();
+    Stream.concat(inherited.values().stream(), declared.stream()
+        .filter(method -> !inherited.containsKey(method.name()))
+        .map(method -> Declaration.Parameter.of(method.name(), method.returns(),
+            method.annotation(PARAMETER).orElseThrow())))
+        .filter(parameter -> parameter.type().type().filter(Declaration.Type::record).isPresent())
+        .forEach(parameter -> bundles.computeIfAbsent(parameter.type().qualified(), _ -> new ArrayList<>())
+            .add(parameter.name()));
+    bundles.entrySet().stream()
+        .filter(entry -> entry.getValue().size() > 1)
+        .findFirst()
+        .ifPresent(entry -> refusals.add(new Reason.Declaration.Paired(name,
+            entry.getKey().substring(entry.getKey().lastIndexOf('.') + 1), entry.getValue().get(0),
+            entry.getValue().get(1))));
     return refusals.stream();
+  }
+
+  /**
+   * A distribution's verbs, one of each, with its hold resumed; hooks on a
+   * distribution, a shape or a Collar kind, void or a guard, each guard
+   * stated and never overridden; change methods watching a parameter here or
+   * in what the type extends; and every argument one Tabbie hands over, from
+   * the moment's own scope.
+   */
+  private static Stream<Reason.Declaration> moments(Declaration declaration) {
+    Declaration.Type type = declaration.type();
+    String name = type.display();
+    boolean shape = declaration.kind().isPresent();
+    boolean distribution = !shape && type.is(DISTRIBUTION);
+    boolean hooked = shape || distribution || type.is(COLLAR);
+    List<Reason.Declaration> refusals = new ArrayList<>();
+    Map<String, List<String>> verbs = new LinkedHashMap<>();
+    for (Declaration.Method method : type.methods()) {
+      String at = String.format("%s.%s", name, method.name());
+      for (Map.Entry<String, String> verb : VERBS.entrySet()) {
+        if (!method.has(verb.getKey())) {
+          continue;
+        }
+        if (!distribution) {
+          refusals.add(new Reason.Declaration.Displaced(at, verb.getValue(), "a distribution"));
+          continue;
+        }
+        verbs.computeIfAbsent(verb.getValue(), _ -> new ArrayList<>()).add(method.name());
+        String returns = verb.getKey().equals(START) ? RUNNING : verb.getKey().equals(HOLD) ? HELD : "void";
+        if (!method.defaulted() || !method.returns().qualified().equals(returns)) {
+          refusals.add(new Reason.Declaration.Unfit(at, verb.getValue(), String.format(
+              "is a default method of the distribution returning %s", returns.equals("void")
+                  ? "nothing"
+                  : returns.substring(returns.lastIndexOf('.', returns.lastIndexOf('.') - 1) + 1))));
+        }
+        refusals.addAll(arguments(at, method, declaration));
+      }
+      for (Map.Entry<String, String> hook : HOOKS.entrySet()) {
+        if (!method.has(hook.getKey())) {
+          continue;
+        }
+        if (!hooked) {
+          refusals.add(new Reason.Declaration.Displaced(at, hook.getValue(),
+              "a distribution, a shape or a Collar kind"));
+          continue;
+        }
+        String returns = method.returns().qualified();
+        if (!method.defaulted() || !returns.equals("void") && !returns.equals("boolean")) {
+          refusals.add(new Reason.Declaration.Unfit(at, hook.getValue(),
+              "is a default method returning nothing, or a boolean as a guard"));
+        } else if (returns.equals("boolean") && method.statement().isEmpty()) {
+          refusals.add(new Reason.Declaration.Unstated(at));
+        }
+        refusals.addAll(arguments(at, method, declaration));
+      }
+      if (method.has(CHANGE_AFTER)) {
+        refusals.addAll(change(at, method, declaration));
+      }
+    }
+    verbs.entrySet().stream()
+        .filter(entry -> entry.getValue().size() > 1)
+        .findFirst()
+        .ifPresent(entry -> refusals.add(new Reason.Declaration.Rival(name, entry.getKey(), entry.getValue().get(0),
+            entry.getValue().get(1))));
+    if (distribution && verbs.containsKey("Hold") && !resumes(type)) {
+      refusals.add(new Reason.Declaration.Unresumed(name));
+    }
+    type.methods().forEach(method -> guards(type.supertypes()).stream()
+        .filter(guard -> guard.method().name().equals(method.name())
+            && qualified(guard.method().arguments()).equals(qualified(method.arguments())))
+        .findFirst()
+        .ifPresent(guard -> refusals.add(new Reason.Declaration.Overridden(String.format("%s.%s", name,
+            method.name()), String.format("%s.%s", guard.owner().display(), guard.method().name())))));
+    return refusals.stream();
+  }
+
+  /**
+   * A change method names, with {@code @Parameter}, a parameter its type
+   * declares or inherits, and is a void default method taking one change of
+   * that parameter's type.
+   */
+  private static List<Reason.Declaration> change(String at, Declaration.Method method, Declaration declaration) {
+    Optional<String> key = method.annotation(PARAMETER).flatMap(written -> written.string("value"));
+    if (key.isEmpty()) {
+      return List.of(new Reason.Declaration.Displaced(at, "Change.After",
+          "a method carrying the @Parameter of the parameter it watches"));
+    }
+    Optional<Declaration.Parameter> watched = Stream.concat(declaration.parameters().stream(),
+        declaration.inherited().stream())
+        .filter(parameter -> parameter.key().equals(key.get()))
+        .findFirst();
+    if (watched.isEmpty()) {
+      return List.of(new Reason.Declaration.Unmatched(at, key.get()));
+    }
+    String value = BOXES.getOrDefault(watched.get().type().qualified(), watched.get().type().qualified());
+    List<Declaration.Use> arguments = method.arguments();
+    boolean fits = method.defaulted() && method.returns().qualified().equals("void") && arguments.size() == 1
+        && arguments.getFirst().qualified().equals(CHANGE) && arguments.getFirst().arguments().size() == 1
+        && arguments.getFirst().arguments().getFirst().qualified().equals(value);
+    return fits
+        ? List.of()
+        : List.of(new Reason.Declaration.Unfit(at, "Change.After", String.format(
+            "is a void default method taking one Change<%s>", value.substring(value.lastIndexOf('.') + 1))));
+  }
+
+  /**
+   * Each argument of a verb or hook is one Tabbie hands over: a shape, an
+   * outfit, or a record the code keeps, as a {@code Metatabbie.Document} or an
+   * {@code Optional}, from the moment's own scope.
+   */
+  private static List<Reason.Declaration> arguments(String at, Declaration.Method method, Declaration declaration) {
+    List<Reason.Declaration> refusals = new ArrayList<>();
+    for (Declaration.Use argument : method.arguments()) {
+      boolean wrapped = argument.qualified().equals(DOCUMENT) || argument.qualified().equals(OPTIONAL);
+      Optional<Declaration.Type> reached = wrapped
+          ? argument.arguments().stream().findFirst().flatMap(Declaration.Use::type)
+          : argument.type();
+      boolean handed = reached.filter(each -> wrapped
+          ? each.record() && each.is(METATABBIE)
+          : new Declaration(each).kind().isPresent() || each.is(OUTFIT)).isPresent();
+      if (!handed) {
+        refusals.add(new Reason.Declaration.Unbound(at, argument.type().map(Declaration.Type::name)
+            .orElse(argument.qualified())));
+        continue;
+      }
+      if (reached.get().is(OUTFIT)) {
+        continue;
+      }
+      Declaration.Type owner = top(reached.get());
+      Declaration.Type own = top(declaration.type());
+      if (!own.is(owner.qualified())) {
+        refusals.add(new Reason.Declaration.Snoop(at, reached.get().display(), owner.display()));
+      }
+    }
+    return refusals;
+  }
+
+  /**
+   * A command is a public method of a bundle returning its replacement, each
+   * argument taking words.
+   */
+  private static Stream<Reason.Declaration> commands(Declaration declaration) {
+    Declaration.Type type = declaration.type();
+    List<Reason.Declaration> refusals = new ArrayList<>();
+    for (Declaration.Method method : type.methods()) {
+      if (!method.has(COMMAND)) {
+        continue;
+      }
+      String at = String.format("%s.%s", type.display(), method.name());
+      if (!type.record()) {
+        refusals.add(new Reason.Declaration.Displaced(at, "Command", "a bundle, the record a parameter returns"));
+        continue;
+      }
+      if (!method.exposed() || !method.returns().qualified().equals(type.qualified())) {
+        refusals.add(new Reason.Declaration.Unfit(at, "Command", String.format(
+            "is public and returns the %s it replaces", type.name())));
+      }
+      List<Declaration.Use> arguments = method.arguments();
+      for (int index = 0; index < arguments.size(); index++) {
+        Declaration.Use argument = arguments.get(index);
+        boolean last = index == arguments.size() - 1;
+        boolean worded = argument.qualified().equals(OPTIONAL) || argument.qualified().equals(LIST) && last
+            ? argument.arguments().size() == 1 && worded(argument.arguments().getFirst(), true, true)
+            : worded(argument, true, true);
+        if (!worded) {
+          refusals.add(new Reason.Declaration.Unworded(String.format("%s's argument %d", at, index + 1),
+              argument.type().map(Declaration.Type::name).orElse(argument.qualified()), false));
+        }
+      }
+    }
+    return refusals.stream();
+  }
+
+  /**
+   * {@code @Home} only on a record the code keeps, and never beside
+   * {@code @Collared} or {@code @Untracked}.
+   */
+  private static Stream<Reason.Declaration> homes(Declaration declaration) {
+    Declaration.Type type = declaration.type();
+    if (!type.has(HOME)) {
+      return Stream.empty();
+    }
+    if (!declaration.metatabbie()) {
+      return Stream.of(new Reason.Declaration.Displaced(type.display(), "Home", "a record the code keeps"));
+    }
+    return Stream.of(COLLARED, UNTRACKED)
+        .filter(type::has)
+        .<Reason.Declaration>map(other -> new Reason.Declaration.Torn(type.display(), "Home",
+            other.substring(other.lastIndexOf('.') + 1)))
+        .limit(1);
+  }
+
+  /**
+   * Whether a type or one it extends declares a resume.
+   */
+  private static boolean resumes(Declaration.Type type) {
+    return type.methods().stream().anyMatch(method -> method.has(RESUME))
+        || type.supertypes().stream().anyMatch(Rules::resumes);
+  }
+
+  /**
+   * Lists the guards the types given and every type they extend declare.
+   */
+  private static List<Guard> guards(List<Declaration.Type> types) {
+    List<Guard> found = new ArrayList<>();
+    for (Declaration.Type each : types) {
+      each.methods().stream()
+          .filter(method -> HOOKS.keySet().stream().anyMatch(method::has)
+              && method.returns().qualified().equals("boolean"))
+          .forEach(method -> found.add(new Guard(each, method)));
+      found.addAll(guards(each.supertypes()));
+    }
+    return found;
+  }
+
+  /**
+   * Names the types of a method's arguments.
+   */
+  private static List<String> qualified(List<Declaration.Use> arguments) {
+    return arguments.stream().map(Declaration.Use::qualified).toList();
+  }
+
+  /**
+   * Finds the outermost type a type is written in, itself when it is
+   * top-level.
+   */
+  private static Declaration.Type top(Declaration.Type type) {
+    return type.enclosing().map(Rules::top).orElse(type);
+  }
+
+  /**
+   * A guard, with the type declaring it.
+   *
+   * @param owner  the type declaring it
+   * @param method the guard
+   */
+  private record Guard(Declaration.Type owner, Declaration.Method method) {
   }
 
   /**
@@ -453,8 +753,9 @@ public final class Rules {
 
   /**
    * An {@code @Applies} only where something reads it: on a distribution,
-   * whose own says the environments it runs in, or on a type laying out or
-   * wearing something within it; and every bound a release number.
+   * whose own says the environments it runs in, on a type laying out or
+   * wearing something within it, or on a moment; and every bound a release
+   * number.
    */
   private static Stream<Reason.Declaration> applies(Declaration declaration) {
     Declaration.Type type = declaration.type();
@@ -464,8 +765,11 @@ public final class Rules {
         : Stream.of(new Reason.Declaration.Idle(name, "Applies", "nothing within it is a shape or an outfit"));
     Stream<Reason.Declaration> methods = type.methods().stream()
         .filter(method -> !method.applies().isEmpty())
+        .filter(method -> Stream.of(VERBS.keySet().stream(), HOOKS.keySet().stream(), Stream.of(CHANGE_AFTER))
+            .flatMap(each -> each)
+            .noneMatch(method::has))
         .map(method -> new Reason.Declaration.Idle(String.format("%s.%s", name, method.name()), "Applies",
-            "only shapes, outfits and distributions read it"));
+            "it is no moment, such as @Start"));
     Stream<Reason.Declaration> fuzzy = Stream.concat(Stream.<Declaration.Element>of(type), type.methods().stream())
         .flatMap(element -> element.applies().stream()
             .flatMap(written -> Stream.of("since", "before")

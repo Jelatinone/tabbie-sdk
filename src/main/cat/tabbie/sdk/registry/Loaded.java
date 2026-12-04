@@ -227,6 +227,16 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
     public boolean abstracted() {
       return Modifier.isAbstract(method.getModifiers());
     }
+
+    @Override
+    public boolean exposed() {
+      return Modifier.isPublic(method.getModifiers());
+    }
+
+    @Override
+    public Optional<String> statement() {
+      return Registration.statement(method.getDeclaringClass(), method.getName());
+    }
   }
 
   /**

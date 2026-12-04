@@ -18,7 +18,9 @@ import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.metatabbie.Collar;
+import cat.tabbie.sdk.metatabbie.Home;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
+import cat.tabbie.sdk.moment.Change;
 import cat.tabbie.sdk.moment.Install;
 import cat.tabbie.sdk.shape.Collared;
 import cat.tabbie.sdk.shape.Shaped;
@@ -59,6 +61,10 @@ public record Declaration(@NonNull Type type) {
   private static final String INSTALL = Install.class.getCanonicalName();
 
   private static final String APPLIES = Applies.class.getCanonicalName();
+
+  private static final String HOME = Home.class.getCanonicalName();
+
+  private static final String CHANGE_AFTER = Change.After.class.getCanonicalName();
 
   private static final String APPLIES_LIST = Applies.List.class.getCanonicalName();
 
@@ -297,7 +303,12 @@ public record Declaration(@NonNull Type type) {
     /**
      * Aside, in the Bed: a record marked {@code @Untracked}.
      */
-    BED
+    BED,
+
+    /**
+     * In Home, once for every Cat: a record marked {@code @Home}.
+     */
+    HOME
   }
 
   /**
@@ -509,6 +520,23 @@ public record Declaration(@NonNull Type type) {
      * @return true when it is
      */
     boolean abstracted();
+
+    /**
+     * Whether it is public.
+     *
+     * @return true when it is
+     */
+    boolean exposed();
+
+    /**
+     * Returns its Javadoc's description, as one line: what a guard says when
+     * it refuses. The processor reads it from the source, and the registry
+     * from the module's statements, which the processor writes.
+     *
+     * @return the description, or empty when it has none
+     */
+    @NonNull
+    Optional<String> statement();
   }
 
   /**
@@ -734,8 +762,9 @@ public record Declaration(@NonNull Type type) {
 
   /**
    * Returns the parameters it declares itself: each of its methods carrying
-   * {@code @Parameter}. A record declares none, since a bundle's fields are
-   * its components.
+   * {@code @Parameter}, but its change methods, which name the parameter they
+   * watch. A record declares none, since a bundle's fields are its
+   * components.
    *
    * @return the parameters, by method name, empty when it declares none
    */
@@ -744,6 +773,7 @@ public record Declaration(@NonNull Type type) {
       return List.of();
     }
     return type.methods().stream()
+        .filter(method -> !method.has(CHANGE_AFTER))
         .flatMap(method -> method.annotation(PARAMETER)
             .map(written -> Parameter.of(method.name(), method.returns(), written))
             .stream())
@@ -827,6 +857,9 @@ public record Declaration(@NonNull Type type) {
     }
     if (metatabbie() && type.has(UNTRACKED)) {
       return Optional.of(Place.BED);
+    }
+    if (metatabbie() && type.has(HOME)) {
+      return Optional.of(Place.HOME);
     }
     Declaration holder = metatabbie() ? this : holder();
     return Optional.of(holder.type.is(COLLAR) || holder.collared() || holder.collarAround().isPresent()

@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 
-import cat.tabbie.sdk.distribution.Distributable;
+import cat.tabbie.sdk.distribution.Component;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.platform.Package;
 import cat.tabbie.sdk.target.Environment;
@@ -108,7 +108,7 @@ public interface Product {
   }
 
   /**
-   * A published release of one distribution: its distributables, the system
+   * A published release of one distribution: its components, the system
    * packages they require, and every target it serves, as its provider
    * declares them. A release serves one environment, so a client build and a
    * server build of a distribution are separate releases, on channels of their
@@ -122,9 +122,9 @@ public interface Product {
    * @param releaseName   non-blank display name
    * @param releaseDate   publication instant
    * @param releaseNumber positive provider-assigned release number
-   * @param content       nonempty distributables, each a distinct file of this
+   * @param content       nonempty components, each a distinct file of this
    *                      release
-   * @param packages      system packages the distributables require
+   * @param packages      system packages the components require
    * @param distribution  distribution the release is for
    * @param targets       nonempty targets the release serves, such as every
    *                      game version it runs, all of one environment
@@ -134,24 +134,24 @@ public interface Product {
       @NonNull String releaseName,
       @NonNull Instant releaseDate,
       long releaseNumber,
-      @NonNull Set<Distributable> content,
+      @NonNull Set<Component> content,
       @NonNull Set<Package> packages,
       @NonNull Identity<Distribution> distribution,
-      @NonNull Set<Target> targets) implements Release<Distributable> {
+      @NonNull Set<Target> targets) implements Release<Component> {
 
     /**
-     * Copies the distributables, packages and targets, then checks shared
-     * release invariants, that every distributable is a distinct file of this
+     * Copies the components, packages and targets, then checks shared
+     * release invariants, that every component is a distinct file of this
      * release, that the targets are of its distribution and of one environment,
-     * and that the distributables serve exactly the targets, and so only its
+     * and that the components serve exactly the targets, and so only its
      * distribution.
      *
      * @throws IllegalArgumentException when publication invariants are
      *                                  violated, no target is given, a target is
      *                                  of another distribution or environment,
-     *                                  a distributable serves a target that is
+     *                                  a component serves a target that is
      *                                  not a target, or a target is served by no
-     *                                  distributable
+     *                                  component
      */
     public Build {
       content = Set.copyOf(content);
@@ -170,15 +170,15 @@ public interface Product {
             + "a server build are separate releases.");
       }
       Set<Target> served = targets;
-      Set<Distributable> distributables = content;
-      if (distributables.stream()
-          .flatMap(distributable -> distributable.targets().stream())
+      Set<Component> components = content;
+      if (components.stream()
+          .flatMap(component -> component.targets().stream())
           .anyMatch(target -> served.stream().noneMatch(target::match))) {
-        throw new IllegalArgumentException("Every target a distributable serves must be one of its release's.");
+        throw new IllegalArgumentException("Every target a component serves must be one of its release's.");
       }
-      if (served.stream().anyMatch(candidate -> distributables.stream()
-          .noneMatch(distributable -> distributable.targets().stream().anyMatch(candidate::match)))) {
-        throw new IllegalArgumentException("Every target of a release must be served by one of its distributables.");
+      if (served.stream().anyMatch(candidate -> components.stream()
+          .noneMatch(component -> component.targets().stream().anyMatch(candidate::match)))) {
+        throw new IllegalArgumentException("Every target of a release must be served by one of its components.");
       }
     }
 

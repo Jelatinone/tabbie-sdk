@@ -1,5 +1,6 @@
 package cat.tabbie.sdk.shape;
 
+import java.io.IOException;
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -8,6 +9,7 @@ import java.lang.annotation.Target;
 import java.util.Map;
 
 import cat.tabbie.sdk.tree.Node;
+import cat.tabbie.sdk.tree.Source;
 import lombok.NonNull;
 
 /**
@@ -79,6 +81,17 @@ public @interface Shaped {
      */
     @NonNull
     Node.File node();
+
+    /**
+     * Writes the file's new content, such as a form's
+     * {@code with(...)} gives. The runner keeps the write in the plan it
+     * works out, so the plan shows it, a later read sees it, and nothing
+     * reaches the Cat before the plan applies.
+     *
+     * @param content the file's new content
+     * @throws IOException when the write is refused
+     */
+    void write(@NonNull Source.File content) throws IOException;
 
     /**
      * One file read in a form.

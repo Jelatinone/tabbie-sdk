@@ -2,13 +2,18 @@ package cat.tabbie.sdk.registry;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
+import java.util.WeakHashMap;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
@@ -35,6 +40,21 @@ public record Registration(@NonNull String sdk, @NonNull List<Class<?>> types) {
    * first line, then the binary name of each type listed, one per line.
    */
   public static final String INDEX = "META-INF/tabbie/registration";
+
+  /**
+   * Where a module's statements lie: a properties resource holding each
+   * guard's Javadoc description, by its type's binary name, a {@code #} and
+   * its name, which the processor writes beside the index, since Javadoc
+   * doesn't reach run time.
+   */
+  public static final String STATEMENTS = "META-INF/tabbie/statements";
+
+  /**
+   * The statements read from each module, or each class loader for the class
+   * path, as they are first asked for.
+   */
+  private static final Map<Object, Map<String, String>> STATED =
+      Collections.synchronizedMap(new WeakHashMap<>());
 
   /**
    * Copies the types, and checks the version is given.
@@ -84,6 +104,51 @@ public record Registration(@NonNull String sdk, @NonNull List<Class<?>> types) {
       }
     }
     return registrations;
+  }
+
+  /**
+   * Finds a guard's statement, its Javadoc's description, in the statements
+   * of the module declaring it, or of the class path for a type on it.
+   *
+   * @param type   the type declaring the guard
+   * @param method the guard's name
+   * @return the statement, or empty when the module states none for it
+   * @throws Violation with {@link Reason.Registry.Unreachable} when the
+   *                   statements cannot be read
+   */
+  public static Optional<String> statement(@NonNull Class<?> type, @NonNull String method) {
+    Module module = type.getModule();
+    ClassLoader loader = type.getClassLoader();
+    Object source = module.isNamed() || loader == null ? module : loader;
+    Map<String, String> stated = STATED.computeIfAbsent(source, _ -> stated(module, loader));
+    return Optional.ofNullable(stated.get(String.format("%s#%s", type.getName(), method)));
+  }
+
+  /**
+   * Reads a module's statements, or every statements resource a class loader
+   * finds for the class path.
+   */
+  private static Map<String, String> stated(Module module, ClassLoader loader) {
+    Properties read = new Properties();
+    try {
+      if (module.isNamed() || loader == null) {
+        try (InputStream statements = module.getResourceAsStream(STATEMENTS)) {
+          if (statements != null) {
+            read.load(new InputStreamReader(statements, StandardCharsets.UTF_8));
+          }
+        }
+      } else {
+        for (URL found : Collections.list(loader.getResources(STATEMENTS))) {
+          try (InputStream statements = found.openStream()) {
+            read.load(new InputStreamReader(statements, StandardCharsets.UTF_8));
+          }
+        }
+      }
+    } catch (IOException exception) {
+      throw new Violation(new Reason.Registry.Unreachable(STATEMENTS), exception);
+    }
+    return Map.copyOf(read.stringPropertyNames().stream()
+        .collect(Collectors.toMap(key -> key, read::getProperty)));
   }
 
   /**

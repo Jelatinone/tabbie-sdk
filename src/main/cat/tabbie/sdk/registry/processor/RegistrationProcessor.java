@@ -2,6 +2,8 @@ package cat.tabbie.sdk.registry.processor;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
@@ -10,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.RoundEnvironment;
@@ -26,6 +30,8 @@ import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.distribution.Start;
+import cat.tabbie.sdk.metatabbie.Collar;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registration;
 import lombok.AccessLevel;
@@ -39,10 +45,11 @@ import lombok.experimental.NonFinal;
  * loads, so the module declares nothing for it.
  *
  * <p>
- * A registered type is a {@link Distribution} or a content
- * {@link Artifact family}. A distribution is an interface, never
- * instantiated, and names its identifier, in the form {@link Identity}
- * parses, unique within the module, and a family names none. A
+ * A registered type is a {@link Distribution}, a {@link Collar} kind or a
+ * content {@link Artifact family}. A distribution or a Collar kind is an
+ * interface, never instantiated, and names its identifier, in the form
+ * {@link Identity} parses, unique within the module, and a family names
+ * none. A
  * {@link Catalog} is a static method of a distribution, taking nothing and
  * returning {@code List<Version>}. Every type is listed together in the first
  * round with anything to list, so a type another processor generates cannot
@@ -94,31 +101,34 @@ public final class RegistrationProcessor extends Processor {
     }
     registered.forEach(this::check);
     write(listed);
+    state(round);
     written = true;
   }
 
   /**
-   * Checks a registered type is what its kind lets it be: a distribution names
-   * its identifier, and a family names none.
+   * Checks a registered type is what its kind lets it be: a distribution or a
+   * Collar kind is an interface naming its identifier, and a family names
+   * none.
    */
   private void check(TypeElement type) {
     String id = type.getAnnotation(Registered.class).value();
     Optional<Class<?>> kind = kind(type);
     if (kind.isEmpty()) {
       error(type, """
-          %s is registered, but is neither a distribution nor a content family: extend Distribution or \
-          Artifact.""", type.getQualifiedName());
+          %s is registered, but is neither a distribution, a Collar kind nor a content family: extend \
+          Distribution, Collar or Artifact.""", type.getQualifiedName());
       return;
     }
-    if (kind.get() != Distribution.class) {
+    if (kind.get() == Artifact.class) {
       if (!id.isEmpty()) {
-        error(type, "%s registers itself, so it names no identifier; only a distribution does.",
+        error(type, "%s registers itself, so it names no identifier; only a distribution or a Collar kind does.",
             type.getQualifiedName());
       }
       return;
     }
+    String noun = kind.get() == Distribution.class ? "distribution" : "Collar kind";
     if (type.getKind() != ElementKind.INTERFACE) {
-      error(type, "%s is a distribution, so it is an interface, never instantiated.", type.getQualifiedName());
+      error(type, "%s is a %s, so it is an interface, never instantiated.", type.getQualifiedName(), noun);
       return;
     }
     try {
@@ -129,8 +139,9 @@ public final class RegistrationProcessor extends Processor {
       }
     } catch (IllegalArgumentException exception) {
       error(type, """
-          %s is a distribution, so it names its identifier, such as @Registered("minecraft-java:paper"), rather \
-          than "%s".""", type.getQualifiedName(), id);
+          %s is a %s, so it names its identifier, such as @Registered("%s"), rather than "%s".""",
+          type.getQualifiedName(), noun, kind.get() == Distribution.class ? "minecraft-java:paper"
+              : "minecraft-java:world", id);
     }
   }
 
@@ -153,11 +164,11 @@ public final class RegistrationProcessor extends Processor {
   }
 
   /**
-   * Finds the kind a type is a type of: the first of {@link Distribution} and
-   * {@link Artifact} it extends.
+   * Finds the kind a type is a type of: the first of {@link Distribution},
+   * {@link Collar} and {@link Artifact} it extends.
    */
   private Optional<Class<?>> kind(TypeElement type) {
-    return Stream.<Class<?>>of(Distribution.class, Artifact.class)
+    return Stream.<Class<?>>of(Distribution.class, Collar.class, Artifact.class)
         .filter(kind -> !type.getQualifiedName().contentEquals(kind.getCanonicalName()))
         .filter(kind -> Optional.ofNullable(elements.getTypeElement(kind.getCanonicalName()))
             .filter(element -> types.isAssignable(types.erasure(type.asType()), types.erasure(element.asType())))
@@ -179,6 +190,48 @@ public final class RegistrationProcessor extends Processor {
           .collect(Collectors.joining("\n", "", "\n")));
     } catch (IOException exception) {
       error(listed.getFirst(), "Could not write %s: %s", Registration.INDEX, exception.getMessage());
+    }
+  }
+
+  /**
+   * Writes the module's statements, at {@link Registration#STATEMENTS}: each
+   * guard's Javadoc description, by its type's binary name, a {@code #} and
+   * its name, so the registry reads at run time what Javadoc says. A module
+   * with no guard writes none.
+   */
+  private void state(RoundEnvironment round) {
+    SortedMap<String, String> statements = new TreeMap<>();
+    nested(round.getRootElements()).forEach(type -> ElementFilter.methodsIn(type.getEnclosedElements()).stream()
+        .filter(method -> method.getReturnType().getKind() == TypeKind.BOOLEAN)
+        .map(method -> new Compiled.Defined(method, elements, types))
+        .filter(method -> method.has(Start.Before.class.getCanonicalName())
+            || method.has(Start.After.class.getCanonicalName()))
+        .forEach(method -> method.statement().ifPresent(statement -> statements.put(String.format("%s#%s",
+            elements.getBinaryName(type), method.name()), statement))));
+    if (statements.isEmpty()) {
+      return;
+    }
+    StringBuilder text = new StringBuilder();
+    statements.forEach((key, statement) -> {
+      java.util.Properties single = new java.util.Properties();
+      single.setProperty(key, statement);
+      StringWriter stored = new StringWriter();
+      try {
+        single.store(stored, null);
+      } catch (IOException exception) {
+        throw new UncheckedIOException(exception);
+      }
+      stored.toString().lines()
+          .filter(line -> !line.startsWith("#"))
+          .forEach(line -> text.append(line).append('\n'));
+    });
+    try (Writer writer = processingEnv.getFiler()
+        .createResource(StandardLocation.CLASS_OUTPUT, "", Registration.STATEMENTS)
+        .openWriter()) {
+      writer.write(text.toString());
+    } catch (IOException exception) {
+      processingEnv.getMessager().printMessage(javax.tools.Diagnostic.Kind.ERROR, String.format(
+          "Could not write %s: %s", Registration.STATEMENTS, exception.getMessage()));
     }
   }
 

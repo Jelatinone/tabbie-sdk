@@ -34,6 +34,7 @@ import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
+import cat.tabbie.sdk.metatabbie.Collar;
 import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Compatibility;
 import cat.tabbie.sdk.target.Environment;
@@ -51,8 +52,9 @@ import lombok.experimental.FieldDefaults;
  * loads its modules, and never changes.
  *
  * <p>
- * A registered type is a type of the kind it extends: a {@link Distribution},
- * named by its identifier, or a content {@link Artifact family}. A
+ * A registered type is a type of the kind it extends: a {@link Distribution}
+ * or a {@link Collar} kind, each named by its identifier, or a content
+ * {@link Artifact family}. A
  * distribution goes by its identifier and by that of every registered type it
  * extends, as {@link Applies} names them. Its environments are those of the
  * nearest type-level {@code @Applies} up what it extends that names any, and
@@ -71,6 +73,7 @@ import lombok.experimental.FieldDefaults;
  * @param registrations registrations, in the order they were found
  * @param distributions every registered distribution type, the types others
  *                      extend included, by identifier
+ * @param collars       every registered Collar kind, by identifier
  * @param catalogs      the versions of every type declaring a
  *                      {@link Catalog}, in release order, by that type
  * @param families      every registered content family
@@ -81,6 +84,7 @@ import lombok.experimental.FieldDefaults;
 public record Registry(
     @NonNull List<Registration> registrations,
     @NonNull Map<Identity<Distribution>, Class<? extends Distribution>> distributions,
+    @NonNull Map<Identity<Collar>, Class<? extends Collar>> collars,
     @NonNull Map<Class<?>, List<Version>> catalogs,
     @NonNull Set<Class<? extends Artifact>> families,
     @NonNull Map<Class<?>, Declaration> declarations,
@@ -89,15 +93,16 @@ public record Registry(
   /**
    * The kinds a registered type is a type of.
    */
-  private static final List<Class<?>> KINDS = List.of(Distribution.class, Artifact.class);
+  private static final List<Class<?>> KINDS = List.of(Distribution.class, Collar.class, Artifact.class);
 
   /**
-   * Copies the registrations, the distributions, the catalogs, the families,
-   * the declarations and the records.
+   * Copies the registrations, the distributions, the Collar kinds, the
+   * catalogs, the families, the declarations and the records.
    */
   public Registry {
     registrations = List.copyOf(registrations);
     distributions = Map.copyOf(distributions);
+    collars = Map.copyOf(collars);
     catalogs = Map.copyOf(catalogs);
     families = Set.copyOf(families);
     declarations = Map.copyOf(declarations);
@@ -553,6 +558,8 @@ public record Registry(
 
     Map<Identity<Distribution>, Class<? extends Distribution>> distributions = new LinkedHashMap<>();
 
+    Map<Identity<Collar>, Class<? extends Collar>> collars = new LinkedHashMap<>();
+
     Map<Class<?>, Declaration> declarations = new LinkedHashMap<>();
 
     /**
@@ -584,7 +591,8 @@ public record Registry(
               throw new Violation(new Reason.Registry.Duplicate(key));
             }
           }));
-      Registry registry = new Registry(registrations, distributions, catalogs, families, declarations, records);
+      Registry registry = new Registry(registrations, distributions, collars, catalogs, families, declarations,
+          records);
       align(registry);
       declarations.forEach(this::bounded);
       return registry;
@@ -651,29 +659,35 @@ public record Registry(
     }
 
     /**
-     * Registers one type as a type of its kind, and a distribution by its
-     * identifier too.
+     * Registers one type as a type of its kind, and a distribution or a Collar
+     * kind by its identifier too.
      */
     private void register(Class<?> type, String id) {
       Class<?> kind = kind(type).orElseThrow(() -> new Violation(new Reason.Registry.Unregistered(type.getName())));
       if (!types.computeIfAbsent(kind, _ -> new LinkedHashSet<>()).add(type)) {
         throw new Violation(new Reason.Registry.Duplicate(type.getName()));
       }
-      if (kind != Distribution.class) {
+      if (kind == Artifact.class) {
         return;
       }
+      String noun = kind == Distribution.class ? "distribution" : "Collar kind";
       if (!type.isInterface()) {
         throw new Violation(new Reason.Registry.Unregistered(String.format(
-            "%s, a distribution that is not an interface", type.getName())));
+            "%s, a %s that is not an interface", type.getName(), noun)));
       }
-      Identity<Distribution> parsed;
+      Identity<?> parsed;
       try {
         parsed = Identity.parse(id);
       } catch (IllegalArgumentException exception) {
         throw new Violation(new Reason.Registry.Unregistered(String.format("%s, registered as \"%s\"",
             type.getName(), id)));
       }
-      if (distributions.putIfAbsent(parsed, type.asSubclass(Distribution.class)) != null) {
+      boolean taken = kind == Distribution.class
+          ? distributions.putIfAbsent(Identity.parse(id), type.asSubclass(Distribution.class)) != null
+              || collars.containsKey(Identity.<Collar>parse(id))
+          : collars.putIfAbsent(Identity.parse(id), type.asSubclass(Collar.class)) != null
+              || distributions.containsKey(Identity.<Distribution>parse(id));
+      if (taken) {
         throw new Violation(new Reason.Registry.Duplicate(parsed.toString()));
       }
     }
