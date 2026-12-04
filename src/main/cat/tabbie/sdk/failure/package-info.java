@@ -1,9 +1,9 @@
 /**
  * Why work fails. A {@link Reason} is plain data saying what went wrong, as a
  * sentence, and whether the same work may succeed when it is tried again;
- * reasons are grouped by what they are about: a place in a tree, the placement
- * of content, a change that cannot be described, a shape's content, and the
- * registry of contributions.
+ * reasons are grouped by what they are about: a place in a tree, a module's
+ * declarations, a change that cannot be described, a shape's content, and the
+ * registry of what modules register.
  *
  * <p>
  * A reason travels in one of two carriers. A {@link Violation} is thrown while

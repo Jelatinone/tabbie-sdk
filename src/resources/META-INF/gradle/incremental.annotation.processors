@@ -1,3 +1,2 @@
-cat.tabbie.sdk.registry.processor.ActionProcessor,aggregating
+cat.tabbie.sdk.registry.processor.DeclarationProcessor,aggregating
 cat.tabbie.sdk.registry.processor.RegistrationProcessor,aggregating
-cat.tabbie.sdk.registry.processor.ShapeProcessor,aggregating

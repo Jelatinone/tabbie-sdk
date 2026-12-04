@@ -26,7 +26,7 @@ import lombok.NonNull;
  * Reasons are grouped by what they are about: a {@link Place place} in a tree,
  * a module's {@link Declaration declarations}, a {@link Change change} that
  * cannot be described, a shape's {@link Content content}, and the
- * {@link Registry registry} of contributions.
+ * {@link Registry registry} of what modules register.
  * Every reason states what went wrong as a sentence, and whether the same work
  * may succeed when it is tried again.
  */
@@ -784,6 +784,28 @@ public sealed interface Reason {
             identifier.""", declaration, distribution);
       }
     }
+
+    /**
+     * A bound in {@code @Applies} that isn't exactly a release number, such as
+     * {@code 1.20.5-rc1}. A snapshot or release candidate counts as the release
+     * it leads to, so bounds are release numbers, read in the catalog of the
+     * distributions they apply to.
+     *
+     * @param declaration the declaration carrying {@code @Applies}
+     * @param bound       the bound as written
+     * @param element     the element it is written in, {@code since} or
+     *                    {@code before}
+     */
+    record Fuzzy(@NonNull String declaration, @NonNull String bound, @NonNull String element)
+        implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's @Applies(%s = "%s") isn't a release number. Write numbers like "1.20.5": a snapshot or release \
+            candidate counts as the release it leads to.""", declaration, element, bound);
+      }
+    }
   }
 
   /**
@@ -1000,8 +1022,7 @@ public sealed interface Reason {
   }
 
   /**
-   * What modules register, or what core chooses between, cannot be read or
-   * settled.
+   * What modules register cannot be read or settled.
    */
   sealed interface Registry extends Reason {
 
@@ -1020,8 +1041,8 @@ public sealed interface Reason {
     }
 
     /**
-     * Something is named that no registrable kind or registration covers, such
-     * as a registered type of no registrable kind.
+     * Something is named that no kind or registration covers, such as a
+     * registered type that is neither a distribution nor a content family.
      *
      * @param name what is named
      */
@@ -1029,15 +1050,14 @@ public sealed interface Reason {
 
       @Override
       public String message() {
-        return String.format("No registrable kind or registration covers %s.", name);
+        return String.format("No kind or registration covers %s.", name);
       }
     }
 
     /**
      * Something a module's registration lists cannot be reached: a type its
-     * index names is not in the module, a contribution's method cannot be
-     * called because its package is not exported, or its action's elements
-     * cannot be read.
+     * index names is not in the module, a catalog cannot be called, or an
+     * annotation's elements cannot be read.
      *
      * @param name the type, method or element that cannot be reached
      */
@@ -1069,7 +1089,7 @@ public sealed interface Reason {
      * A region bounds versions, but the distributions it names read different
      * catalogs, so its bounds have no one line to be read in.
      *
-     * @param region        the contribution the region belongs to
+     * @param region        the declaration the region belongs to
      * @param distributions the distributions it names, by identifier
      */
     record Unaligned(@NonNull String region, @NonNull Set<String> distributions) implements Registry {
@@ -1086,34 +1106,6 @@ public sealed interface Reason {
         return String.format("""
             %s bounds versions for %s, but they read different catalogs; split it into a declaration for each \
             catalog.""", region, distributions.stream().sorted().collect(Collectors.joining(", ")));
-      }
-    }
-
-    /**
-     * Contributions clash where something must decide between them, and no
-     * preference settles it.
-     *
-     * @param contributors immutable identities of the clashing contributors
-     */
-    record Clash(@NonNull Set<String> contributors) implements Registry {
-
-      /**
-       * Copies the identities, and checks there are at least two.
-       *
-       * @throws IllegalArgumentException when there are fewer than two
-       */
-      public Clash {
-        contributors = Set.copyOf(contributors);
-        if (contributors.size() < 2) {
-          throw new IllegalArgumentException("A clash is between at least two contributors.");
-        }
-      }
-
-      @Override
-      public String message() {
-        return String.format("%s clash, and no preference chooses between them.", contributors.stream()
-            .sorted()
-            .collect(Collectors.joining(", ")));
       }
     }
   }

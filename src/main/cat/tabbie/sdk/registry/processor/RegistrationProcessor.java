@@ -4,11 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,14 +19,13 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
-import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.tools.StandardLocation;
 
 import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
+import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.meta.registry.Registrable;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registration;
 import lombok.AccessLevel;
@@ -39,15 +35,15 @@ import lombok.experimental.NonFinal;
 /**
  * Writes a module's {@link Registration} index, at
  * {@link Registration#INDEX}: the SDK's version, then the binary name of every
- * type the module registers and every type declaring a contribution, one per
- * line. Core reads it from each module it loads, so the module declares
- * nothing for it.
+ * type the module registers, one per line. Core reads it from each module it
+ * loads, so the module declares nothing for it.
  *
  * <p>
- * A registered type is a type of a {@link Registrable registrable kind}. A
- * distribution is an interface, never instantiated, and names its identifier, in the form {@link Identity}
- * parses, unique within the module, and a type of any other kind names none.
- * A {@link Catalog} is a static method of a distribution, taking nothing and
+ * A registered type is a {@link Distribution} or a content
+ * {@link Artifact family}. A distribution is an interface, never
+ * instantiated, and names its identifier, in the form {@link Identity}
+ * parses, unique within the module, and a family names none. A
+ * {@link Catalog} is a static method of a distribution, taking nothing and
  * returning {@code List<Version>}. Every type is listed together in the first
  * round with anything to list, so a type another processor generates cannot
  * be registered.
@@ -74,21 +70,17 @@ public final class RegistrationProcessor extends Processor {
 
   /**
    * Creates the processor, as javac does when it finds it on the processor
-   * path. A type declaring a contribution may carry no registration, so it
-   * reads every annotation.
+   * path. It reads registrations and catalogs.
    */
   public RegistrationProcessor() {
-    super(Set.of("*"));
+    super(Set.of(Registered.class.getCanonicalName(), Catalog.class.getCanonicalName()));
   }
 
   @Override
   protected void round(RoundEnvironment round) {
     ElementFilter.methodsIn(round.getElementsAnnotatedWith(Catalog.class)).forEach(this::catalog);
     Set<TypeElement> registered = ElementFilter.typesIn(round.getElementsAnnotatedWith(Registered.class));
-    List<TypeElement> listed = Stream.concat(registered.stream(), nested(round.getRootElements())
-        .filter(type -> ElementFilter.methodsIn(type.getEnclosedElements()).stream()
-            .anyMatch(method -> !actions(method).isEmpty())))
-        .distinct()
+    List<TypeElement> listed = registered.stream()
         .sorted(Comparator.comparing(type -> type.getQualifiedName().toString()))
         .toList();
     if (listed.isEmpty()) {
@@ -96,8 +88,8 @@ public final class RegistrationProcessor extends Processor {
     }
     if (written) {
       listed.forEach(type -> error(type, """
-          %s is listed after this module's index was written; a registered type or a contribution cannot be \
-          generated.""", type.getQualifiedName()));
+          %s is registered after this module's index was written; a registered type cannot be generated.""",
+          type.getQualifiedName()));
       return;
     }
     registered.forEach(this::check);
@@ -106,23 +98,19 @@ public final class RegistrationProcessor extends Processor {
   }
 
   /**
-   * Checks a registered type is what its registrable kind lets it be: a
-   * distribution names its identifier, and any other type names none.
+   * Checks a registered type is what its kind lets it be: a distribution names
+   * its identifier, and a family names none.
    */
   private void check(TypeElement type) {
     String id = type.getAnnotation(Registered.class).value();
-    if (mirror(type, Registrable.class).isPresent()) {
-      error(type, "%s is a registrable kind, so its own types are registered rather than it.",
-          type.getQualifiedName());
-      return;
-    }
-    Optional<TypeElement> kind = kind(type);
+    Optional<Class<?>> kind = kind(type);
     if (kind.isEmpty()) {
-      error(type, "%s is registered, but is a type of no registrable kind, a type marked @Registrable.",
-          type.getQualifiedName());
+      error(type, """
+          %s is registered, but is neither a distribution nor a content family: extend Distribution or \
+          Artifact.""", type.getQualifiedName());
       return;
     }
-    if (!kind.get().getQualifiedName().contentEquals(Distribution.class.getCanonicalName())) {
+    if (kind.get() != Distribution.class) {
       if (!id.isEmpty()) {
         error(type, "%s registers itself, so it names no identifier; only a distribution does.",
             type.getQualifiedName());
@@ -153,8 +141,7 @@ public final class RegistrationProcessor extends Processor {
   private void catalog(ExecutableElement method) {
     TypeElement owner = (TypeElement) method.getEnclosingElement();
     String name = String.format("%s.%s", owner.getQualifiedName(), method.getSimpleName());
-    if (kind(owner).filter(found -> found.getQualifiedName()
-        .contentEquals(Distribution.class.getCanonicalName())).isEmpty()) {
+    if (kind(owner).filter(Distribution.class::equals).isEmpty()) {
       error(method, "%s is a @Catalog, so it is declared on a distribution, a type extending Distribution.", name);
     } else if (!method.getModifiers().contains(Modifier.STATIC) || !method.getParameters().isEmpty()) {
       error(method, "%s is a @Catalog, so it is static and takes nothing.", name);
@@ -166,24 +153,16 @@ public final class RegistrationProcessor extends Processor {
   }
 
   /**
-   * Finds the registrable kind a type is a type of: the nearest of its
-   * supertypes marked {@link Registrable}.
+   * Finds the kind a type is a type of: the first of {@link Distribution} and
+   * {@link Artifact} it extends.
    */
-  private Optional<TypeElement> kind(TypeElement type) {
-    Deque<TypeMirror> pending = new ArrayDeque<>(types.directSupertypes(type.asType()));
-    Set<String> seen = new HashSet<>();
-    while (!pending.isEmpty()) {
-      TypeMirror next = pending.removeFirst();
-      if (!(types.asElement(next) instanceof TypeElement element)
-          || !seen.add(element.getQualifiedName().toString())) {
-        continue;
-      }
-      if (element.getAnnotation(Registrable.class) != null) {
-        return Optional.of(element);
-      }
-      pending.addAll(types.directSupertypes(next));
-    }
-    return Optional.empty();
+  private Optional<Class<?>> kind(TypeElement type) {
+    return Stream.<Class<?>>of(Distribution.class, Artifact.class)
+        .filter(kind -> !type.getQualifiedName().contentEquals(kind.getCanonicalName()))
+        .filter(kind -> Optional.ofNullable(elements.getTypeElement(kind.getCanonicalName()))
+            .filter(element -> types.isAssignable(types.erasure(type.asType()), types.erasure(element.asType())))
+            .isPresent())
+        .findFirst();
   }
 
   /**

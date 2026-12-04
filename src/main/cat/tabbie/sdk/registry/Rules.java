@@ -18,6 +18,7 @@ import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.shape.Tracked;
 import cat.tabbie.sdk.shape.Untracked;
+import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Environment;
 import lombok.NonNull;
 
@@ -32,8 +33,9 @@ import lombok.NonNull;
  * A shape is marked where it redefines another, kept only where that changes
  * something, laid out with plain names and a {@code %s} only where it means
  * something, one per Collar as its declaration says, and named without the
- * extension its form adds. Each rule answers on its own, and a declaration's
- * refusals are every rule's together.
+ * extension its form adds. An {@code @Applies} is written only where
+ * something reads it, with bounds that are release numbers. Each rule answers
+ * on its own, and a declaration's refusals are every rule's together.
  */
 public final class Rules {
 
@@ -70,16 +72,17 @@ public final class Rules {
   }
 
   /**
-   * Checks one declaration's own rules: its marker, its tracking, its path
-   * and what it reads. A declaration that is no shape and says nothing a
-   * shape says passes.
+   * Checks one declaration's own rules: its marker, its tracking, its path,
+   * what it reads, the records it keeps, what it wears and where it applies.
+   * A declaration that is no shape and says nothing a shape says passes.
    *
    * @param declaration the declaration
    * @return every refusal, empty when it passes
    */
   public static List<Reason.Declaration> check(@NonNull Declaration declaration) {
     return Stream.of(marker(declaration).stream(), tracking(declaration).stream(), names(declaration),
-        elements(declaration).stream(), keys(declaration), records(declaration), outfits(declaration))
+        elements(declaration).stream(), keys(declaration), records(declaration), outfits(declaration),
+        applies(declaration))
         .flatMap(refusals -> refusals)
         .toList();
   }
@@ -371,6 +374,32 @@ public final class Rules {
                 first.type().name(), second.type().name())))
         .limit(1);
     return Stream.concat(own, twinned);
+  }
+
+  /**
+   * An {@code @Applies} only where something reads it: on a distribution,
+   * whose own says the environments it runs in, or on a type laying out or
+   * wearing something within it; and every bound a release number.
+   */
+  private static Stream<Reason.Declaration> applies(Declaration declaration) {
+    Declaration.Type type = declaration.type();
+    String name = type.display();
+    Stream<Reason.Declaration> idle = type.applies().isEmpty() || type.is(DISTRIBUTION) || declaration.laid()
+        ? Stream.empty()
+        : Stream.of(new Reason.Declaration.Idle(name, "Applies", "nothing within it is a shape or an outfit"));
+    Stream<Reason.Declaration> methods = type.methods().stream()
+        .filter(method -> !method.applies().isEmpty())
+        .map(method -> new Reason.Declaration.Idle(String.format("%s.%s", name, method.name()), "Applies",
+            "only shapes, outfits and distributions read it"));
+    Stream<Reason.Declaration> fuzzy = Stream.concat(Stream.<Declaration.Element>of(type), type.methods().stream())
+        .flatMap(element -> element.applies().stream()
+            .flatMap(written -> Stream.of("since", "before")
+                .flatMap(key -> written.string(key).stream()
+                    .filter(bound -> !bound.equals(Applies.ANY) && Applies.Region.Bounds.number(bound).isEmpty())
+                    .map(bound -> new Reason.Declaration.Fuzzy(element == type
+                        ? name
+                        : String.format("%s.%s", name, element.name()), bound, key)))));
+    return Stream.of(idle, methods, fuzzy).flatMap(refusals -> refusals);
   }
 
   /**

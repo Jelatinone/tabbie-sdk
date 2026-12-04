@@ -15,21 +15,18 @@ import cat.tabbie.sdk.failure.Violation;
 import lombok.NonNull;
 
 /**
- * What one module adds to tabbie: the types it registers, and every type
- * declaring a contribution. While a module compiles, its processor writes them
- * to the module's {@link #INDEX index}, after the version of the SDK it
- * compiled against, and core reads every module's index into a
- * {@link Registry}, which learns what each type is from its annotations. A
- * module declares nothing for core to find it: the index is a resource, and a
- * resource under {@code META-INF} is never encapsulated. The registry calls
- * contributions through public lookups, so a module exports every package
- * holding one.
+ * What one module adds to tabbie: the types it registers. While a module
+ * compiles, its processor writes them to the module's {@link #INDEX index},
+ * after the version of the SDK it compiled against, and core reads every
+ * module's index into a {@link Registry}, which learns what each type is from
+ * its annotations, and reads every type nested in it. A module declares
+ * nothing for core to find it: the index is a resource, and a resource under
+ * {@code META-INF} is never encapsulated.
  *
  * @param sdk   version of the SDK the module was compiled against, such as
  *              {@code 0.1.0}, so core can refuse a module built for another
- * @param types the types the module registers, and every type declaring a
- *              contribution: each distribution, content family, and type
- *              with a method carrying an action, in a fixed order
+ * @param types the types the module registers: each distribution and content
+ *              family, in a fixed order
  */
 public record Registration(@NonNull String sdk, @NonNull List<Class<?>> types) {
 

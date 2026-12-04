@@ -58,6 +58,8 @@ public record Declaration(@NonNull Type type) {
 
   private static final String APPLIES = Applies.class.getCanonicalName();
 
+  private static final String APPLIES_LIST = Applies.List.class.getCanonicalName();
+
   private static final String EXTENSION = Form.Extension.class.getCanonicalName();
 
   private static final String COLLAR = Collar.class.getCanonicalName();
@@ -306,10 +308,10 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
-   * One declared type as a reader sees it, by name: the processor's from the
-   * compiler's model, the registry's from reflection.
+   * A type or a method written in a module, with the annotations written on
+   * it, as a reader sees it.
    */
-  public interface Type {
+  public interface Element {
 
     /**
      * Returns its simple name.
@@ -318,6 +320,53 @@ public record Declaration(@NonNull Type type) {
      */
     @NonNull
     String name();
+
+    /**
+     * Returns the annotations written on it, by canonical name.
+     *
+     * @return the annotations' names
+     */
+    @NonNull
+    List<String> annotations();
+
+    /**
+     * Returns one annotation written on it.
+     *
+     * @param annotation the annotation's canonical name
+     * @return its values, or empty when it is not written there
+     */
+    @NonNull
+    Optional<Values> annotation(@NonNull String annotation);
+
+    /**
+     * Whether an annotation is written on it.
+     *
+     * @param annotation the annotation's canonical name
+     * @return true when it is
+     */
+    default boolean has(@NonNull String annotation) {
+      return annotation(annotation).isPresent();
+    }
+
+    /**
+     * Returns every {@code @Applies} written on it, those repeated read from
+     * the container the compiler writes them in.
+     *
+     * @return the declarations, in the order they are written, empty when it
+     *         has none
+     */
+    default List<Values> applies() {
+      return Stream.concat(annotation(APPLIES).stream(), annotation(APPLIES_LIST).stream()
+          .flatMap(list -> list.annotations("value").stream()))
+          .toList();
+    }
+  }
+
+  /**
+   * One declared type as a reader sees it, by name: the processor's from the
+   * compiler's model, the registry's from reflection.
+   */
+  public interface Type extends Element {
 
     /**
      * Returns its name within the types enclosing it.
@@ -361,21 +410,13 @@ public record Declaration(@NonNull Type type) {
     List<Type> nested();
 
     /**
-     * Returns the annotations written on it, by canonical name.
+     * Returns the methods written in it, those the compiler adds left out, by
+     * name.
      *
-     * @return the annotations' names
+     * @return the methods
      */
     @NonNull
-    List<String> annotations();
-
-    /**
-     * Returns one annotation written on it.
-     *
-     * @param annotation the annotation's canonical name
-     * @return its values, or empty when it is not written there
-     */
-    @NonNull
-    Optional<Values> annotation(@NonNull String annotation);
+    List<Method> methods();
 
     /**
      * Returns {@code F} in the {@code Of<F>} it extends itself, as written.
@@ -425,16 +466,6 @@ public record Declaration(@NonNull Type type) {
     boolean empty();
 
     /**
-     * Whether an annotation is written on it.
-     *
-     * @param annotation the annotation's canonical name
-     * @return true when it is
-     */
-    default boolean has(@NonNull String annotation) {
-      return annotation(annotation).isPresent();
-    }
-
-    /**
      * Whether it is, or extends, a type.
      *
      * @param qualified the type's canonical name
@@ -454,6 +485,12 @@ public record Declaration(@NonNull Type type) {
       }
       return false;
     }
+  }
+
+  /**
+   * One method written in a declared type, as a reader sees it.
+   */
+  public interface Method extends Element {
   }
 
   /**
@@ -489,6 +526,16 @@ public record Declaration(@NonNull Type type) {
      */
     @NonNull
     List<Type> types(@NonNull String key);
+
+    /**
+     * Returns the annotations an element's values are, such as those a
+     * container for a repeated annotation holds.
+     *
+     * @param key the element's name
+     * @return their values, empty when it holds none
+     */
+    @NonNull
+    List<Values> annotations(@NonNull String key);
 
     /**
      * Returns an element's first value as text.
@@ -555,6 +602,17 @@ public record Declaration(@NonNull Type type) {
    */
   public boolean many() {
     return kind().filter(Kind::many).isPresent();
+  }
+
+  /**
+   * Whether it, or a type within it, is laid out or worn: a shape, a type
+   * marked {@code @Shaped} or {@code @Install}, or an outfit.
+   *
+   * @return true when it or a type within it is
+   */
+  public boolean laid() {
+    return kind().isPresent() || type.has(SHAPED) || installed() || outfit()
+        || type.nested().stream().map(Declaration::new).anyMatch(Declaration::laid);
   }
 
   /**

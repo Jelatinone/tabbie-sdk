@@ -9,11 +9,8 @@
  * The packages divide the SDK by concern:
  * <ul>
  * <li>{@link cat.tabbie.sdk.registry}: registration, and the registry reading
- * every module's distributions, content families, shapes and contributions,
- * reading each declaration and checking it by the SDK's rules</li>
- * <li>{@link cat.tabbie.sdk.meta.action}, {@link cat.tabbie.sdk.meta.attribute}
- * and {@link cat.tabbie.sdk.meta.registry}: actions, and choosing between
- * their contributors, until pass 6.1 retires them</li>
+ * every module's distributions, content families and shapes, reading each
+ * declaration and checking it by the SDK's rules</li>
  * <li>{@link cat.tabbie.sdk.shape}: shapes, the files and folders a type says
  * something about</li>
  * <li>{@link cat.tabbie.sdk.moment}: the moments declarations act at, such as
@@ -25,7 +22,8 @@
  * <li>{@link cat.tabbie.sdk.distribution}: runtime families, and the files
  * their releases carry</li>
  * <li>{@link cat.tabbie.sdk.target}: game versions, the targets content is
- * installed on, and which targets a declaration applies to</li>
+ * installed on, and which targets a declaration applies to, read as
+ * regions</li>
  * <li>{@link cat.tabbie.sdk.tree}: places in a tree, their leases and rules,
  * and addresses</li>
  * <li>{@link cat.tabbie.sdk.failure}: why work fails, and the violations and
@@ -42,11 +40,12 @@
  *
  * <p>
  * Every package is exported to every module but {@code registry.processor},
- * which runs only in the compiler. A module declares what it contributes with
- * the SDK's annotations, and puts the SDK on its processor path
+ * which runs only in the compiler. A module declares what it adds with the
+ * SDK's annotations, and puts the SDK on its processor path
  * to have those declarations checked, and its registration index written,
- * while it compiles. It exports every package holding a contribution, and
- * declares nothing else for core to find it. The compiler the processors run
+ * while it compiles. It exports every package holding a registered type,
+ * since the registry calls a distribution's catalog through it, and declares
+ * nothing else for core to find it. The compiler the processors run
  * in is needed only then; the registry reads the same annotations at run
  * time. The SDK registers nothing itself, so it has no index.
  *
@@ -66,9 +65,6 @@ module cat.tabbie.sdk {
   exports cat.tabbie.sdk.distribution;
   exports cat.tabbie.sdk.failure;
   exports cat.tabbie.sdk.form;
-  exports cat.tabbie.sdk.meta.action;
-  exports cat.tabbie.sdk.meta.attribute;
-  exports cat.tabbie.sdk.meta.registry;
   exports cat.tabbie.sdk.metatabbie;
   exports cat.tabbie.sdk.moment;
   exports cat.tabbie.sdk.platform;

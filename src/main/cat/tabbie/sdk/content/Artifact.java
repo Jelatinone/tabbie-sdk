@@ -7,7 +7,6 @@ import java.util.stream.Collectors;
 import cat.tabbie.sdk.catalog.Coordinate;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Release;
-import cat.tabbie.sdk.meta.registry.Registrable;
 import cat.tabbie.sdk.target.Parity;
 import cat.tabbie.sdk.target.Target;
 import cat.tabbie.sdk.tree.Shape;
@@ -22,8 +21,12 @@ import lombok.NonNull;
  * where a family is supported. File coordinates identify the exact
  * provider-scoped payload; relations name catalog coordinates at any level,
  * matched by {@link Coordinate#includes(Coordinate)}.
+ *
+ * <p>
+ * Every interface or class extending this one that a module
+ * {@link cat.tabbie.sdk.registry.Registered registers} is a content family,
+ * such as mods or datapacks.
  */
-@Registrable(Registrable.As.TYPES)
 public interface Artifact extends Release.Payload {
 
   /**

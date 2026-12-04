@@ -6,15 +6,15 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-import cat.tabbie.sdk.meta.registry.Registrable;
 
 /**
- * Registers a type with tabbie, as a type of the {@link Registrable registrable
- * kind} it extends, such as a distribution or a content family. Registering is
- * how a module, the SDK included, tells tabbie what it adds. While the module
- * compiles, its registered types, and every type declaring a contribution, are
- * listed in its {@link Registration} index; the registry reads what each type
- * is from this annotation, and from its kind, when it loads the module.
+ * Registers a type with tabbie, as a type of the kind it extends: a
+ * {@link cat.tabbie.sdk.distribution.Distribution distribution} or a content
+ * {@link cat.tabbie.sdk.content.Artifact family}. Registering is how a module
+ * tells tabbie what it adds. While the module compiles, its registered types
+ * are listed in its {@link Registration} index; the registry reads what each
+ * type is from this annotation, and from its kind, when it loads the module,
+ * with every type nested in it.
  *
  * <p>
  * A distribution is registered by its identifier, such as

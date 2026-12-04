@@ -5,6 +5,7 @@ import java.util.Locale;
 
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.registry.Registry;
 import lombok.NonNull;
 
 /**
@@ -12,7 +13,7 @@ import lombok.NonNull;
  * it runs in, such as {@code minecraft-java:paper/1.21.4/server}. A target
  * names its distribution by identifier, so it is plain data; whether the
  * distribution is registered, lists the version and runs in the environment is
- * checked against a {@link Distribution.Registry} when text becomes a target.
+ * checked against the {@link Registry} when text becomes a target.
  * The platform it runs on is not part of it, so a Cat moved to another machine
  * or into a container keeps its target.
  *
@@ -55,7 +56,7 @@ public record Target(
    *                                  version its catalog doesn't list, or an
    *                                  environment it doesn't run in
    */
-  public static Target parse(@NonNull String canonical, @NonNull Distribution.Registry registry) {
+  public static Target parse(@NonNull String canonical, @NonNull Registry registry) {
     String[] parts = canonical.split("/", -1);
     if (parts.length != 3) {
       throw new IllegalArgumentException(String.format(

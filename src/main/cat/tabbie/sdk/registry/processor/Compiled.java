@@ -1,6 +1,7 @@
 package cat.tabbie.sdk.registry.processor;
 
 import java.util.ArrayDeque;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
@@ -8,6 +9,7 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
@@ -93,6 +95,15 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
         .filter(each -> qualified(each).equals(annotation))
         .<Declaration.Values>map(each -> new Annotated(each, elements, types))
         .findFirst();
+  }
+
+  @Override
+  public List<Declaration.Method> methods() {
+    return ElementFilter.methodsIn(type.getEnclosedElements()).stream()
+        .filter(method -> elements.getOrigin(method) == Elements.Origin.EXPLICIT)
+        .sorted(Comparator.comparing(method -> method.getSimpleName().toString()))
+        .<Declaration.Method>map(method -> new Defined(method, elements, types))
+        .toList();
   }
 
   @Override
@@ -183,6 +194,14 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
           .toList();
     }
 
+    @Override
+    public List<Declaration.Values> annotations(@NonNull String key) {
+      return values(key).stream()
+          .filter(AnnotationMirror.class::isInstance)
+          .<Declaration.Values>map(value -> new Annotated((AnnotationMirror) value, elements, types))
+          .toList();
+    }
+
     /**
      * Returns an element's values, one for a single value, in order for an
      * array.
@@ -195,6 +214,35 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
               ? list.stream().<Object>map(each -> ((AnnotationValue) each).getValue()).toList()
               : List.of(entry.getValue().getValue()))
           .orElse(List.of());
+    }
+  }
+
+  /**
+   * A method written in a declared type.
+   *
+   * @param method   the method's element
+   * @param elements the compiler's utilities for elements
+   * @param types    the compiler's utilities for types
+   */
+  record Defined(@NonNull ExecutableElement method, @NonNull Elements elements, @NonNull Types types)
+      implements Declaration.Method {
+
+    @Override
+    public String name() {
+      return method.getSimpleName().toString();
+    }
+
+    @Override
+    public List<String> annotations() {
+      return method.getAnnotationMirrors().stream().map(Compiled::qualified).toList();
+    }
+
+    @Override
+    public Optional<Declaration.Values> annotation(@NonNull String annotation) {
+      return method.getAnnotationMirrors().stream()
+          .filter(each -> qualified(each).equals(annotation))
+          .<Declaration.Values>map(each -> new Annotated(each, elements, types))
+          .findFirst();
     }
   }
 

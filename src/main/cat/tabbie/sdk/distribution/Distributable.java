@@ -14,12 +14,8 @@ import lombok.NonNull;
  * profile. Its distribution's {@link cat.tabbie.sdk.moment.Install @Install}
  * shape says where it goes. Installing a distributable takes only its own
  * content: it never downloads runtimes, runs other installers, or starts
- * processes. How a Cat running the release
- * starts, stops and holds its saving is its distribution's
- * {@link cat.tabbie.sdk.meta.action.Start Start},
- * {@link cat.tabbie.sdk.meta.action.Stop Stop} and
- * {@link cat.tabbie.sdk.meta.action.Hold Hold} to say, and carrying any of it
- * out belongs to core.
+ * processes. How a Cat running the release starts, stops and holds its saving
+ * is its distribution's to say, and carrying any of it out belongs to core.
  *
  * <p>
  * Implementations are records whose compact constructors copy their

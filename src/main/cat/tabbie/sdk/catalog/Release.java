@@ -105,9 +105,9 @@ public interface Release<Content> {
   /**
    * Content published as an exact file of a release, such as a mod jar, plugin
    * jar, resource pack archive, or server jar. Content types that correspond to
-   * provider files implement this so releases can check payload ownership. How
-   * a payload installs is its type's to say: a distributable installs itself,
-   * and an artifact through the installs contributed for its family.
+   * provider files implement this so releases can check payload ownership.
+   * Where a payload goes is said by an {@code @Install} shape: its
+   * distribution's for a distributable, its family's for an artifact.
    */
   interface Payload {
 

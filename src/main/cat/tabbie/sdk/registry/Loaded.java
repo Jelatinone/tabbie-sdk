@@ -5,9 +5,11 @@ import java.lang.reflect.AnnotatedParameterizedType;
 import java.lang.reflect.AnnotatedType;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -35,7 +37,9 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
 
   @Override
   public String display() {
-    return type.getName().substring(type.getPackageName().length() + 1).replace('$', '.');
+    String name = type.getName();
+    return (type.getPackageName().isEmpty() ? name : name.substring(type.getPackageName().length() + 1))
+        .replace('$', '.');
   }
 
   @Override
@@ -76,6 +80,15 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
         .filter(each -> each.annotationType().getCanonicalName().equals(annotation))
         .<Declaration.Values>map(Reflected::new)
         .findFirst();
+  }
+
+  @Override
+  public List<Declaration.Method> methods() {
+    return Arrays.stream(type.getDeclaredMethods())
+        .filter(method -> !method.isSynthetic() && !method.isBridge())
+        .sorted(Comparator.comparing(Method::getName))
+        .<Declaration.Method>map(Defined::new)
+        .toList();
   }
 
   @Override
@@ -153,6 +166,14 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
           .toList();
     }
 
+    @Override
+    public List<Declaration.Values> annotations(@NonNull String key) {
+      return values(key).stream()
+          .filter(Annotation.class::isInstance)
+          .<Declaration.Values>map(value -> new Reflected((Annotation) value))
+          .toList();
+    }
+
     /**
      * Returns an element's values, one for a single value, in order for an
      * array.
@@ -172,6 +193,34 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
         return IntStream.range(0, Array.getLength(array)).mapToObj(index -> Array.get(array, index)).toList();
       }
       return List.of(value);
+    }
+  }
+
+  /**
+   * A method written in a declared type.
+   *
+   * @param method the method
+   */
+  record Defined(@NonNull Method method) implements Declaration.Method {
+
+    @Override
+    public String name() {
+      return method.getName();
+    }
+
+    @Override
+    public List<String> annotations() {
+      return Arrays.stream(method.getDeclaredAnnotations())
+          .map(each -> each.annotationType().getCanonicalName())
+          .toList();
+    }
+
+    @Override
+    public Optional<Declaration.Values> annotation(@NonNull String annotation) {
+      return Arrays.stream(method.getDeclaredAnnotations())
+          .filter(each -> each.annotationType().getCanonicalName().equals(annotation))
+          .<Declaration.Values>map(Reflected::new)
+          .findFirst();
     }
   }
 

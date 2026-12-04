@@ -1,12 +1,16 @@
 package cat.tabbie.sdk.registry;
 
 import java.io.IOException;
-import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -20,35 +24,36 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.catalog.Addon;
+import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Product;
 import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
-import cat.tabbie.sdk.meta.action.Action;
-import cat.tabbie.sdk.meta.action.Contributor;
-import cat.tabbie.sdk.meta.attribute.Conditions;
-import cat.tabbie.sdk.meta.attribute.Region;
-import cat.tabbie.sdk.meta.registry.Contribution;
-import cat.tabbie.sdk.meta.registry.Contributions;
-import cat.tabbie.sdk.meta.registry.Registrable;
 import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Compatibility;
 import cat.tabbie.sdk.target.Environment;
-import cat.tabbie.sdk.target.Platform;
 import cat.tabbie.sdk.target.Target;
+import cat.tabbie.sdk.target.Version;
 import lombok.AccessLevel;
 import lombok.NonNull;
 import lombok.experimental.FieldDefaults;
 
 /**
- * Everything tabbie knows of, read from every {@link Registration}: the types
- * each loaded module registers, by the {@link Registrable registrable kind}
- * each is a type of, the contributors to every action, and every registered
- * type's shapes. The distributions, by identifier and with the versions each
- * reads, are kept in a {@link Distribution.Registry}. A registry is read once,
- * when core loads its modules, and never changes.
+ * Everything tabbie knows of, read from every {@link Registration}: the
+ * distributions each loaded module registers, by identifier and with the
+ * versions each reads, its content families, and every registered type's
+ * declarations and the records they keep. A registry is read once, when core
+ * loads its modules, and never changes.
+ *
+ * <p>
+ * A registered type is a type of the kind it extends: a {@link Distribution},
+ * named by its identifier, or a content {@link Artifact family}. A
+ * distribution goes by its identifier and by that of every registered type it
+ * extends, as {@link Applies} names them. Its environments are those of the
+ * nearest type-level {@code @Applies} up what it extends that names any, and
+ * its versions those of the nearest {@link Catalog}.
  *
  * <p>
  * Each registered type, and every type nested in it, is read as a
@@ -60,18 +65,11 @@ import lombok.experimental.FieldDefaults;
  * {@link #check(Product.Build) checks} a release has a shape taking what it
  * holds.
  *
- * <p>
- * Each action's contributors are chosen between by precedence, as
- * {@link Contributions} describes. The registry gathers every action's
- * {@link #replacements() replacements}, so core can show which module changes
- * what, and {@link #clashes() clashes}, so core can ask the user which
- * contributor to prefer.
- *
  * @param registrations registrations, in the order they were found
- * @param distributions every registered distribution, and the versions each
- *                      reads
- * @param actions       every action's contributors, by the action's
- *                      annotation
+ * @param distributions every registered distribution type, the types others
+ *                      extend included, by identifier
+ * @param catalogs      the versions of every type declaring a
+ *                      {@link Catalog}, in release order, by that type
  * @param families      every registered content family
  * @param declarations  every registered type and every type nested in it,
  *                      as read, by type
@@ -79,19 +77,25 @@ import lombok.experimental.FieldDefaults;
  */
 public record Registry(
     @NonNull List<Registration> registrations,
-    @NonNull Distribution.Registry distributions,
-    @NonNull Map<Class<? extends Annotation>, Contributions<?>> actions,
+    @NonNull Map<Identity<Distribution>, Class<? extends Distribution>> distributions,
+    @NonNull Map<Class<?>, List<Version>> catalogs,
     @NonNull Set<Class<? extends Artifact>> families,
     @NonNull Map<Class<?>, Declaration> declarations,
     @NonNull Map<String, Declaration> records) {
 
   /**
-   * Copies the registrations, the actions, the families, the declarations
-   * and the records.
+   * The kinds a registered type is a type of.
+   */
+  private static final List<Class<?>> KINDS = List.of(Distribution.class, Artifact.class);
+
+  /**
+   * Copies the registrations, the distributions, the catalogs, the families,
+   * the declarations and the records.
    */
   public Registry {
     registrations = List.copyOf(registrations);
-    actions = Map.copyOf(actions);
+    distributions = Map.copyOf(distributions);
+    catalogs = Map.copyOf(catalogs);
     families = Set.copyOf(families);
     declarations = Map.copyOf(declarations);
     records = Map.copyOf(records);
@@ -99,10 +103,8 @@ public record Registry(
 
   /**
    * Reads registrations into a registry: what each listed type is, from its
-   * {@link Registered} annotation and the registrable kind it is a type of,
-   * the contributors its methods make, to every action, each with the module
-   * declaring it, every distribution's catalog, and every registered type's
-   * shapes.
+   * {@link Registered} annotation and the kind it is a type of, every
+   * distribution's catalog, and every registered type's declarations.
    *
    * @param registrations registrations, in the order they were found
    * @return the registry
@@ -113,15 +115,15 @@ public record Registry(
    *                   {@link Reason.Registry.Duplicate} when a type is
    *                   registered twice, two distributions share an
    *                   identifier, two catalogs are equally near a
-   *                   distribution, or a catalog lists a version twice; with
+   *                   distribution, a catalog lists a version twice, or two
+   *                   records share a key; with
    *                   {@link Reason.Registry.Unregistered} when a registered
-   *                   type is of no registrable kind, a distribution is not
-   *                   an interface, or its identifier is not one; with
-   *                   {@link Reason.Registry.Unreachable} when a
-   *                   contribution's method or a catalog cannot be called;
-   *                   and with {@link Reason.Registry.Unaligned} when a region
-   *                   bounds versions for distributions reading different
-   *                   catalogs
+   *                   type is of neither kind, a distribution is not an
+   *                   interface, or its identifier is not one; with
+   *                   {@link Reason.Registry.Unreachable} when a catalog
+   *                   cannot be called; and with
+   *                   {@link Reason.Registry.Unaligned} when a region bounds
+   *                   versions for distributions reading different catalogs
    */
   public static Registry of(@NonNull List<Registration> registrations) {
     Reading reading = new Reading();
@@ -174,89 +176,100 @@ public record Registry(
   }
 
   /**
-   * Returns one action's contributors, typed by its signature.
+   * Finds a registered distribution's type.
    *
-   * @param <Call>    the action's signature
-   * @param action    the action's annotation
-   * @param signature the signature its {@link Action} names
-   * @return its contributors, none when no module contributes to it
-   * @throws IllegalArgumentException when the annotation is not an action, or
-   *                                  its signature is another
+   * @param id the distribution's identifier
+   * @return its type, or empty when none is registered by it
    */
-  public <Call> Contributions<Call> contributions(
-      @NonNull Class<? extends Annotation> action,
-      @NonNull Class<Call> signature) {
-    return contributions(actions, distributions, action, signature);
+  public Optional<Class<? extends Distribution>> type(@NonNull Identity<Distribution> id) {
+    return Optional.ofNullable(distributions.get(id));
   }
 
   /**
-   * Chooses the contributor of an action for a subject at a target, as core
-   * does before calling it: among the contributors whose conditions apply to
-   * the target, the one that wins by precedence, or by the user's preference
-   * among those precedence cannot decide between. It serves every action
-   * alike: core installs an artifact by
-   * {@code choose(Install.class, Install.Signature.class, artifact.getClass(),
-   * target, platform)}, then calls the chosen contributor's
-   * {@code call().install(artifact, context)}, and reads a place's
-   * permissions from the chosen contribution's
-   * {@link Contributions.Contributed#action(Class) action}.
+   * Finds the identifier a distribution type is registered by.
    *
-   * @param <Call>    the action's signature
-   * @param action    the action's annotation
-   * @param signature the signature its {@link Action} names
-   * @param subject   the type the contributor acts on, or a subtype of it
-   * @param target    the target to choose for
-   * @param platform  the target's platform
-   * @param preferred {@link Contributions.Contributed#identity() identities}
-   *                  of the contributors the user prefers
-   * @return the chosen contribution, its contributor ready to call, or empty
-   *         when no contributor applies to the subject at the target
-   * @throws IllegalArgumentException when the annotation is not an action of
-   *                                  that signature
-   * @throws Violation                with {@link Reason.Registry.Clash} when
-   *                                  contributors clash at the target and the
-   *                                  user prefers none of them
+   * @param type a distribution type
+   * @return its identifier, or empty when it is not registered
    */
-  public <Call> Optional<Contributions.Contributed<Call>> choose(
-      @NonNull Class<? extends Annotation> action,
-      @NonNull Class<Call> signature,
-      @NonNull Class<?> subject,
-      @NonNull Target target,
-      @NonNull Platform platform,
-      @NonNull Set<String> preferred) {
-    return switch (contributions(action, signature).choose(subject, distributions.target(target, platform),
-        preferred)) {
-      case Contribution.Concur<Call>(var chosen) -> chosen.stream().findFirst();
-      case Contribution.Clash<Call> clash -> throw new Violation(new Reason.Registry.Clash(
-          clash.contributors().stream()
-              .map(Contributions.Contributed::identity)
-              .collect(Collectors.toSet())));
-    };
+  public Optional<Identity<Distribution>> id(@NonNull Class<?> type) {
+    return distributions.entrySet().stream()
+        .filter(entry -> entry.getValue().equals(type))
+        .map(Map.Entry::getKey)
+        .findFirst();
   }
 
   /**
-   * Chooses the contributor of an action for a subject at a target, as
-   * {@link #choose(Class, Class, Class, Target, Platform, Set)} does, when the
-   * user prefers none.
+   * Returns every name a distribution goes by: its identifier and the
+   * identifier of every registered type it extends, as the text
+   * {@link Applies} names them by.
    *
-   * @param <Call>    the action's signature
-   * @param action    the action's annotation
-   * @param signature the signature its {@link Action} names
-   * @param subject   the type the contributor acts on, or a subtype of it
-   * @param target    the target to choose for
-   * @param platform  the target's platform
-   * @return the chosen contribution, its contributor ready to call, or empty
-   *         when none applies
-   * @throws IllegalArgumentException as the full form throws
-   * @throws Violation                as the full form throws
+   * @param id the distribution's identifier
+   * @return its names, empty when none is registered by it
    */
-  public <Call> Optional<Contributions.Contributed<Call>> choose(
-      @NonNull Class<? extends Annotation> action,
-      @NonNull Class<Call> signature,
-      @NonNull Class<?> subject,
-      @NonNull Target target,
-      @NonNull Platform platform) {
-    return choose(action, signature, subject, target, platform, Set.of());
+  public Set<String> names(@NonNull Identity<Distribution> id) {
+    return type(id)
+        .map(type -> ancestry(type).stream()
+            .map(this::id)
+            .flatMap(Optional::stream)
+            .map(Identity::canonical)
+            .collect(Collectors.toUnmodifiableSet()))
+        .orElse(Set.of());
+  }
+
+  /**
+   * Returns the environments a distribution runs in: those of the nearest
+   * type-level {@link Applies} up what it extends that names any, or every
+   * environment.
+   *
+   * @param id the distribution's identifier
+   * @return its environments, empty when none is registered by it
+   */
+  public Set<Environment> environments(@NonNull Identity<Distribution> id) {
+    return type(id)
+        .map(type -> nearest(type, declarer -> Stream.of(declarer.getDeclaredAnnotationsByType(Applies.class))
+            .anyMatch(applies -> applies.environments().length > 0))
+            .<Set<Environment>>map(declarer -> Stream.of(declarer.getDeclaredAnnotationsByType(Applies.class))
+                .flatMap(applies -> Stream.of(applies.environments()))
+                .collect(Collectors.toCollection(() -> EnumSet.noneOf(Environment.class))))
+            .orElseGet(() -> EnumSet.allOf(Environment.class)))
+        .map(Set::copyOf)
+        .orElse(Set.of());
+  }
+
+  /**
+   * Finds the type whose {@link Catalog} a distribution reads: the nearest
+   * declaring one up what it extends.
+   *
+   * @param id the distribution's identifier
+   * @return the declaring type, or empty when the distribution reads none or
+   *         none is registered by it
+   */
+  public Optional<Class<?>> catalogued(@NonNull Identity<Distribution> id) {
+    return type(id).flatMap(Registry::catalogued);
+  }
+
+  /**
+   * Returns a distribution's versions, in release order.
+   *
+   * @param id the distribution's identifier
+   * @return its catalog's versions, empty when it reads none
+   */
+  public List<Version> catalog(@NonNull Identity<Distribution> id) {
+    return catalogued(id).map(catalogs::get).orElse(List.of());
+  }
+
+  /**
+   * Finds one of a distribution's versions.
+   *
+   * @param id      the distribution's identifier
+   * @param version the version's identifier
+   * @return the version, or empty when the distribution's catalog lists none
+   *         by that identifier
+   */
+  public Optional<Version> version(@NonNull Identity<Distribution> id, @NonNull String version) {
+    return catalog(id).stream()
+        .filter(candidate -> candidate.id().equals(version))
+        .findFirst();
   }
 
   /**
@@ -274,14 +287,14 @@ public record Registry(
       @NonNull Identity<Distribution> distribution,
       @NonNull Environment environment,
       @NonNull Class<?> family) {
-    Set<String> names = distributions.names(distribution);
+    Set<String> names = names(distribution);
     return declarations.entrySet().stream()
         .filter(entry -> entry.getValue().installed())
         .filter(entry -> owner(entry.getKey())
             .filter(owner -> owner.isAssignableFrom(family) || family.isAssignableFrom(owner))
             .filter(Artifact.class::isAssignableFrom)
             .isPresent())
-        .anyMatch(entry -> conditions(entry.getKey()).regions().stream()
+        .anyMatch(entry -> regions(entry.getKey()).stream()
             .anyMatch(region -> region.appliesTo(names) && region.appliesTo(environment)));
   }
 
@@ -298,7 +311,7 @@ public record Registry(
   public Optional<Declaration> outfit(
       @NonNull Identity<Distribution> distribution,
       @NonNull Environment environment) {
-    Deque<Class<?>> pending = new ArrayDeque<>(distributions.type(distribution).stream().toList());
+    Deque<Class<?>> pending = new ArrayDeque<>(type(distribution).stream().toList());
     Set<Class<?>> seen = new HashSet<>();
     while (!pending.isEmpty()) {
       Class<?> next = pending.removeFirst();
@@ -368,16 +381,16 @@ public record Registry(
    *                   shape takes what the release holds
    */
   public void check(@NonNull Product.Build build) {
-    Set<String> names = distributions.names(build.distribution());
+    Set<String> names = names(build.distribution());
     boolean installed = declarations.entrySet().stream()
         .filter(entry -> entry.getValue().installed())
         .filter(entry -> owner(entry.getKey())
-            .flatMap(distributions::id)
+            .flatMap(this::id)
             .filter(owner -> names.contains(owner.canonical()))
             .isPresent())
-        .anyMatch(entry -> conditions(entry.getKey()).regions().stream()
+        .anyMatch(entry -> regions(entry.getKey()).stream()
             .anyMatch(region -> region.appliesTo(names) && region.appliesTo(build.environment())
-                && build.targets().stream().anyMatch(candidate -> region.versions().appliesTo(candidate.version()))));
+                && build.targets().stream().anyMatch(candidate -> region.bounds().appliesTo(candidate.version()))));
     if (!installed) {
       throw new Violation(new Reason.Registry.Incomplete(build.coordinates().canonical(),
           build.content().iterator().next().getClass().getName()));
@@ -385,62 +398,149 @@ public record Registry(
   }
 
   /**
-   * Lists where one module's contributor is chosen over another module's, for
-   * every action.
+   * Finds the family or distribution a type belongs to: itself, or the
+   * nearest type it is written in, that the registry registered.
+   */
+  private Optional<Class<?>> owner(Class<?> type) {
+    return Stream.<Class<?>>iterate(type, Objects::nonNull, Class::getEnclosingClass)
+        .filter(each -> families.contains(each) || id(each).isPresent())
+        .findFirst();
+  }
+
+  /**
+   * Reads what the {@code @Applies} declarations a type or method is under say
+   * together: its own, within those of each type it is written in, outwards.
+   */
+  private static Set<Applies.Region> regions(AnnotatedElement element) {
+    Class<?> declaring = element instanceof Method method ? method.getDeclaringClass() : (Class<?>) element;
+    List<List<Applies>> levels = new ArrayList<>(Stream.<Class<?>>iterate(declaring, Objects::nonNull,
+        Class::getEnclosingClass)
+        .map(each -> List.of(each.getAnnotationsByType(Applies.class)))
+        .toList()
+        .reversed());
+    if (element instanceof Method method) {
+      levels.add(List.of(method.getAnnotationsByType(Applies.class)));
+    }
+    return Applies.Region.of(levels);
+  }
+
+  /**
+   * Finds the kind a type is a type of: the first of the kinds it extends.
+   */
+  private static Optional<Class<?>> kind(Class<?> type) {
+    return KINDS.stream()
+        .filter(kind -> kind != type && kind.isAssignableFrom(type))
+        .findFirst();
+  }
+
+  /**
+   * Lists a type's direct supertypes.
+   */
+  private static Stream<Class<?>> supertypes(Class<?> type) {
+    return Stream.concat(Stream.ofNullable(type.getSuperclass()), Stream.of(type.getInterfaces()));
+  }
+
+  /**
+   * Finds the nearest type up what a distribution extends that declares a
+   * {@link Catalog}.
    *
-   * @return replacements, empty when no two modules' contributors meet
+   * @throws Violation with {@link Reason.Registry.Duplicate} when two are
+   *                   equally near
    */
-  public List<Contributions.Replacement> replacements() {
-    return actions.values().stream()
-        .flatMap(contributions -> contributions.replacements().stream())
-        .toList();
+  private static Optional<Class<?>> catalogued(Class<?> type) {
+    return nearest(type, declarer -> Stream.of(declarer.getDeclaredMethods())
+        .anyMatch(method -> method.isAnnotationPresent(Catalog.class)));
   }
 
   /**
-   * Lists every clash, for every action. Core shows each to the user, naming
-   * every contributor in it, and the user's pick joins the preferences core
-   * chooses with.
+   * Calls the one {@link Catalog} a type declares and checks what it
+   * returns.
+   */
+  private static List<Version> versions(Class<?> declarer) {
+    List<Method> declared = Stream.of(declarer.getDeclaredMethods())
+        .filter(method -> method.isAnnotationPresent(Catalog.class))
+        .toList();
+    if (declared.size() != 1) {
+      throw new Violation(new Reason.Registry.Duplicate(String.format("@Catalog in %s", declarer.getName())));
+    }
+    Method method = declared.getFirst();
+    if (!Modifier.isStatic(method.getModifiers()) || method.getParameterCount() != 0) {
+      throw new Violation(new Reason.Registry.Unreachable(String.format("%s.%s", declarer.getName(),
+          method.getName())));
+    }
+    List<Version> versions;
+    try {
+      versions = ((List<?>) method.invoke(null)).stream()
+          .map(Version.class::cast)
+          .toList();
+    } catch (InvocationTargetException exception) {
+      throw new Violation(new Reason.Registry.Unreachable(String.format("%s.%s", declarer.getName(),
+          method.getName())), exception.getCause());
+    } catch (IllegalAccessException | ClassCastException exception) {
+      throw new Violation(new Reason.Registry.Unreachable(String.format("%s.%s", declarer.getName(),
+          method.getName())), exception);
+    }
+    Set<String> seen = new HashSet<>();
+    versions.stream()
+        .map(Version::id)
+        .filter(id -> !seen.add(id))
+        .findFirst()
+        .ifPresent(id -> {
+          throw new Violation(new Reason.Registry.Duplicate(String.format("%s in %s's catalog", id,
+              declarer.getName())));
+        });
+    return versions;
+  }
+
+  /**
+   * Finds the nearest type up a type's ancestry, itself first, that a test
+   * holds for, nearer meaning fewer steps up what it extends.
    *
-   * @return clashes, empty when precedence decides every meeting
+   * @throws Violation with {@link Reason.Registry.Duplicate} when two types at
+   *                   the nearest distance hold it
    */
-  public List<Contribution.Clash<?>> clashes() {
-    return actions.values().stream()
-        .<Contribution.Clash<?>>flatMap(contributions -> contributions.clashes().stream())
-        .toList();
+  private static Optional<Class<?>> nearest(Class<?> type, Predicate<Class<?>> test) {
+    List<Class<?>> level = List.of(type);
+    Set<Class<?>> seen = new HashSet<>();
+    while (!level.isEmpty()) {
+      List<Class<?>> holding = level.stream().filter(test).distinct().toList();
+      if (holding.size() > 1) {
+        throw new Violation(new Reason.Registry.Duplicate(String.format("%s, equally near %s",
+            holding.stream().map(Class::getName).sorted().collect(Collectors.joining(" and ")), type.getName())));
+      }
+      if (holding.size() == 1) {
+        return Optional.of(holding.getFirst());
+      }
+      seen.addAll(level);
+      level = level.stream()
+          .flatMap(each -> Arrays.stream(each.getInterfaces()))
+          .filter(Distribution.class::isAssignableFrom)
+          .filter(parent -> !seen.contains(parent))
+          .distinct()
+          .toList();
+    }
+    return Optional.empty();
   }
 
   /**
-   * Returns one action's contributors, typed by its signature, from those read.
+   * Lists a type and every type it extends that is a distribution, nearest
+   * first.
    */
-  @SuppressWarnings("unchecked")
-  private static <Call> Contributions<Call> contributions(
-      Map<Class<? extends Annotation>, Contributions<?>> actions,
-      Distribution.Registry distributions,
-      Class<? extends Annotation> action,
-      Class<Call> signature) {
-    Action marked = Optional.ofNullable(action.getAnnotation(Action.class))
-        .filter(found -> found.value() == signature)
-        .orElseThrow(() -> new IllegalArgumentException(String.format("@%s is not an action whose signature is %s.",
-            action.getSimpleName(), signature.getName())));
-    Contributions<?> found = actions.get(action);
-    return found == null
-        ? new Contributions<>(marked.cardinality(), List.of(), distributions.names())
-        : (Contributions<Call>) found;
+  private static List<Class<?>> ancestry(Class<?> type) {
+    Set<Class<?>> found = new LinkedHashSet<>();
+    Deque<Class<?>> pending = new ArrayDeque<>(List.of(type));
+    while (!pending.isEmpty()) {
+      Class<?> next = pending.removeFirst();
+      if (Distribution.class.isAssignableFrom(next) && found.add(next)) {
+        pending.addAll(Arrays.asList(next.getInterfaces()));
+      }
+    }
+    return new ArrayList<>(found);
   }
 
   /**
-   * Reads one method's contribution to one action, with the module declaring
-   * it.
-   */
-  @SuppressWarnings("unchecked")
-  private static Contributions.Contributed<Object> contributed(Method method, Annotation annotation, Action action) {
-    return new Contributions.Contributed<>(method.getDeclaringClass().getModule(), annotation,
-        Contributor.of(method, annotation, (Class<Object>) action.value()));
-  }
-
-  /**
-   * One reading of registrations: what each type registers, contributes and
-   * declares, gathered as the types are read, then checked together.
+   * One reading of registrations: what each type registers and declares,
+   * gathered as the types are read, then checked together.
    */
   @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
   private static final class Reading {
@@ -449,38 +549,27 @@ public record Registry(
 
     Map<Identity<Distribution>, Class<? extends Distribution>> distributions = new LinkedHashMap<>();
 
-    Map<Class<? extends Annotation>, List<Contributions.Contributed<Object>>> contributed = new LinkedHashMap<>();
-
     Map<Class<?>, Declaration> declarations = new LinkedHashMap<>();
 
     /**
-     * Reads one listed type: its registration, its declaration and those of
-     * the types nested in it, and the contributions its methods make.
+     * Reads one listed type: its registration, and its declaration and those
+     * of the types nested in it.
      */
     void read(Class<?> type) {
       Optional.ofNullable(type.getAnnotation(Registered.class)).ifPresent(registered -> register(type,
           registered.value()));
       declare(type);
-      for (Method method : type.getDeclaredMethods()) {
-        for (Annotation annotation : method.getAnnotations()) {
-          Optional.ofNullable(annotation.annotationType().getAnnotation(Action.class))
-              .map(action -> contributed(method, annotation, action))
-              .ifPresent(found -> contributed.computeIfAbsent(annotation.annotationType(), _ -> new ArrayList<>())
-                  .add(found));
-        }
-      }
     }
 
     /**
      * Checks what was read together, and makes the registry.
      */
     Registry registry(List<Registration> registrations) {
-      Distribution.Registry vocabulary = Distribution.Registry.of(distributions);
-      Map<Class<? extends Annotation>, Contributions<?>> actions = new LinkedHashMap<>();
-      contributed.forEach((action, found) -> actions.put(action, new Contributions<>(
-          action.getAnnotation(Action.class).cardinality(), found, vocabulary.names())));
-      known(vocabulary, actions);
-      align(vocabulary, actions);
+      Map<Class<?>, List<Version>> catalogs = new LinkedHashMap<>();
+      for (Class<? extends Distribution> type : distributions.values()) {
+        catalogued(type).ifPresent(declarer -> catalogs.computeIfAbsent(declarer, Registry::versions));
+      }
+      known();
       Set<Class<? extends Artifact>> families = types.getOrDefault(Artifact.class, Set.of()).stream()
           .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
           .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -490,7 +579,9 @@ public record Registry(
           throw new Violation(new Reason.Registry.Duplicate(key));
         }
       }));
-      return new Registry(registrations, vocabulary, actions, families, declarations, records);
+      Registry registry = new Registry(registrations, distributions, catalogs, families, declarations, records);
+      align(registry);
+      return registry;
     }
 
     /**
@@ -541,98 +632,44 @@ public record Registry(
 
     /**
      * Checks every {@code @Applies(to)} names a registered distribution: each
-     * contribution's, and each declaration's own.
+     * declaration's own, and each of its methods'.
      */
-    private void known(
-        Distribution.Registry vocabulary,
-        Map<Class<? extends Annotation>, Contributions<?>> actions) {
-      Predicate<String> unknown = name -> vocabulary.type(Identity.parse(name)).isEmpty();
-      actions.values().forEach(contributions -> contributions.contributions().stream()
-          .map(Contributions.Contributed::contributor)
-          .forEach(contributor -> contributor.conditions().regions().stream()
-              .flatMap(region -> region.distributions().stream())
+    private void known() {
+      Predicate<String> unknown = name -> !name.equals(Applies.ANY)
+          && !distributions.containsKey(Identity.<Distribution>parse(name));
+      declarations.forEach((type, declaration) -> Stream.<AnnotatedElement>concat(Stream.of(type), Stream.of(type.getDeclaredMethods()))
+          .forEach(element -> Stream.of(element.getAnnotationsByType(Applies.class))
+              .flatMap(applies -> Stream.of(applies.to()))
               .filter(unknown)
               .findFirst()
               .ifPresent(name -> {
-                throw new Violation(new Reason.Declaration.Unknown(contributor.name(), name));
+                throw new Violation(new Reason.Declaration.Unknown(element == type
+                    ? declaration.type().display()
+                    : String.format("%s.%s", declaration.type().display(), ((Method) element).getName()), name));
               })));
-      declarations.forEach((type, declaration) -> Stream.of(type.getAnnotationsByType(Applies.class))
-          .flatMap(applies -> Stream.of(applies.to()))
-          .filter(unknown)
-          .findFirst()
-          .ifPresent(name -> {
-            throw new Violation(new Reason.Declaration.Unknown(declaration.type().display(), name));
-          }));
     }
-  }
 
-  /**
-   * Finds the family or distribution a type belongs to: itself, or the
-   * nearest type it is written in, that the registry registered.
-   */
-  private Optional<Class<?>> owner(Class<?> type) {
-    return Stream.<Class<?>>iterate(type, Objects::nonNull, Class::getEnclosingClass)
-        .filter(each -> families.contains(each) || distributions.id(each).isPresent())
-        .findFirst();
-  }
-
-  /**
-   * Reads what a type's {@code @Applies} declarations say together: its own,
-   * within those of each type it is written in, outwards.
-   */
-  private static Conditions conditions(Class<?> type) {
-    return Conditions.of(Stream.<Class<?>>iterate(type, Objects::nonNull, Class::getEnclosingClass)
-        .map(each -> List.of(each.getAnnotationsByType(Applies.class)))
-        .toList()
-        .reversed());
-  }
-
-  /**
-   * Checks every region bounding versions names distributions reading one
-   * catalog, since its bounds are read in it.
-   */
-  private static void align(
-      Distribution.Registry distributions,
-      Map<Class<? extends Annotation>, Contributions<?>> actions) {
-    actions.forEach((action, contributions) -> contributions.contributions().stream()
-        .map(Contributions.Contributed::contributor)
-        .forEach(contributor -> contributor.conditions().regions().stream()
-            .filter(region -> !region.versions().equals(Region.Range.EVERY))
-            .filter(region -> region.distributions().stream()
-                .map(name -> distributions.catalogued(Identity.parse(name)))
-                .distinct()
-                .count() > 1)
-            .findFirst()
-            .ifPresent(region -> {
-              throw new Violation(new Reason.Registry.Unaligned(String.format("@%s %s", action.getSimpleName(),
-                  contributor.name()), region.distributions()));
-            })));
-  }
-
-  /**
-   * Finds the registrable kind a type is a type of: the nearest of its
-   * supertypes marked {@link Registrable}, itself excluded.
-   */
-  private static Optional<Class<?>> kind(Class<?> type) {
-    Deque<Class<?>> pending = new ArrayDeque<>(supertypes(type).toList());
-    Set<Class<?>> seen = new HashSet<>();
-    while (!pending.isEmpty()) {
-      Class<?> next = pending.removeFirst();
-      if (!seen.add(next)) {
-        continue;
-      }
-      if (next.isAnnotationPresent(Registrable.class)) {
-        return Optional.of(next);
-      }
-      supertypes(next).forEach(pending::addLast);
+    /**
+     * Checks every region bounding versions names distributions reading one
+     * catalog, since its bounds are read in it: each declaration's, and each
+     * of its methods'.
+     */
+    private void align(Registry registry) {
+      declarations.forEach((type, declaration) -> Stream.<AnnotatedElement>concat(Stream.of(type), Stream.of(type.getDeclaredMethods())
+          .filter(method -> method.getAnnotationsByType(Applies.class).length > 0))
+          .forEach(element -> regions(element).stream()
+              .filter(region -> !region.bounds().equals(Applies.Region.Bounds.EVERY))
+              .filter(region -> region.distributions().stream()
+                  .map(name -> registry.catalogued(Identity.parse(name)))
+                  .distinct()
+                  .count() > 1)
+              .findFirst()
+              .ifPresent(region -> {
+                throw new Violation(new Reason.Registry.Unaligned(element == type
+                    ? declaration.type().display()
+                    : String.format("%s.%s", declaration.type().display(), ((Method) element).getName()),
+                    region.distributions()));
+              })));
     }
-    return Optional.empty();
-  }
-
-  /**
-   * Lists a type's direct supertypes.
-   */
-  private static Stream<Class<?>> supertypes(Class<?> type) {
-    return Stream.concat(Stream.ofNullable(type.getSuperclass()), Stream.of(type.getInterfaces()));
   }
 }
