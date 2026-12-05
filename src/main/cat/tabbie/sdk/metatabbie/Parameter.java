@@ -18,12 +18,15 @@ import java.util.Set;
  * Collar for a Collar kind's.
  *
  * <p>
- * A parameter is a string, a number, a boolean or an enum, a bundle, or a
- * list of those or of bundles, outside a file. A bundle is a record whose
- * fields each carry this annotation too, naming them, and are one of the
- * same types but a bundle; in a file, a bundle's fields are the file's keys,
- * and the bundle's own key groups them. A number may be bounded with
- * {@link #min()} and {@link #max()}, and a value outside them is refused.
+ * A parameter is a string, a number, a boolean or an enum, a record, or a
+ * list of those or of records, outside a file. A record's fields carrying
+ * this annotation too are what users set, each one of the same types but a
+ * record; its other fields come from the parameter's default. A record with
+ * one such field, such as {@link cat.tabbie.sdk.platform.Port}, is kept as
+ * that field, under the parameter's own key. A record with more is a bundle:
+ * each field is kept under its own key, and in a file, a bundle's fields are
+ * the file's keys. A number may be bounded with {@link #min()} and
+ * {@link #max()}, and a value outside them is refused.
  *
  * <p>
  * A type extending one with parameters changes a default by overriding the
@@ -36,8 +39,8 @@ import java.util.Set;
 public @interface Parameter {
 
   /**
-   * The types a parameter, or a bundle's field, may be besides enums,
-   * bundles and lists.
+   * The types a parameter, or a record's field, may be besides enums,
+   * records and lists.
    */
   Set<Class<?>> TYPES = Set.of(String.class, boolean.class, Boolean.class, byte.class, Byte.class, short.class,
       Short.class, int.class, Integer.class, long.class, Long.class, float.class, Float.class, double.class,
@@ -45,11 +48,13 @@ public @interface Parameter {
 
   /**
    * Returns the parameter's key: in a file, the key it is written under;
-   * elsewhere, the name it is kept under.
+   * elsewhere, the name it is kept under. Left out, it is the method's name,
+   * or the record field's. A record's lone field is kept under the
+   * parameter's key, so it names none.
    *
-   * @return the key, such as {@code max-players}
+   * @return the key, such as {@code max-players}, or empty for the name
    */
-  String value();
+  String value() default "";
 
   /**
    * Returns the lowest value a number may be.

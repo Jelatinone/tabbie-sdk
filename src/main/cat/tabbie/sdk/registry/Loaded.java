@@ -234,6 +234,11 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
     }
 
     @Override
+    public boolean instance() {
+      return !Modifier.isStatic(method.getModifiers());
+    }
+
+    @Override
     public Optional<String> statement() {
       return Registration.statement(method.getDeclaringClass(), method.getName());
     }

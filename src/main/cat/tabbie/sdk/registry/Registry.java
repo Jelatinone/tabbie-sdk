@@ -600,7 +600,7 @@ public record Registry(
 
     /**
      * Checks every default a type's parameters give lies within their bounds,
-     * those it inherits and may override included, and a bundle's fields', by
+     * those it inherits and may override included, and a record's fields', by
      * calling each once, as the runner would for a Cat that sets none.
      */
     private void bounded(Class<?> type, Declaration declaration) {

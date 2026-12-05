@@ -450,6 +450,16 @@ public record Declaration(@NonNull Type type) {
     List<Component> components();
 
     /**
+     * Returns its record components carrying {@code @Parameter}: the fields
+     * users set, the others coming from a parameter's default.
+     *
+     * @return the fields, in order, empty when it is no record or marks none
+     */
+    default List<Component> fields() {
+      return components().stream().filter(component -> component.parameter().isPresent()).toList();
+    }
+
+    /**
      * Whether it is a record.
      *
      * @return true when it is
@@ -529,6 +539,13 @@ public record Declaration(@NonNull Type type) {
     boolean exposed();
 
     /**
+     * Whether it is an instance method, rather than a static one.
+     *
+     * @return true when it is
+     */
+    boolean instance();
+
+    /**
      * Returns its Javadoc's description, as one line: what a guard says when
      * it refuses. The processor reads it from the source, and the registry
      * from the module's statements, which the processor writes.
@@ -550,21 +567,22 @@ public record Declaration(@NonNull Type type) {
   public record Component(@NonNull String name, @NonNull Use type, @NonNull Optional<Values> parameter) {
 
     /**
-     * Returns the key its {@code @Parameter} names.
+     * Returns the key its {@code @Parameter} names, or its name when that
+     * names none.
      *
-     * @return the key, or empty when it carries none or names none
+     * @return the key, or empty when it carries none
      */
     public Optional<String> key() {
-      return parameter.flatMap(written -> written.string("value"));
+      return parameter.map(written -> written.string("value").orElse(name));
     }
   }
 
   /**
-   * A parameter as declared: the method or bundle field carrying
+   * A parameter as declared: the method or record field carrying
    * {@code @Parameter}, with its key, type and bounds.
    *
    * @param name the method's or field's name
-   * @param key  the key it names, empty when it names none
+   * @param key  the key it names, its name when it names none
    * @param type its type, as written
    * @param min  its lower bound, negative infinity for none
    * @param max  its upper bound, positive infinity for none
@@ -572,7 +590,7 @@ public record Declaration(@NonNull Type type) {
   public record Parameter(@NonNull String name, @NonNull String key, @NonNull Use type, double min, double max) {
 
     /**
-     * Reads a {@code @Parameter} as written on a method or a bundle's field.
+     * Reads a {@code @Parameter} as written on a method or a record's field.
      *
      * @param name    the method's or field's name
      * @param type    its type, as written
@@ -580,9 +598,24 @@ public record Declaration(@NonNull Type type) {
      * @return the parameter
      */
     public static Parameter of(@NonNull String name, @NonNull Use type, @NonNull Values written) {
-      return new Parameter(name, written.string("value").orElse(""), type,
+      return new Parameter(name, written.string("value").orElse(name), type,
           written.strings("min").stream().findFirst().map(Double::parseDouble).orElse(Double.NEGATIVE_INFINITY),
           written.strings("max").stream().findFirst().map(Double::parseDouble).orElse(Double.POSITIVE_INFINITY));
+    }
+
+    /**
+     * Returns the field standing for it, when its type is a record with one
+     * field users set: kept under this parameter's key, with its own bounds,
+     * such as a port's number from 1 to 65535.
+     *
+     * @return the field, or empty when its type is no such record
+     */
+    public Optional<Parameter> lone() {
+      return type.type()
+          .map(Type::fields)
+          .filter(fields -> fields.size() == 1)
+          .map(List::getFirst)
+          .map(field -> Parameter.of(field.name(), field.type(), field.parameter().orElseThrow()));
     }
 
     /**
@@ -763,7 +796,7 @@ public record Declaration(@NonNull Type type) {
   /**
    * Returns the parameters it declares itself: each of its methods carrying
    * {@code @Parameter}, but its change methods, which name the parameter they
-   * watch. A record declares none, since a bundle's fields are its
+   * watch. A record declares none, since a record's fields are its
    * components.
    *
    * @return the parameters, by method name, empty when it declares none

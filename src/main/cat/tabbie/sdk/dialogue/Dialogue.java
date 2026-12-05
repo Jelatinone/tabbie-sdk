@@ -149,6 +149,31 @@ public sealed interface Dialogue<Reply> permits Dialogue.Question, Dialogue.Inpu
   interface Delegate {
 
     /**
+     * The delegate bound for the work running now, which {@link #call} binds
+     * and {@link #current()} reads.
+     */
+    ScopedValue<Delegate> CURRENT = ScopedValue.newInstance();
+
+    /**
+     * Refuses every dialogue, since nothing shows it here: the delegate
+     * {@link #current()} gives when none is bound.
+     */
+    Delegate REFUSING = new Delegate() {
+
+      @Override
+      public <Reply> Reply deliver(Dialogue<Reply> dialogue) throws Refusal {
+        throw Refusal.of(switch (dialogue) {
+          case Dialogue.Question<?> question -> String.format(
+              "Nothing shows dialogue here, so nobody can answer \"%s\".", question.prompt());
+          case Dialogue.Input input -> String.format(
+              "Nothing shows dialogue here, so \"%s\" can't be typed into the game.", input.line());
+          case Dialogue.Await await -> String.format(
+              "Nothing shows dialogue here, so the game's output can't be waited on for \"%s\".", await.pattern());
+        });
+      }
+    };
+
+    /**
      * Shows one dialogue, and returns what it hears back.
      *
      * @param <Reply>  what the dialogue hears back
@@ -165,7 +190,7 @@ public sealed interface Dialogue<Reply> permits Dialogue.Question, Dialogue.Inpu
      * @return the delegate, or one refusing every dialogue when none is bound
      */
     static Delegate current() {
-      return Delegates.CURRENT.orElse(Delegates.REFUSING);
+      return CURRENT.orElse(REFUSING);
     }
 
     /**
@@ -179,7 +204,7 @@ public sealed interface Dialogue<Reply> permits Dialogue.Question, Dialogue.Inpu
      * @throws IOException when the work fails or is refused
      */
     static <Result> Result call(@NonNull Delegate delegate, @NonNull Work<Result> work) throws IOException {
-      return ScopedValue.where(Delegates.CURRENT, delegate).call(work::call);
+      return ScopedValue.where(CURRENT, delegate).call(work::call);
     }
 
     /**

@@ -3,7 +3,6 @@ package cat.tabbie.sdk.registry;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -77,7 +76,7 @@ public final class Rules {
       "Resume");
 
   private static final Map<String, String> HOOKS = Map.of(Start.Before.class.getCanonicalName(), "Start.Before",
-      Start.After.class.getCanonicalName(), "Start.After");
+      Start.After.class.getCanonicalName(), "Start.After", Stop.After.class.getCanonicalName(), "Stop.After");
 
   private static final String START = Start.class.getCanonicalName();
 
@@ -337,8 +336,10 @@ public final class Rules {
    * A parameter is a default method taking nothing, of a shape whose file
    * keeps keys, a distribution or a Collar kind, kept with its Cat under a
    * registered owner, of a type a parameter can be, bounded only as a
-   * number, the right way round; an override takes its key and bounds from
-   * the original; and no two share a key.
+   * number, the right way round; a record marks a field users set, and a
+   * lone one names no key, since it is kept under the parameter's; an
+   * override takes its key and bounds from the original; and no two share a
+   * key.
    */
   private static Stream<Reason.Declaration> parameters(Declaration declaration) {
     Declaration.Type type = declaration.type();
@@ -385,26 +386,35 @@ public final class Rules {
       }
       refusals.addAll(field(at, parameter, file, false));
       keys.computeIfAbsent(parameter.key(), _ -> new ArrayList<>()).add(parameter.name());
-      Optional<Declaration.Type> bundle = parameter.type().type().filter(Declaration.Type::record);
-      if (bundle.isEmpty()) {
+      Optional<Declaration.Type> record = parameter.type().type().filter(Declaration.Type::record);
+      if (record.isEmpty()) {
+        continue;
+      }
+      List<Declaration.Component> set = record.get().fields();
+      if (set.isEmpty()) {
+        refusals.add(new Reason.Declaration.Unset(at, record.get().name()));
+        continue;
+      }
+      if (set.size() == 1) {
+        Declaration.Component lone = set.getFirst();
+        String within = String.format("%s.%s", record.get().display(), lone.name());
+        lone.parameter()
+            .flatMap(written -> written.string("value"))
+            .ifPresent(key -> refusals.add(new Reason.Declaration.Moot(within, key)));
+        refusals.addAll(field(within, Declaration.Parameter.of(lone.name(), lone.type(), lone.parameter()
+            .orElseThrow()), file, true));
         continue;
       }
       Map<String, List<String>> fields = file ? keys : new LinkedHashMap<>();
-      for (Declaration.Component component : bundle.get().components()) {
-        String within = String.format("%s.%s", bundle.get().display(), component.name());
-        if (component.parameter().isEmpty()) {
-          refusals.add(new Reason.Declaration.Unkeyed(within, component.name()
-              .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
-              .toLowerCase(Locale.ROOT)));
-          continue;
-        }
+      for (Declaration.Component component : set) {
+        String within = String.format("%s.%s", record.get().display(), component.name());
         Declaration.Parameter part = Declaration.Parameter.of(component.name(), component.type(),
-            component.parameter().get());
+            component.parameter().orElseThrow());
         refusals.addAll(field(within, part, file, true));
         fields.computeIfAbsent(part.key(), _ -> new ArrayList<>()).add(part.name());
       }
       if (!file) {
-        repeated(bundle.get().display(), fields).ifPresent(refusals::add);
+        repeated(record.get().display(), fields).ifPresent(refusals::add);
       }
     }
     repeated(name, keys).ifPresent(refusals::add);
@@ -413,7 +423,9 @@ public final class Rules {
         .filter(method -> !inherited.containsKey(method.name()))
         .map(method -> Declaration.Parameter.of(method.name(), method.returns(),
             method.annotation(PARAMETER).orElseThrow())))
-        .filter(parameter -> parameter.type().type().filter(Declaration.Type::record).isPresent())
+        .filter(parameter -> parameter.type().type()
+            .filter(each -> each.record() && each.methods().stream().anyMatch(method -> method.has(COMMAND)))
+            .isPresent())
         .forEach(parameter -> bundles.computeIfAbsent(parameter.type().qualified(), _ -> new ArrayList<>())
             .add(parameter.name()));
     bundles.entrySet().stream()
@@ -427,7 +439,8 @@ public final class Rules {
 
   /**
    * A distribution's verbs, one of each, with its hold resumed; hooks on a
-   * distribution, a shape or a Collar kind, void or a guard, each guard
+   * distribution, a shape, a Collar kind or a record, the last public, void or
+   * a guard, each guard
    * stated and never overridden; change methods watching a parameter here or
    * in what the type extends; and every argument one Tabbie hands over, from
    * the moment's own scope.
@@ -437,7 +450,8 @@ public final class Rules {
     String name = type.display();
     boolean shape = declaration.kind().isPresent();
     boolean distribution = !shape && type.is(DISTRIBUTION);
-    boolean hooked = shape || distribution || type.is(COLLAR);
+    boolean record = type.record();
+    boolean hooked = shape || distribution || type.is(COLLAR) || record;
     List<Reason.Declaration> refusals = new ArrayList<>();
     Map<String, List<String>> verbs = new LinkedHashMap<>();
     for (Declaration.Method method : type.methods()) {
@@ -466,13 +480,18 @@ public final class Rules {
         }
         if (!hooked) {
           refusals.add(new Reason.Declaration.Displaced(at, hook.getValue(),
-              "a distribution, a shape or a Collar kind"));
+              "a distribution, a shape, a Collar kind or a record"));
+          continue;
+        }
+        if (record && !method.exposed()) {
+          refusals.add(new Reason.Declaration.Shy(at, hook.getValue()));
           continue;
         }
         String returns = method.returns().qualified();
-        if (!method.defaulted() || !returns.equals("void") && !returns.equals("boolean")) {
-          refusals.add(new Reason.Declaration.Unfit(at, hook.getValue(),
-              "is a default method returning nothing, or a boolean as a guard"));
+        boolean placed = record ? method.instance() : method.defaulted();
+        if (!placed || !returns.equals("void") && !returns.equals("boolean")) {
+          refusals.add(new Reason.Declaration.Unfit(at, hook.getValue(), String.format(
+              "is %s returning nothing, or a boolean as a guard", record ? "an instance method" : "a default method")));
         } else if (returns.equals("boolean") && method.statement().isEmpty()) {
           refusals.add(new Reason.Declaration.Unstated(at));
         }
@@ -584,9 +603,12 @@ public final class Rules {
       for (int index = 0; index < arguments.size(); index++) {
         Declaration.Use argument = arguments.get(index);
         boolean last = index == arguments.size() - 1;
-        boolean worded = argument.qualified().equals(OPTIONAL) || argument.qualified().equals(LIST) && last
-            ? argument.arguments().size() == 1 && worded(argument.arguments().getFirst(), true, true)
-            : worded(argument, true, true);
+        Optional<Declaration.Use> word = argument.qualified().equals(OPTIONAL) || argument.qualified().equals(LIST)
+            && last
+            ? argument.arguments().stream().findFirst()
+            : Optional.of(argument);
+        boolean worded = word.filter(each -> worded(each, true, true)
+            && each.type().filter(Declaration.Type::record).isEmpty()).isPresent();
         if (!worded) {
           refusals.add(new Reason.Declaration.Unworded(String.format("%s's argument %d", at, index + 1),
               argument.type().map(Declaration.Type::name).orElse(argument.qualified()), false));
@@ -663,17 +685,12 @@ public final class Rules {
   }
 
   /**
-   * A parameter, or a bundle's field, names a key, has a type a parameter can
-   * be, and is bounded only as a number, the right way round.
+   * A parameter, or a record's field, has a type a parameter can be, and is
+   * bounded only as a number, the right way round.
    */
   private static List<Reason.Declaration> field(String at, Declaration.Parameter parameter, boolean file,
       boolean within) {
     List<Reason.Declaration> refusals = new ArrayList<>();
-    if (parameter.key().isEmpty()) {
-      refusals.add(new Reason.Declaration.Unkeyed(at, parameter.name()
-          .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
-          .toLowerCase(Locale.ROOT)));
-    }
     Declaration.Use type = parameter.type();
     String shown = type.type().map(Declaration.Type::name).orElse(type.qualified());
     if (!worded(type, file, within)) {
@@ -689,17 +706,30 @@ public final class Rules {
 
   /**
    * Whether a type is one a parameter can be: a string, a number, a boolean
-   * or an enum; a bundle, but within none; or, outside a file, a list of
-   * those.
+   * or an enum; a record with one field users set, anywhere its field can
+   * be; a bundle, but within none; or, outside a file, a list of those.
    */
   private static boolean worded(Declaration.Use type, boolean file, boolean within) {
-    if (WORDED.contains(type.qualified()) || type.type().filter(each -> each.is(ENUM)).isPresent()) {
+    if (plain(type)) {
       return true;
     }
     if (type.qualified().equals(LIST)) {
       return !file && type.arguments().size() == 1 && worded(type.arguments().getFirst(), false, within);
     }
-    return !within && type.type().filter(Declaration.Type::record).isPresent();
+    Optional<Declaration.Type> record = type.type().filter(Declaration.Type::record);
+    if (record.isPresent() && record.get().fields().size() == 1) {
+      Declaration.Use lone = record.get().fields().getFirst().type();
+      return plain(lone) || !file && lone.qualified().equals(LIST) && lone.arguments().size() == 1
+          && plain(lone.arguments().getFirst());
+    }
+    return !within && record.isPresent();
+  }
+
+  /**
+   * Whether a type is a string, a number, a boolean or an enum.
+   */
+  private static boolean plain(Declaration.Use type) {
+    return WORDED.contains(type.qualified()) || type.type().filter(each -> each.is(ENUM)).isPresent();
   }
 
   /**

@@ -11,10 +11,22 @@ import java.lang.annotation.Target;
  * such as one typing {@code stop}. Core waits the start's grace, then ends the
  * process. A distribution with no stop up what it extends is asked to end as
  * any process is. The nearest stop is the one a distribution uses, and a
- * distribution declares one at most.
+ * distribution declares one at most. After any end, its {@link After} hooks
+ * run.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
 public @interface Stop {
+
+  /**
+   * Marks a hook run live after any end of the Cat's game, a crash included,
+   * the last started first, on a distribution, a shape, a Collar kind or a
+   * value, such as a port releasing itself. It is void.
+   */
+  @Documented
+  @Retention(RetentionPolicy.RUNTIME)
+  @Target(ElementType.METHOD)
+  @interface After {
+  }
 }

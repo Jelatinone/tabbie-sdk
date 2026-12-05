@@ -256,6 +256,11 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
     }
 
     @Override
+    public boolean instance() {
+      return !method.getModifiers().contains(Modifier.STATIC);
+    }
+
+    @Override
     public Optional<String> statement() {
       return Optional.ofNullable(elements.getDocComment(method))
           .map(comment -> comment.lines()

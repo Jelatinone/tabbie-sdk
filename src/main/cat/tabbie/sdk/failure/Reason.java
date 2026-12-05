@@ -632,18 +632,35 @@ public sealed interface Reason {
     }
 
     /**
-     * A parameter, or a bundle's field, with no key to be kept under.
+     * A parameter of a record type marking no field users set.
      *
-     * @param declaration the method or field, within its type
-     * @param example     a key it could have
+     * @param declaration the method, within its type
+     * @param record      the record type
      */
-    record Unkeyed(@NonNull String declaration, @NonNull String example) implements Declaration {
+    record Unset(@NonNull String declaration, @NonNull String record) implements Declaration {
 
       @Override
       public String message() {
         return String.format("""
-            %s has no key, so it has nothing to be kept under. Name its key, such as \
-            @Parameter("%s").""", declaration, example);
+            %s is a %s, but none of %s's fields carries @Parameter, so users set nothing in it. Mark the fields \
+            users set with @Parameter.""", declaration, record, record);
+      }
+    }
+
+    /**
+     * A key named on a record's lone field users set, which is kept under its
+     * parameter's key, so the key is never used.
+     *
+     * @param declaration the field, within its record
+     * @param key         the key it names
+     */
+    record Moot(@NonNull String declaration, @NonNull String key) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s names the key %s, but it's its record's only field users set, so it's kept under its parameter's \
+            key and %s is never used. Write @Parameter without a key.""", declaration, key, key);
       }
     }
 
@@ -667,8 +684,8 @@ public sealed interface Reason {
     }
 
     /**
-     * A parameter, or a bundle's field, of a type no parameter can be: a
-     * string, a number, a boolean or an enum, a bundle of those, or, outside
+     * A parameter, or a record's field, of a type no parameter can be: a
+     * string, a number, a boolean or an enum, a record of those, or, outside
      * a file, a list of them.
      *
      * @param declaration the method or field, within its type
@@ -682,10 +699,10 @@ public sealed interface Reason {
         return filed
             ? String.format("""
                 %s's type, %s, is one a file can't keep as text. Use a string, a number, a boolean or an enum, or a \
-                bundle of those.""", declaration, type)
+                record of those.""", declaration, type)
             : String.format("""
                 %s's type, %s, isn't one a parameter can be. Use a string, a number, a boolean or an enum, a \
-                bundle of those, or a list of them.""", declaration, type);
+                record of those, or a list of them.""", declaration, type);
       }
     }
 
@@ -992,11 +1009,11 @@ public sealed interface Reason {
     }
 
     /**
-     * Two parameters of one bundle type in one type, so a command on the
-     * bundle couldn't say which it changes.
+     * Two parameters of one record type with commands in one type, so a
+     * command on the record couldn't say which it changes.
      *
      * @param declaration the type
-     * @param bundle      the bundle type
+     * @param bundle      the record type
      * @param first       the first parameter
      * @param second      the second parameter
      */
@@ -1006,8 +1023,8 @@ public sealed interface Reason {
       @Override
       public String message() {
         return String.format("""
-            %s declares two parameters of the bundle %s, %s and %s, so a command on %s couldn't tell which it \
-            changes. Give each its own bundle type.""", declaration, bundle, first, second, bundle);
+            %s declares two parameters of %s, %s and %s, so a command on %s couldn't tell which it changes. Give \
+            each its own record type.""", declaration, bundle, first, second, bundle);
       }
     }
 
@@ -1025,6 +1042,21 @@ public sealed interface Reason {
         return String.format("""
             %s overrides the guard %s, but a guard binds every type extending its own. Remove the override, and \
             change what it guards with a hook.""", declaration, guard);
+      }
+    }
+
+    /**
+     * A hook on a record that isn't public, so Tabbie can't call it.
+     *
+     * @param declaration the hook, within its type
+     * @param hook        the hook's annotation, without its {@code @}
+     */
+    record Shy(@NonNull String declaration, @NonNull String hook) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("%s has @%s, but isn't public, so Tabbie can't call it. Make it public.", declaration,
+            hook);
       }
     }
 
