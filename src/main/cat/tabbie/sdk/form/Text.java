@@ -29,6 +29,13 @@ public final class Text extends Form {
 
   String content;
 
+  /**
+   * Makes a text file from what it was read from.
+   *
+   * @param shape   the file it was read from
+   * @param charset the charset its text is in
+   * @param content its text, as read
+   */
   private Text(Shape shape, Charset charset, String content) {
     super(shape);
     this.charset = charset;

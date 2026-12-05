@@ -53,6 +53,11 @@ public final class Archive extends Form implements Entry.Directory {
 
   Set<Address> directories = new LinkedHashSet<>();
 
+  /**
+   * Makes an archive read through a file.
+   *
+   * @param shape the archive's file
+   */
   private Archive(Shape shape) {
     super(shape);
   }
@@ -99,6 +104,9 @@ public final class Archive extends Form implements Entry.Directory {
   /**
    * Learns one entry's path, and, for a file, its size and CRC-32, reading the
    * rest of the entry from the archive.
+   *
+   * @param entry   the entry
+   * @param entries the archive's entries, positioned at this one
    */
   private void learn(ZipEntry entry, ZipInputStream entries) throws IOException {
     Address address = address(entry.getName());
@@ -124,6 +132,9 @@ public final class Archive extends Form implements Entry.Directory {
 
   /**
    * Reads an entry's path as an address, refusing one that is not safe.
+   *
+   * @param name the entry's name, as the archive writes it
+   * @return the address
    */
   private Address address(String name) throws Refusal {
     String path = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
@@ -140,6 +151,9 @@ public final class Archive extends Form implements Entry.Directory {
 
   /**
    * What is at an address in the archive.
+   *
+   * @param address the address
+   * @return a directory, a file or nothing
    */
   private State state(Address address) {
     if (address.isRoot() || directories.contains(address)) {
@@ -152,6 +166,9 @@ public final class Archive extends Form implements Entry.Directory {
 
   /**
    * The entries directly beneath a directory of the archive.
+   *
+   * @param directory the directory's address
+   * @return the entries, empty when it holds none
    */
   private List<Entry> beneath(Address directory) {
     List<Entry> children = new ArrayList<>();
@@ -215,6 +232,12 @@ public final class Archive extends Form implements Entry.Directory {
 
     Address address;
 
+    /**
+     * Describes the file from what its entry measured.
+     *
+     * @param measure its size and CRC-32
+     * @return the description
+     */
     private Describe describe(Measure measure) {
       return new Describe(name(), measure.size(), Map.of(Describe.Digest.CRC32, measure.crc()), this);
     }
@@ -326,11 +349,23 @@ public final class Archive extends Form implements Entry.Directory {
     @NonFinal
     volatile boolean closed;
 
+    /**
+     * Makes a lease on bytes already read.
+     *
+     * @param address the entry's address
+     * @param bytes   the entry's bytes
+     */
     Opened(Address address, byte[] bytes) {
       this.address = address;
       this.bytes = bytes;
     }
 
+    /**
+     * Returns the bytes, while the lease is open.
+     *
+     * @return the bytes
+     * @throws IllegalStateException when the lease is closed
+     */
     private byte[] held() {
       if (closed) {
         throw new IllegalStateException("A closed lease cannot be used.");

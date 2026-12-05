@@ -225,7 +225,7 @@ public sealed interface Reason {
      * Returns the declaration refused.
      *
      * @return its name within the types enclosing it, such as
-     *         {@code Plugin.Plugins.Jars}
+     *         {@code Addon.Addons.Archives}
      */
     @NonNull
     String declaration();

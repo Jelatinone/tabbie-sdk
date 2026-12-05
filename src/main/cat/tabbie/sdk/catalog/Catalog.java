@@ -59,6 +59,12 @@ public @interface Catalog {
    */
   final class Check implements Rule {
 
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
+
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
       Declaration.Type type = declaration.type();

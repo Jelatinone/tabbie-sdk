@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.failure.Violation;
 import lombok.NonNull;
 
 /**
@@ -62,10 +63,8 @@ public interface Rule {
    * @param declaration the declaration
    * @param registry    the registry, read
    * @return every refusal, empty when it passes
-   * @throws cat.tabbie.sdk.failure.Violation with
-   *                                          {@link Reason.Registry.Unreachable}
-   *                                          when something the check calls
-   *                                          can't be called
+   * @throws Violation when something the check calls can't be called, with
+   *                   {@link Reason.Registry.Unreachable}
    */
   default Stream<Reason> load(@NonNull Class<?> type, @NonNull Declaration declaration, @NonNull Registry registry) {
     return Stream.empty();

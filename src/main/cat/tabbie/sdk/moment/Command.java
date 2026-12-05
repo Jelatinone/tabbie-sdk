@@ -18,7 +18,7 @@ import lombok.NonNull;
 
 /**
  * Marks something the user calls by name, written with its project, as in
- * {@code tabbie:minecraft op jelatinone}. It sits on a public method of a
+ * {@code tabbie:acme kick alex}. It sits on a public method of a
  * bundle, the record a {@link cat.tabbie.sdk.metatabbie.Parameter} returns,
  * and returns the bundle's replacement, which is kept as the parameter's
  * value: while the game runs, the parameter's change methods act on it, and
@@ -49,6 +49,12 @@ public @interface Command {
    */
   final class Check implements Rule {
 
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
+
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
       return commands(declaration);
@@ -57,6 +63,9 @@ public @interface Command {
     /**
      * A command is a public method of a bundle returning its replacement, each
      * argument taking words.
+     *
+     * @param declaration the declaration
+     * @return every refusal, empty when it passes
      */
     private static Stream<Reason.Declaration> commands(Declaration declaration) {
       Declaration.Type type = declaration.type();

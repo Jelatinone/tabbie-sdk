@@ -138,6 +138,12 @@ public interface Change<Value> {
    */
   final class Check implements Rule {
 
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
+
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
       String name = declaration.type().display();
@@ -150,6 +156,12 @@ public interface Change<Value> {
      * A change method names, with {@code @Parameter}, a parameter its type
      * declares or inherits, and is a void default method taking one change of
      * that parameter's type.
+     *
+     * @param at          the method, as a refusal names it, such as
+     *                    {@code Vanilla.start}
+     * @param method      the change method
+     * @param declaration the declaration
+     * @return every refusal, empty when it passes
      */
     private static List<Reason.Declaration> change(String at, Declaration.Method method, Declaration declaration) {
       Optional<String> key = method.annotation(Parameter.class).flatMap(written -> written.string("value"));

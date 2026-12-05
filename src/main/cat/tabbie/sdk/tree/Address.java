@@ -97,6 +97,9 @@ public record Address(@NonNull List<String> components) {
    * and not ending in a dot or a space. Whether a target filesystem has room
    * for the name is not judged. Every name in this package that a shape or its
    * bytes are known by is checked by it.
+   *
+   * @param name the filename
+   * @return true when it is
    */
   static boolean portable(String name) {
     String stem = name.contains(".") ? name.substring(0, name.indexOf('.')) : name;

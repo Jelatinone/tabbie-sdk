@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import cat.tabbie.sdk.content.Artifact;
+import cat.tabbie.sdk.registry.Registry;
 import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;
 
@@ -112,9 +113,9 @@ public interface Addon {
 
   /**
    * A published release of one fixed set of artifacts, installed together for
-   * every advertised target. Every artifact explicitly supports every target and
-   * may declare further targets of its own. External dependency availability is
-   * resolved later.
+   * every advertised target. Every artifact explicitly supports every target
+   * and may declare further targets of its own. External dependency
+   * availability is resolved later.
    *
    * @param coordinates   exact release coordinates
    * @param releaseName   non-blank display name
@@ -136,15 +137,14 @@ public interface Addon {
      * Copies the targets and artifacts, then checks shared release invariants,
      * that every artifact is a distinct file of this release declaring every
      * target, and that no artifact conflicts with another of the same build.
-     * Whether each target supports each artifact's family depends on the
-     * shapes core has loaded, so
-     * {@link cat.tabbie.sdk.registry.Registry#compatibility(Addon.Build, Target)}
+     * Whether each target supports each artifact's family depends on the shapes
+     * core has loaded, so {@link Registry#compatibility(Addon.Build, Target)}
      * assesses it.
      *
-     * @throws IllegalArgumentException when publication invariants are violated,
-     *                                  no target is advertised, an artifact does
-     *                                  not declare every target, or artifacts
-     *                                  conflict with each other
+     * @throws IllegalArgumentException when publication invariants are
+     *                                  violated, no target is advertised, an
+     *                                  artifact does not declare every target,
+     *                                  or artifacts conflict with each other
      */
     public Build {
       targets = Set.copyOf(targets);

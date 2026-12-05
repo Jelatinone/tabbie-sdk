@@ -40,8 +40,8 @@ public interface Queryable<Criterion, Result> {
    * @return unevaluated read producing the count, including zero
    *
    * @apiNote The default fetches every match through
-   *          {@link #query(cat.tabbie.sdk.catalog.Query.Several) several}; remote
-   *          providers should override it with a native count.
+   *          {@link #query(cat.tabbie.sdk.catalog.Query.Several) several};
+   *          remote providers should override it with a native count.
    */
   default Intermediate<Long> query(@NonNull Query.Count<Criterion> query) {
     return query(new Query.Several<>(query.criteria())).map(results -> (long) results.size());
@@ -65,7 +65,8 @@ public interface Queryable<Criterion, Result> {
    * request's limit.
    *
    * @param query collection request
-   * @return unevaluated read producing the matching items, empty when none match
+   * @return unevaluated read producing the matching items, empty when none
+   *         match
    */
   Intermediate<Collection<Result>> query(@NonNull Query.Several<Criterion> query);
 }

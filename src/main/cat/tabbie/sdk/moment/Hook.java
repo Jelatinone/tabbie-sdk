@@ -45,6 +45,12 @@ public @interface Hook {
    */
   final class Check implements Rule {
 
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
+
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
       return Stream.concat(hooks(declaration), imitated(declaration, Hook.class));
@@ -103,6 +109,12 @@ public @interface Hook {
      * Each argument of a verb or hook is one Tabbie hands over: a shape, an
      * outfit, or a record the code keeps, as a {@code Metatabbie.Document} or
      * an {@code Optional}, from the moment's own scope.
+     *
+     * @param at          the method, as a refusal names it, such as
+     *                    {@code Vanilla.start}
+     * @param method      the verb's or hook's method
+     * @param declaration the declaration
+     * @return every refusal, empty when it passes
      */
     static List<Reason.Declaration> arguments(String at, Declaration.Method method, Declaration declaration) {
       List<Reason.Declaration> refusals = new ArrayList<>();
@@ -133,6 +145,9 @@ public @interface Hook {
 
     /**
      * Lists the guards the types given and every type they extend declare.
+     *
+     * @param types the types
+     * @return the guards, empty when none declares one
      */
     private static List<Guard> guards(List<Declaration.Type> types) {
       List<Guard> found = new ArrayList<>();
@@ -147,6 +162,9 @@ public @interface Hook {
 
     /**
      * Names the types of a method's arguments.
+     *
+     * @param arguments the arguments, as written
+     * @return their types' canonical names, in order
      */
     private static List<String> qualified(List<Declaration.Use> arguments) {
       return arguments.stream().map(Declaration.Use::qualified).toList();

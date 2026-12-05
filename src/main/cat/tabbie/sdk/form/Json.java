@@ -144,6 +144,10 @@ public class Json extends Form {
 
   /**
    * Refuses a document that does not bind to a type.
+   *
+   * @param type      what the document should describe, as a message names it
+   * @param exception why it does not
+   * @return the refusal
    */
   private Refusal malformed(String type, JacksonException exception) {
     return new Refusal(new Reason.Content.Malformed(shape, getClass(),

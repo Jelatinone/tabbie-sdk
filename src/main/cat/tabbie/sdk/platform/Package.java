@@ -76,7 +76,8 @@ public record Package(@NonNull String canonicalName, @NonNull Map<Manager, Speci
    * installed.
    *
    * @param host target machine
-   * @return verify commands by manager; see {@link Manager#verify(Specification)}
+   * @return verify commands by manager; see
+   *         {@link Manager#verify(Specification)}
    */
   public Map<Manager, Execution> verify(@NonNull Host host) {
     Map<Manager, Execution> checks = new LinkedHashMap<>();
@@ -96,7 +97,8 @@ public record Package(@NonNull String canonicalName, @NonNull Map<Manager, Speci
    *
    * @param manager manager that installed the package
    * @param options extra manager options
-   * @return uninstall command; see {@link Manager#uninstall(Specification, List)}
+   * @return uninstall command; see
+   *         {@link Manager#uninstall(Specification, List)}
    * @throws IllegalArgumentException when the manager does not carry it
    */
   public Execution uninstall(@NonNull Manager manager, @NonNull List<String> options) {

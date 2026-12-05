@@ -10,12 +10,13 @@ import cat.tabbie.sdk.tree.Shape;
 import lombok.NonNull;
 
 /**
- * One file of an exact distribution release, such as a server jar or a loader
- * profile. Its distribution's {@link cat.tabbie.sdk.moment.Install @Install}
- * shape says where it goes. Installing a component takes only its own
- * content: it never downloads runtimes, runs other installers, or starts
- * processes. How a Cat running the release starts, stops and holds its saving
- * is its distribution's to say, and carrying any of it out belongs to core.
+ * One file of an exact distribution release, such as a server's executable or a
+ * loader's profile. Its distribution's
+ * {@link cat.tabbie.sdk.moment.Install @Install} shape says where it goes.
+ * Installing a component takes only its own content: it never downloads
+ * runtimes, runs other installers, or starts processes. How a Cat running the
+ * release starts, stops and holds its saving is its distribution's to say, and
+ * carrying any of it out belongs to core.
  *
  * <p>
  * Implementations are records whose compact constructors copy their
@@ -74,7 +75,8 @@ public interface Component extends Release.Payload {
    *
    * @param target   selected target
    * @param platform target machine platform
-   * @return whether one of its targets matches the target and the platform is accepted
+   * @return whether one of its targets matches the target and the platform is
+   *         accepted
    */
   default boolean supports(@NonNull Target target, @NonNull Platform platform) {
     return targets().stream().anyMatch(candidate -> candidate.match(target))

@@ -35,8 +35,8 @@ import lombok.NonNull;
  * versions, environments and platforms, which a {@link Region} reads.
  * Repeated, it names several regions, and the declaration applies to each,
  * so one shape can apply to several distributions, each at versions of its
- * own, such as {@code @Applies(to = "minecraft-java:launcher", since = "1.14")}
- * beside {@code @Applies(to = "minecraft-java:forge", since = "1.13")}.
+ * own, such as {@code @Applies(to = "acme:loader", since = "2.1")} beside
+ * {@code @Applies(to = "acme:modded", since = "2.0")}.
  *
  * <p>
  * Placed on a type, it applies to every declaration within it, in nested
@@ -75,11 +75,10 @@ public @interface Applies {
 
   /**
    * Returns the distributions the region applies to, each by identifier, such
-   * as {@code minecraft-bedrock:vanilla}, or by the identifier of a type every
-   * one of them extends, such as {@code minecraft-java:launcher} for every Java
-   * mod loader. Identifiers are text so
-   * that any module can name any distribution, including one another module
-   * contributes.
+   * as {@code acme:vanilla}, or by the identifier of a type every one of them
+   * extends, such as {@code acme:loader} for every mod loader. Identifiers are
+   * text so that any module can name any distribution, including one another
+   * module contributes.
    *
    * @return distribution identifiers, {@link #ANY} alone for every
    *         distribution, or empty to take the enclosing region's
@@ -88,7 +87,7 @@ public @interface Applies {
 
   /**
    * Returns the first version the region applies to, as its line writes it,
-   * such as {@code 1.20.5}.
+   * such as {@code 2.4.1}.
    *
    * @return the version's id, {@link #ANY} for no lower bound, or empty to
    *         take the enclosing region's
@@ -314,6 +313,10 @@ public @interface Applies {
 
     /**
      * Reads the distributions a declaration names within those enclosing it.
+     *
+     * @param written   the distributions the declaration names, empty for none
+     * @param enclosing the distributions those enclosing it name
+     * @return the distributions it applies to
      */
     private static Set<String> distributions(String[] written, Set<String> enclosing) {
       java.util.List<String> named = java.util.List.of(written);
@@ -387,8 +390,8 @@ public @interface Applies {
       /**
        * Describes the bounds as a message names them.
        *
-       * @return such as {@code 1.14 up to 1.21}, {@code 1.14 onwards},
-       *         {@code below 1.21} or {@code every version}
+       * @return such as {@code 2.1 up to 2.4}, {@code 2.1 onwards},
+       *         {@code below 2.4} or {@code every version}
        */
       @Override
       public String toString() {
@@ -409,6 +412,12 @@ public @interface Applies {
    * that line, and bound versions it reads, in order.
    */
   final class Check implements Rule {
+
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
 
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
@@ -535,6 +544,9 @@ public @interface Applies {
      * wearing something within it, or on a moment; bounds read in the line a
      * {@code @Catalog} on the declaration or a type around it names; and a
      * {@code @Catalog} only on a distribution or around a bound.
+     *
+     * @param declaration the declaration
+     * @return every refusal, empty when it passes
      */
     private static Stream<Reason.Declaration> applies(Declaration declaration) {
       Declaration.Type type = declaration.type();

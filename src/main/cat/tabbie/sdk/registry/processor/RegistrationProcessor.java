@@ -88,7 +88,7 @@ public final class RegistrationProcessor extends Processor {
 
   @Override
   protected void round(RoundEnvironment round) {
-    ElementFilter.typesIn(round.getElementsAnnotatedWith(Catalog.class)).forEach(this::catalog);
+    ElementFilter.typesIn(round.getElementsAnnotatedWith(Catalog.class)).forEach(this::checkCatalog);
     Set<TypeElement> registered = ElementFilter.typesIn(round.getElementsAnnotatedWith(Registered.class));
     List<TypeElement> listed = registered.stream()
         .sorted(Comparator.comparing(type -> type.getQualifiedName().toString()))
@@ -102,7 +102,7 @@ public final class RegistrationProcessor extends Processor {
           type.getQualifiedName()));
       return;
     }
-    registered.forEach(this::check);
+    registered.forEach(this::checkRegistered);
     write(listed);
     state(round);
     written = true;
@@ -112,8 +112,10 @@ public final class RegistrationProcessor extends Processor {
    * Checks a registered type is what its kind lets it be: a distribution or a
    * Collar kind is an interface naming its identifier, and a family names
    * none.
+   *
+   * @param type the registered type
    */
-  private void check(TypeElement type) {
+  private void checkRegistered(TypeElement type) {
     String id = type.getAnnotation(Registered.class).value();
     Optional<Class<?>> kind = kind(type);
     if (kind.isEmpty()) {
@@ -143,8 +145,8 @@ public final class RegistrationProcessor extends Processor {
     } catch (IllegalArgumentException exception) {
       error(type, """
           %s is a %s, so it names its identifier, such as @Registered("%s"), rather than "%s".""",
-          type.getQualifiedName(), noun, kind.get() == Distribution.class ? "minecraft-java:paper"
-              : "minecraft-java:world", id);
+          type.getQualifiedName(), noun, kind.get() == Distribution.class ? "acme:modded"
+              : "acme:world", id);
     }
   }
 
@@ -155,7 +157,7 @@ public final class RegistrationProcessor extends Processor {
    *
    * @param type the type carrying {@code @Catalog}
    */
-  private void catalog(TypeElement type) {
+  private void checkCatalog(TypeElement type) {
     TypeElement version = elements.getTypeElement(Version.class.getCanonicalName());
     TypeElement string = elements.getTypeElement(String.class.getCanonicalName());
     type.getAnnotationMirrors().stream()
@@ -184,6 +186,9 @@ public final class RegistrationProcessor extends Processor {
   /**
    * Finds the kind a type is a type of: the first of {@link Distribution},
    * {@link Collar} and {@link Artifact} it extends.
+   *
+   * @param type the type
+   * @return the kind, or empty when it extends none
    */
   private Optional<Class<?>> kind(TypeElement type) {
     return Stream.<Class<?>>of(Distribution.class, Collar.class, Artifact.class)
@@ -197,6 +202,8 @@ public final class RegistrationProcessor extends Processor {
   /**
    * Writes the module's index: the SDK's version, then each listed type's
    * binary name.
+   *
+   * @param listed the types the module lists, in order
    */
   private void write(List<TypeElement> listed) {
     Element[] originating = listed.toArray(Element[]::new);
@@ -216,6 +223,8 @@ public final class RegistrationProcessor extends Processor {
    * guard's Javadoc description, by its type's binary name, a {@code #} and
    * its name, so the registry reads at run time what Javadoc says. A module
    * with no guard writes none.
+   *
+   * @param round the round
    */
   private void state(RoundEnvironment round) {
     SortedMap<String, String> statements = new TreeMap<>();
@@ -255,6 +264,9 @@ public final class RegistrationProcessor extends Processor {
 
   /**
    * Reads the version of the SDK these processors belong to.
+   *
+   * @return the version
+   * @throws IOException when the version can't be read
    */
   private static String version() throws IOException {
     try (InputStream stream = RegistrationProcessor.class.getResourceAsStream(VERSION)) {

@@ -95,6 +95,10 @@ public record Hunk(@NonNull List<Change> changes, @NonNull Range beforeRange, @N
   /**
    * Lists the lines one side consumes: every change's line but those of the
    * role the side skips.
+   *
+   * @param changes the changes
+   * @param skipped the role the side skips
+   * @return the side's lines, in order
    */
   private static List<Change.Line> side(List<Change> changes, Change.Role skipped) {
     return changes.stream()
@@ -290,6 +294,11 @@ public record Hunk(@NonNull List<Change> changes, @NonNull Range beforeRange, @N
     /**
      * Checks lines against the range they are at, for this constructor and
      * for a hunk checking each side.
+     *
+     * @param lines the lines
+     * @param range the range they are at
+     * @throws IllegalArgumentException when they don't fill the range, or a
+     *                                  line but the last is unterminated
      */
     private static void validate(List<Change.Line> lines, Range range) {
       if (lines.size() != range.count()) {

@@ -8,7 +8,7 @@ import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.target.Applies;
 
 /**
- * A runtime family, such as the vanilla game, a mod loader or a plugin server,
+ * A runtime family, such as the game as published, or a server loading add-ons,
  * declared as an interface that is never instantiated. It is the root of a
  * Cat: the {@link cat.tabbie.sdk.shape.Shaped shapes} nested in it are paths
  * from the Cat's folder, and its build goes where its
@@ -19,13 +19,13 @@ import cat.tabbie.sdk.target.Applies;
  * core.
  *
  * <p>
- * Every interface extending this one that a module
- * {@link Registered registers} is a distribution, named by its {@link Identity}:
- * Fabric is {@code minecraft-java:fabric}. What a distribution extends is what
- * it is related to, so the base every distribution of a game extends, such as
- * {@code minecraft-java:base}, names all of them at once wherever
- * {@link Applies} names distributions. Any module can add distributions of its
- * own, and the registry lists every registered one.
+ * Every interface extending this one that a module {@link Registered registers}
+ * is a distribution, named by its {@link Identity}: a mod loader is
+ * {@code acme:modded}. What a distribution extends is what it is related to, so
+ * the base every distribution of a game extends, such as {@code acme:base},
+ * names all of them at once wherever {@link Applies} names distributions. Any
+ * module can add distributions of its own, and the registry lists every
+ * registered one.
  *
  * <p>
  * A distribution's environments are those of the nearest type-level

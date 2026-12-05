@@ -127,6 +127,11 @@ public record Registration(@NonNull String sdk, @NonNull List<Class<?>> types) {
   /**
    * Reads a module's statements, or every statements resource a class loader
    * finds for the class path.
+   *
+   * @param module the module, or an unnamed one for the class path
+   * @param loader the class loader finding the class path's resources, or null
+   *               to read the module's own
+   * @return each guard's description, by its type's binary name and its name
    */
   private static Map<String, String> stated(Module module, ClassLoader loader) {
     Properties read = new Properties();
@@ -153,6 +158,11 @@ public record Registration(@NonNull String sdk, @NonNull List<Class<?>> types) {
 
   /**
    * Reads one index, finding each type it lists by its binary name.
+   *
+   * @param index   the index, as written
+   * @param finding how a type is found by its binary name
+   * @return the registration
+   * @throws IOException when the index can't be read
    */
   private static Registration read(InputStream index, Function<String, Optional<Class<?>>> finding)
       throws IOException {
@@ -171,6 +181,10 @@ public record Registration(@NonNull String sdk, @NonNull List<Class<?>> types) {
 
   /**
    * Loads a type through a class loader, without initializing it.
+   *
+   * @param name   the type's binary name
+   * @param loader the class loader
+   * @return the type, or empty when the loader can't find it
    */
   private static Optional<Class<?>> load(String name, ClassLoader loader) {
     try {

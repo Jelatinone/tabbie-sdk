@@ -47,6 +47,12 @@ public @interface Verb {
    */
   final class Check implements Rule {
 
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
+
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
       return Stream.concat(verbs(declaration), Hook.Check.imitated(declaration, Verb.class));
@@ -97,6 +103,9 @@ public @interface Verb {
 
     /**
      * Whether a type or one it extends declares a resume.
+     *
+     * @param type the type
+     * @return true when one does
      */
     private static boolean resumes(Declaration.Type type) {
       return type.methods().stream().anyMatch(method -> method.has(Resume.class))

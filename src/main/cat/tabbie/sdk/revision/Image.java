@@ -239,6 +239,11 @@ public sealed interface Image<Side extends Image.Alteration> extends Intermediat
    * Describes the change between two sides of a file's existence, unless
    * there is none: an installation when one side is absent, and a swap when
    * the file is present on both.
+   *
+   * @param address the file's address
+   * @param before  the file before
+   * @param after   the file after
+   * @return the change, or empty when the sides are the same
    */
   private static Optional<Image<?>> between(Address address, File before, File after) {
     if (before.same(after)) {
@@ -348,8 +353,8 @@ public sealed interface Image<Side extends Image.Alteration> extends Intermediat
      *
      * @throws Violation                with {@link Reason.Change.Root} when the
      *                                  address is the root itself, or
-     *                                  {@link Reason.Change.Unchanged} when both
-     *                                  sides are absent
+     *                                  {@link Reason.Change.Unchanged} when
+     *                                  both sides are absent
      * @throws IllegalArgumentException when the file is present on both sides,
      *                                  whose change is a configuration
      */

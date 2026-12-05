@@ -9,7 +9,7 @@ import lombok.NonNull;
 /**
  * A stable, typed reference to something, as the text that names it: a
  * registered type's identifier, such as the distribution
- * {@code minecraft-java:paper}, a provider's UUID, or an artifact's canonical
+ * {@code acme:modded}, a provider's UUID, or an artifact's canonical
  * coordinates. The text comes back unchanged, so an identity can be persisted,
  * matched and shown as written; {@link #uuid()} gives the UUID it stands for
  * wherever one is wanted.
@@ -63,7 +63,7 @@ public record Identity<T>(@NonNull String canonical) {
   /**
    * Parses a registered type's identifier: a namespace and a name, each
    * lowercase letters and digits in hyphen-separated words, joined by a colon,
-   * such as {@code minecraft-java:paper}. Identifiers are parsed once,
+   * such as {@code acme:modded}. Identifiers are parsed once,
    * wherever text enters, so nothing past that reads them as text.
    *
    * @param <T>  referenced domain type
@@ -78,7 +78,7 @@ public record Identity<T>(@NonNull String canonical) {
     int colon = text.indexOf(':');
     if (colon < 0 || text.indexOf(':', colon + 1) >= 0 || !PART.matcher(text.substring(0, colon)).matches()
         || !PART.matcher(text.substring(colon + 1)).matches()) {
-      throw new IllegalArgumentException(String.format("%s is not an identifier, such as minecraft-java:paper.",
+      throw new IllegalArgumentException(String.format("%s is not an identifier, such as acme:modded.",
           text));
     }
     return new Identity<>(text);

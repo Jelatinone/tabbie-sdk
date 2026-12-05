@@ -6,7 +6,7 @@ import lombok.NonNull;
  * A save: what a distribution is to a Cat, a Collar is to each save. A kind
  * of save is an interface extending it, such as a game's {@code World},
  * registered by its identifier as a distribution is, such as
- * {@code minecraft-java:world}, so its parameters are kept on each Collar
+ * {@code acme:world}, so its parameters are kept on each Collar
  * under it.
  * Shapes nested in it are paths from the save's folder, wherever the Cat
  * keeps it, and everything inside it is one per Collar. A distribution lays

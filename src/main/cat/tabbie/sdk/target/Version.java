@@ -13,14 +13,14 @@ import java.util.stream.IntStream;
 import lombok.NonNull;
 
 /**
- * One version of a line, as the line's author writes it: read from its id,
- * and ordered by the line's own code. A line is a type implementing this,
- * usually a record, named by the {@link cat.tabbie.sdk.catalog.Catalog @Catalog}
- * on a distribution, or on a declaration whose {@code @Applies} bounds
- * versions. It reads an id with a public constructor taking it, which throws
- * {@link IllegalArgumentException} when the text isn't one of its versions,
- * and orders two of its versions with {@link #compareTo}. Which versions
- * exist is not its concern: any id it reads is one.
+ * One version of a line, as the line's author writes it: read from its id, and
+ * ordered by the line's own code. A line is a type implementing this, usually a
+ * record, named by the {@link cat.tabbie.sdk.catalog.Catalog @Catalog} on a
+ * distribution, or on a declaration whose {@code @Applies} bounds versions. It
+ * reads an id with a public constructor taking it, which throws
+ * {@link IllegalArgumentException} when the text isn't one of its versions, and
+ * orders two of its versions with {@link #compareTo}. Which versions exist is
+ * not its concern: any id it reads is one.
  *
  * @param <Self> the line's own type
  */
@@ -29,7 +29,7 @@ public interface Version<Self extends Version<Self>> extends Comparable<Self> {
   /**
    * Returns the version's id, as its line writes it.
    *
-   * @return the id, such as {@code 1.21.4}
+   * @return the id, such as {@code 2.4.1}
    */
   @NonNull
   String id();
@@ -82,8 +82,8 @@ public interface Version<Self extends Version<Self>> extends Comparable<Self> {
 
   /**
    * A release number of any number of parts, compared part by part, an absent
-   * part ordering first: {@code 26.3} comes before {@code 26.3.1}, and
-   * {@code 1.21.80.3} has four parts.
+   * part ordering first: {@code 2.4} comes before {@code 2.4.1}, and
+   * {@code 2.4.10.3} has four parts.
    *
    * @param parts the number's parts, at least one, none negative
    */
@@ -105,7 +105,7 @@ public interface Version<Self extends Version<Self>> extends Comparable<Self> {
     }
 
     /**
-     * Parses a release number exactly, such as {@code 1.20.5}.
+     * Parses a release number exactly, such as {@code 2.4.1}.
      *
      * @param text the number's text
      * @return the number
@@ -114,14 +114,14 @@ public interface Version<Self extends Version<Self>> extends Comparable<Self> {
      */
     public static Number parse(@NonNull String text) {
       if (!text.matches("\\d+(?:\\.\\d+)*")) {
-        throw new IllegalArgumentException(String.format("%s is not a release number such as 1.20.5.", text));
+        throw new IllegalArgumentException(String.format("%s is not a release number such as 2.4.1.", text));
       }
       return new Number(Arrays.stream(text.split("\\.")).map(Integer::parseInt).toList());
     }
 
     /**
      * Reads the dotted release number an identifier begins with, such as
-     * {@code 1.21.4} in {@code 1.21.4-rc1}. An identifier beginning with no
+     * {@code 2.4.1} in {@code 2.4.1-rc1}. An identifier beginning with no
      * dotted number, such as a dated build, gives none.
      *
      * @param id a version identifier
@@ -145,7 +145,7 @@ public interface Version<Self extends Version<Self>> extends Comparable<Self> {
     /**
      * Returns the number's text: its parts joined by dots.
      *
-     * @return such as {@code 1.20.5}
+     * @return such as {@code 2.4.1}
      */
     @Override
     public String toString() {
@@ -154,6 +154,9 @@ public interface Version<Self extends Version<Self>> extends Comparable<Self> {
 
     /**
      * Returns one part, an absent one ordering first.
+     *
+     * @param position the part's position, from zero
+     * @return the part, or -1 when it is absent
      */
     private Integer part(int position) {
       return position < parts.size() ? parts.get(position) : -1;

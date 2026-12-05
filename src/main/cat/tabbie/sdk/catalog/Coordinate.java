@@ -17,13 +17,14 @@ import lombok.NonNull;
  * <p>
  * Typical mappings:
  * <ul>
- * <li>Mojang: project {@code minecraft}, channel {@code release}, build
- * {@code 1.21.1}, file {@code client}</li>
- * <li>Paper: project {@code paper}, channel {@code default}, build
- * {@code 1.21.1-130}, file {@code server}</li>
- * <li>Modrinth: project ID, version type, version ID, file hash or name</li>
- * <li>CurseForge: project ID, release type, file ID, file ID (one file per
- * release)</li>
+ * <li>a game's publisher: project {@code acme}, channel {@code release},
+ * build {@code 2.4.1}, file {@code client}</li>
+ * <li>a server project: project {@code acme-server}, channel
+ * {@code default}, build {@code 2.4.1-130}, file {@code server}</li>
+ * <li>an add-on host: project ID, version type, version ID, file hash or
+ * name</li>
+ * <li>an add-on host with one file per release: project ID, release type,
+ * file ID, file ID</li>
  * </ul>
  */
 public sealed interface Coordinate {
@@ -76,9 +77,9 @@ public sealed interface Coordinate {
   /**
    * Returns stable, unambiguous text of the form
    * {@code provider/project[/channel[/build[/file]]]}, with the provider UUID
-   * followed by each key URL-encoded as UTF-8. Equal coordinates, and only equal
-   * coordinates, share canonical text, so it is suitable for persistence and
-   * for deriving identities with {@link Identity#create(String)}.
+   * followed by each key URL-encoded as UTF-8. Equal coordinates, and only
+   * equal coordinates, share canonical text, so it is suitable for persistence
+   * and for deriving identities with {@link Identity#create(String)}.
    *
    * @return canonical coordinate text
    */

@@ -349,6 +349,9 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
      * described.</li>
      * </ul>
      *
+     * @param later the diff applied after this one
+     * @return the composed hunks, in file order, empty when nothing is left
+               edited
      * @throws IllegalArgumentException when the two disagree about the lines
      *                                  between them
      */
@@ -423,6 +426,16 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
     /**
      * Merges one connected region of the lines between two diffs, which both
      * describe, into one hunk from the lines before to the lines after.
+     *
+     * @param firsts          this diff's hunks in the region
+     * @param seconds         the later diff's hunks in the region
+     * @param start           the line the region starts at, in the text between
+     * @param end             the line it ends before
+     * @param originalOffset  this diff's net lines before the region, for the
+     *                        text before
+     * @param resultingOffset the later diff's net lines before the region, for
+     *                        the text after
+     * @return the hunk
      */
     private static Hunk merge(
         List<Hunk> firsts,
@@ -448,6 +461,13 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
     /**
      * Records one diff's description of the lines between, refusing one that
      * disagrees with lines already described.
+     *
+     * @param intermediate the lines between, as described so far, from
+     *                     {@code start}
+     * @param start        the line the region starts at, in the text between
+     * @param fragment     the diff's side describing those lines
+     * @throws IllegalArgumentException when it disagrees with a line already
+     *                                  described
      */
     private static void describe(Change.Line[] intermediate, int start, Fragment fragment) {
       for (int index = 0; index < fragment.lines().size(); index++) {
@@ -463,6 +483,14 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
     /**
      * Rewrites a region of lines through some hunks: lines those hunks match
      * are replaced by their other side, and lines they do not describe stay.
+     *
+     * @param intermediate the lines between, as described so far, from
+     *                     {@code start}
+     * @param start        the line the region starts at, in the text between
+     * @param hunks        the hunks, in file order
+     * @param matched      the side of each hunk that matches the lines between
+     * @param replacement  the side that replaces it
+     * @return the region's lines, rewritten
      */
     private static List<Change.Line> project(
         Change.Line[] intermediate,
@@ -490,6 +518,10 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
      * Pairs a side before with a side after in one hunk, keeping the complete
      * script, so unchanged lines between edits, or an unchanged pair, become
      * context.
+     *
+     * @param before the side before
+     * @param after  the side after
+     * @return the hunk
      */
     private static Hunk hunk(Fragment before, Fragment after) {
       return new Hunk(new Script(before.lines(), after.lines(), 0).changes(), before.range(), after.range());
@@ -497,6 +529,10 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
 
     /**
      * Returns one side of some hunks as text, in file order.
+     *
+     * @param hunks      the hunks, in file order
+     * @param projection the side to take from each
+     * @return the side's lines, as text
      */
     private static Image.Text side(List<Hunk> hunks, Function<Hunk, Fragment> projection) {
       return new Image.Text(hunks.stream()
@@ -508,6 +544,9 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
      * Splits a text into lines at their exact endings, inventing no empty last
      * line: empty text has no lines, and an unterminated last line ends with
      * {@link Change.Sequence#NONE NONE}.
+     *
+     * @param text the text
+     * @return the lines, with their endings
      */
     private static List<Change.Line> lines(String text) {
       return LINE.matcher(text)
@@ -543,6 +582,8 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
 
       /**
        * Groups the complete script into hunks of edits with their context.
+       *
+       * @return the hunks, in file order
        */
       private List<Hunk> hunks() {
         return group(changes());
@@ -551,6 +592,8 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
       /**
        * Returns the complete script: the ends both sides share as context,
        * and the shortest script between them.
+       *
+       * @return every line's change, in order
        */
       private List<Change> changes() {
         int commonSize = Math.min(before.size(), after.size());
@@ -573,6 +616,10 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
       /**
        * Finds a shortest script between lines that share no ends, keeping each
        * depth's frontier to trace the path back.
+       *
+       * @param before the lines before
+       * @param after  the lines after
+       * @return the script, every line's change in order
        */
       private static List<Change> shorten(List<Change.Line> before, List<Change.Line> after) {
         if (before.isEmpty()) {
@@ -608,6 +655,11 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
       /**
        * Whether the path reaches a diagonal by an insertion, chosen the same
        * way while searching and while tracing back.
+       *
+       * @param previous the frontier one depth up
+       * @param depth    the depth reached
+       * @param index    the diagonal's index at that depth
+       * @return true when it is reached by an insertion, false by a deletion
        */
       private static boolean insertion(int[] previous, int depth, int index) {
         return index == 0 || (index < depth && previous[index - 1] < previous[index]);
@@ -615,6 +667,11 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
 
       /**
        * Traces the shortest path back from the kept frontiers into a script.
+       *
+       * @param before the lines before
+       * @param after  the lines after
+       * @param trace  the frontier kept at each depth
+       * @return the script, every line's change in order
        */
       private static List<Change> backtrack(List<Change.Line> before, List<Change.Line> after, List<int[]> trace) {
         List<Change> result = new ArrayList<>();
@@ -647,6 +704,9 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
       /**
        * Groups a script's edits into hunks, each with its context; unchanged
        * lines left out advance both sides alike.
+       *
+       * @param script the complete script
+       * @return the hunks, in file order, empty when nothing is edited
        */
       private List<Hunk> group(List<Change> script) {
         int[] edits = IntStream.range(0, script.size())
@@ -685,6 +745,10 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
       /**
        * Returns where an edit's context window ends, clamped to the script
        * without overflowing.
+       *
+       * @param edit the edit's index in the script
+       * @param size the script's size
+       * @return the index the window ends before
        */
       private int window(int edit, int size) {
         return (int) Math.min(size, (long) edit + contextLines + 1);
@@ -692,6 +756,10 @@ public sealed interface Revision<Side extends Image.Alteration> permits Revision
 
       /**
        * Gives each line one role.
+       *
+       * @param lines the lines
+       * @param role  the role
+       * @return each line's change
        */
       private static Stream<Change> changes(List<Change.Line> lines, Change.Role role) {
         return lines.stream().map(line -> new Change(line, role));

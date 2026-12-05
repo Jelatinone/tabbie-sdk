@@ -16,7 +16,7 @@ import lombok.NonNull;
  * A record Tabbie keeps for the code that writes it, rather than a value
  * users set, which is a {@link Parameter}. Its key is its owner's registered
  * identifier, a slash, and its own simple name in kebab case, such as
- * {@code minecraft-java:base/eula-accepted}: its owner is the outermost
+ * {@code acme:base/license-accepted}: its owner is the outermost
  * registered type around it, whose scope it shares. Where it is kept follows
  * from where it is declared: in a distribution, on the Coat; in a Collar kind,
  * or marked {@link cat.tabbie.sdk.shape.Collared @Collared}, on each Collar;
@@ -28,10 +28,10 @@ import lombok.NonNull;
 public interface Metatabbie {
 
   /**
-   * The handle a moment reads and writes a record the code keeps through, as
-   * an argument such as {@code Metatabbie.Document<EulaAccepted> accepted}. A
-   * moment that only reads one takes it as an {@code Optional} instead. What
-   * it puts is kept only when the whole moment succeeds.
+   * The handle a moment reads and writes a record the code keeps through, as an
+   * argument such as {@code Metatabbie.Document<LicenseAccepted> accepted}. A
+   * moment that only reads one takes it as an {@code Optional} instead. What it
+   * puts is kept only when the whole moment succeeds.
    *
    * @param <Kept> the record
    */
@@ -60,6 +60,12 @@ public interface Metatabbie {
    */
   final class Check implements Rule {
 
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
+
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
       return Stream.concat(records(declaration), homes(declaration));
@@ -67,6 +73,9 @@ public interface Metatabbie {
 
     /**
      * A record Tabbie keeps has a key.
+     *
+     * @param declaration the declaration
+     * @return every refusal, empty when it passes
      */
     private static Stream<Reason.Declaration> records(Declaration declaration) {
       return declaration.metatabbie() && declaration.key().isEmpty()
@@ -77,6 +86,9 @@ public interface Metatabbie {
     /**
      * {@code @Home} only on a record the code keeps, and never beside
      * {@code @Collared} or {@code @Untracked}.
+     *
+     * @param declaration the declaration
+     * @return every refusal, empty when it passes
      */
     private static Stream<Reason.Declaration> homes(Declaration declaration) {
       Declaration.Type type = declaration.type();

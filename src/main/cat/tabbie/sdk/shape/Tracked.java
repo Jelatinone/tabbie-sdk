@@ -32,6 +32,12 @@ public @interface Tracked {
    */
   final class Check implements Rule {
 
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
+
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
       return tracking(declaration).stream();
@@ -40,6 +46,9 @@ public @interface Tracked {
     /**
      * {@code @Tracked} and {@code @Untracked} only where they change something,
      * and never both.
+     *
+     * @param declaration the declaration
+     * @return the refusal, or empty when it passes
      */
     private static Optional<Reason.Declaration> tracking(Declaration declaration) {
       Declaration.Type type = declaration.type();

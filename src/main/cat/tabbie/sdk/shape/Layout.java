@@ -173,7 +173,7 @@ public record Layout(@NonNull Declaration declaration) {
   /**
    * One part of a path, and what its {@code %s} stands for.
    *
-   * @param text   the part as written, such as {@code %s_nether}
+   * @param text   the part as written, such as {@code %s_caves}
    * @param stands what its {@code %s} stands for, or empty for a plain name
    */
   public record Segment(@NonNull String text, @NonNull Optional<Stands> stands) {
@@ -181,7 +181,7 @@ public record Layout(@NonNull Declaration declaration) {
     /**
      * Shows the part with its {@code %s} named for what it stands for.
      *
-     * @return the part, such as <code>{collar}_nether</code>
+     * @return the part, such as <code>{collar}_caves</code>
      */
     public String shown() {
       return stands.map(each -> text.replace("%s", String.format("{%s}", each.name().toLowerCase(Locale.ROOT))))
@@ -190,6 +190,8 @@ public record Layout(@NonNull Declaration declaration) {
 
     /**
      * Counts the {@code %s} in the part.
+     *
+     * @return how many there are
      */
     public long wildcards() {
       return (text.length() - text.replace("%s", "").length()) / 2;
@@ -229,7 +231,7 @@ public record Layout(@NonNull Declaration declaration) {
     /**
      * Shows the path with each {@code %s} named for what it stands for.
      *
-     * @return the path, such as <code>{collar}_nether/DIM-1</code>, or
+     * @return the path, such as <code>{collar}_caves/region</code>, or
      *         {@code /} for the root
      */
     public String shown() {
@@ -388,7 +390,8 @@ public record Layout(@NonNull Declaration declaration) {
   /**
    * Shows what it is, where, and how it is kept, in one line, the same
    * whichever reader read it, such as
-   * {@code Plugin.Plugins.Jars | files | plugins/{each}.jar | none | installed}.
+   * {@code Addon.Addons.Archives | files | addons/{each}.zip | none |
+   * installed}.
    *
    * @return the summary
    */
@@ -415,6 +418,8 @@ public record Layout(@NonNull Declaration declaration) {
 
   /**
    * Whether {@code @Shaped} is written on it, with a path or bare.
+   *
+   * @return true when it is
    */
   public boolean marked() {
     return type().has(Shaped.class);
@@ -423,6 +428,8 @@ public record Layout(@NonNull Declaration declaration) {
   /**
    * Returns its own path as written, empty when it keeps the path of the
    * shape it redefines.
+   *
+   * @return the path's parts, as written
    */
   public List<String> written() {
     return type().annotation(Shaped.class).map(each -> each.strings("value")).orElse(List.of());
@@ -430,6 +437,8 @@ public record Layout(@NonNull Declaration declaration) {
 
   /**
    * Returns the strict extension its own {@code @Shaped} asks for.
+   *
+   * @return the extension without its dot, or empty when it asks for none
    */
   public Optional<String> strict() {
     return type().annotation(Shaped.class).flatMap(each -> each.string("extension"));
@@ -438,6 +447,8 @@ public record Layout(@NonNull Declaration declaration) {
   /**
    * Whether it has a path: its own, or one it keeps from a shape it
    * redefines.
+   *
+   * @return true when it has
    */
   public boolean placed() {
     return !written().isEmpty() || supertypes().stream().anyMatch(Layout::placed);
@@ -445,6 +456,8 @@ public record Layout(@NonNull Declaration declaration) {
 
   /**
    * Returns the shapes it redefines: the ones it extends that have a path.
+   *
+   * @return their layouts, empty when it redefines none
    */
   public List<Layout> redefines() {
     return supertypes().stream().filter(Layout::placed).toList();
@@ -453,17 +466,21 @@ public record Layout(@NonNull Declaration declaration) {
   /**
    * Returns the type it is laid out inside: the one {@code @Shaped(in)} names,
    * or else the one it is written in.
+   *
+   * @return its layout, or empty for a top-level type
    */
   public Optional<Layout> enclosing() {
     Optional<Declaration.Type> in = type().annotation(Shaped.class)
         .flatMap(each -> each.types("in").stream().findFirst())
-        .filter(each -> !each.named(Shaped.class));
+        .filter(each -> !each.isExactly(Shaped.class));
     return in.or(type()::enclosing).map(Layout::of);
   }
 
   /**
    * Returns the shape whose path its own continues: the shape it is laid out
    * inside. A registered type, a distribution among them, is a root.
+   *
+   * @return the shape's layout, or empty when its path starts at a root
    */
   public Optional<Layout> parent() {
     return enclosing().filter(each -> each.kind().isPresent() && !each.type().is(Distribution.class)
@@ -472,6 +489,8 @@ public record Layout(@NonNull Declaration declaration) {
 
   /**
    * Whether {@code @Collared} is written on it.
+   *
+   * @return true when it is
    */
   public boolean collared() {
     return type().has(Collared.class);
@@ -479,6 +498,8 @@ public record Layout(@NonNull Declaration declaration) {
 
   /**
    * Whether {@code @Collared} is written on it or on a shape it redefines.
+   *
+   * @return true when it is
    */
   public boolean collaredInLineage() {
     return collared() || supertypes().stream().anyMatch(Layout::collaredInLineage);
@@ -487,6 +508,8 @@ public record Layout(@NonNull Declaration declaration) {
   /**
    * Whether it reads {@code Of<@Collared F>}, written on it or on a shape it
    * redefines.
+   *
+   * @return true when it does
    */
   public boolean eachCollared() {
     return reads().map(use -> use.has(Collared.class))
@@ -495,6 +518,8 @@ public record Layout(@NonNull Declaration declaration) {
 
   /**
    * Whether it is a kind of Collar.
+   *
+   * @return true when it is
    */
   public boolean collar() {
     return type().is(Collar.class);
@@ -502,6 +527,8 @@ public record Layout(@NonNull Declaration declaration) {
 
   /**
    * Returns the collared shape it is laid out inside.
+   *
+   * @return the shape's layout, or empty when it is inside none
    */
   public Optional<Layout> collaredAround() {
     return outer(Layout::collared);
@@ -510,6 +537,8 @@ public record Layout(@NonNull Declaration declaration) {
   /**
    * Returns what it is laid out inside that is one per Collar already: a
    * Collar, or else a collared shape.
+   *
+   * @return its layout, or empty when it is inside none
    */
   public Optional<Layout> perCollarAround() {
     return collarAround().or(this::collaredAround);
@@ -517,6 +546,8 @@ public record Layout(@NonNull Declaration declaration) {
 
   /**
    * Whether it is a Collar's own part, or redefines one.
+   *
+   * @return true when it is
    */
   public boolean partOfCollar() {
     return collarAround().isPresent() || redefines().stream().anyMatch(Layout::partOfCollar);
@@ -525,6 +556,8 @@ public record Layout(@NonNull Declaration declaration) {
   /**
    * Whether it is one per Collar through what it extends: a Collar's part, or
    * a collared shape.
+   *
+   * @return true when it is
    */
   public boolean oneEach() {
     return supertypes().stream().anyMatch(each -> each.partOfCollar() || each.collaredInLineage() || each.oneEach());
@@ -534,6 +567,8 @@ public record Layout(@NonNull Declaration declaration) {
    * Decides whether it is kept when it says nothing itself: the nearest type
    * it extends that says, else the nearest type it is laid out inside that
    * says, else kept only as part of each Collar.
+   *
+   * @return whether it is kept, and what decided it
    */
   public Kept around() {
     Deque<Layout> pending = new ArrayDeque<>(supertypes());
@@ -581,6 +616,8 @@ public record Layout(@NonNull Declaration declaration) {
    * Collar's name. Otherwise only the last part takes one: each element's in
    * a list (its Collar's, for {@code Of<@Collared F>}), and the one node there
    * in a File or Folder.
+   *
+   * @return its own path, empty when it keeps a redefined shape's
    */
   public Path path() {
     List<String> written = written();
@@ -604,6 +641,9 @@ public record Layout(@NonNull Declaration declaration) {
 
   /**
    * Finds the nearest type it is laid out inside that passes a test.
+   *
+   * @param test the test
+   * @return its layout, or empty when none passes
    */
   private Optional<Layout> outer(Predicate<Layout> test) {
     Optional<Layout> outer = enclosing();

@@ -1,6 +1,6 @@
 /**
  * Runtime families, and the files their releases carry. A {@link Distribution}
- * is a family, such as the vanilla game, a mod loader, or a plugin server: an
+ * is a family, such as the game as published, or a server loading add-ons: an
  * interface a module registers by its {@link Identity}, never
  * instantiated, related to others by what it extends, such as the base every
  * distribution of a game extends, which gives them the shapes they share. A

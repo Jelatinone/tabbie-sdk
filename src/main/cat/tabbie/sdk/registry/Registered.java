@@ -19,19 +19,19 @@ import java.lang.annotation.Target;
  *
  * <p>
  * A distribution is registered by its identifier, such as
- * {@code minecraft-java:paper}, and a type every distribution of a kind
- * extends, such as {@code minecraft-java:launcher} for every Java mod loader,
+ * {@code acme:modded}, and a type every distribution of a kind extends,
+ * such as {@code acme:loader} for every mod loader,
  * is registered the same way, so a declaration can name all of them at once.
  * Names nest as the types do: a distribution goes by its own identifier and by
  * that of every registered type it extends. A Collar kind is registered by
- * its identifier too, such as {@code minecraft-java:world}, which keys the
+ * its identifier too, such as {@code acme:world}, which keys the
  * parameters each Collar keeps.
  *
  * <p>
  * The names users see come from {@link #shown()}: the singular and the plural,
  * or the singular alone, used for both. With none given, the type's simple
- * name split at its capitals is used for both, so {@code ServerProperties} is
- * shown as "Server Properties". No plural is ever derived.
+ * name split at its capitals is used for both, so {@code GameSettings} is
+ * shown as "Game Settings". No plural is ever derived.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -40,7 +40,7 @@ public @interface Registered {
 
   /**
    * Returns the identifier a distribution or a Collar kind is registered by,
-   * such as {@code minecraft-java:paper}, in the form
+   * such as {@code acme:modded}, in the form
    * {@link cat.tabbie.sdk.catalog.Identity#parse(String)} parses. A family
    * names none.
    *

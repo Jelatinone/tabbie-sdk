@@ -104,6 +104,12 @@ public @interface Parameter {
    */
   final class Check implements Rule {
 
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
+
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
       return parameters(declaration);
@@ -187,6 +193,9 @@ public @interface Parameter {
      * lone one names no key, since it is kept under the parameter's; an
      * override takes its key and bounds from the original; and no two share a
      * key.
+     *
+     * @param declaration the declaration
+     * @return every refusal, empty when it passes
      */
     private static Stream<Reason.Declaration> parameters(Declaration declaration) {
       Declaration.Type type = declaration.type();
@@ -289,6 +298,12 @@ public @interface Parameter {
     /**
      * A parameter, or a record's field, has a type a parameter can be, and is
      * bounded only as a number, the right way round.
+     *
+     * @param at        the parameter or field, as a refusal names it
+     * @param parameter the parameter or field, as declared
+     * @param file      whether it is kept in a file, which keeps no lists
+     * @param within    whether it is a record's field, which holds no bundle
+     * @return every refusal, empty when it passes
      */
     private static List<Reason.Declaration> field(String at, Declaration.Parameter parameter, boolean file,
         boolean within) {
@@ -308,6 +323,10 @@ public @interface Parameter {
 
     /**
      * Refuses the first key two parameters share.
+     *
+     * @param name the declaration, as a refusal names it
+     * @param keys the names declaring each key
+     * @return the refusal, or empty when no two share a key
      */
     private static Optional<Reason.Declaration> repeated(String name, Map<String, List<String>> keys) {
       return keys.entrySet().stream()

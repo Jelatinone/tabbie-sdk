@@ -30,7 +30,7 @@ import lombok.experimental.FieldDefaults;
 
 /**
  * A file of keys and values in Java's {@code .properties} syntax, such as a
- * game server's {@code server.properties}: comments, blank lines,
+ * game server's keyed settings file: comments, blank lines,
  * continuation lines, and keys separated from values by {@code =},
  * {@code :} or space, with escapes read as {@code java.util.Properties}
  * reads them. It keeps the file's text as it is, so writing keys back changes
@@ -66,6 +66,14 @@ public final class Properties extends Form {
   private record Entry(String key, String value, int start, int end) {
   }
 
+  /**
+   * Makes a properties file from what it was read from.
+   *
+   * @param shape   the file it was read from
+   * @param charset the charset its text is in
+   * @param text    its text, as read
+   * @param entries each key's line in the text
+   */
   private Properties(Shape shape, Charset charset, String text, List<Entry> entries) {
     super(shape);
     this.charset = charset;
@@ -194,6 +202,9 @@ public final class Properties extends Form {
   /**
    * Writes a value as this file keeps it: text as it is, an enum by its
    * lower-cased name, and anything else as Java writes it.
+   *
+   * @param value the value
+   * @return the value as text
    */
   private static String text(Object value) {
     return value instanceof Enum<?> constant ? constant.name().toLowerCase(Locale.ROOT) : String.valueOf(value);
@@ -202,11 +213,15 @@ public final class Properties extends Form {
   /**
    * Reads one value as a type a parameter may be.
    *
+   * @param type the type to read it as
+   * @param text the value as written
+   * @param key  its key, as a message names it
+   * @return the value, of that type
    * @throws NumberFormatException    when a number cannot be read
    * @throws IllegalStateException    when the text is no constant of an enum,
    *                                  or neither true nor false for a boolean
-   * @throws IllegalArgumentException when the type is not one a file keeps
-   *                                  as text
+   * @throws IllegalArgumentException when the type is not one a file keeps as
+   *                                  text
    */
   private static Object parse(Class<?> type, String text, String key) {
     if (type == String.class) {
@@ -255,6 +270,10 @@ public final class Properties extends Form {
    * Writes one key and value as one line, escaped as
    * {@code java.util.Properties} escapes them: in ISO-8859-1, every character
    * outside it as a Unicode escape.
+   *
+   * @param key   the key
+   * @param value the value, as text
+   * @return the line, without its line break
    */
   private String line(String key, String value) {
     java.util.Properties single = new java.util.Properties();
@@ -279,19 +298,24 @@ public final class Properties extends Form {
   /**
    * Finds every key's line in the text: each logical line, joined across
    * continuation lines, that is neither blank nor a comment.
+   *
+   * @param shape the file, as a refusal names it
+   * @param text  the file's text
+   * @return the keys' lines, in order
+   * @throws Refusal when a line can't be read
    */
   private static List<Entry> entries(Shape shape, String text) throws Refusal {
     List<Entry> entries = new ArrayList<>();
     int position = 0;
     while (position < text.length()) {
       int start = position;
-      int end = end(text, position);
+      int end = lineEnd(text, position);
       String first = text.substring(position, end).stripLeading();
       boolean comment = first.isEmpty() || first.startsWith("#") || first.startsWith("!");
-      position = after(text, end);
+      position = nextLine(text, end);
       while (!comment && continues(text.substring(start, end)) && position < text.length()) {
-        end = end(text, position);
-        position = after(text, end);
+        end = lineEnd(text, position);
+        position = nextLine(text, end);
       }
       if (!comment) {
         entries.add(entry(shape, text, start, end));
@@ -302,6 +326,13 @@ public final class Properties extends Form {
 
   /**
    * Reads one key's logical line as {@code java.util.Properties} reads it.
+   *
+   * @param shape the file, as a refusal names it
+   * @param text  the file's text
+   * @param start where the line starts
+   * @param end   where it ends, past its continuation lines
+   * @return the key's line
+   * @throws Refusal when the line can't be read
    */
   private static Entry entry(Shape shape, String text, int start, int end) throws Refusal {
     String line = text.substring(start, end);
@@ -319,8 +350,12 @@ public final class Properties extends Form {
   /**
    * Finds where the physical line starting at a position ends, before its
    * line break.
+   *
+   * @param text     the file's text
+   * @param position where the line starts
+   * @return where its line break is, or the text's end
    */
-  private static int end(String text, int position) {
+  private static int lineEnd(String text, int position) {
     int end = position;
     while (end < text.length() && text.charAt(end) != '\n' && text.charAt(end) != '\r') {
       end++;
@@ -330,8 +365,12 @@ public final class Properties extends Form {
 
   /**
    * Finds where the next physical line starts, past a line break.
+   *
+   * @param text the file's text
+   * @param end  where a line ends, at its line break
+   * @return where the next line starts, or the text's end
    */
-  private static int after(String text, int end) {
+  private static int nextLine(String text, int end) {
     int next = end;
     if (next < text.length() && text.charAt(next) == '\r') {
       next++;
@@ -345,6 +384,9 @@ public final class Properties extends Form {
   /**
    * Whether a line continues on the next: it ends in an odd number of
    * backslashes.
+   *
+   * @param line the line, without its line break
+   * @return true when it does
    */
   private static boolean continues(String line) {
     int backslashes = 0;

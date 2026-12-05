@@ -71,10 +71,10 @@ public @interface Start {
      *
      * @param execution what core runs
      * @param ready     a regular expression an output line contains a match of
-     *                  once the game is up, when the start's {@link After} hooks
-     *                  run
-     * @param grace     how long core waits, once it asks the game to stop, before
-     *                  it ends the process
+     *                  once the game is up, when the start's {@link After}
+     *                  hooks run
+     * @param grace     how long core waits, once it asks the game to stop,
+     *                  before it ends the process
      */
     record Managed(@NonNull Execution execution, @NonNull String ready, @NonNull Duration grace) implements Running {
 

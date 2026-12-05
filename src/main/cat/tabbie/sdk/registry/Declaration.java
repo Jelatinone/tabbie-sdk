@@ -27,11 +27,11 @@ import lombok.NonNull;
 /**
  * How one declared type is read, worked out once for both readers: the
  * processor while a module compiles, and the registry when it loads one. Each
- * reader adapts what it sees to a {@link Type}, and what every declaration
- * may say is written here: its parameters, the records it keeps and where,
- * its outfits, and when it applies. How a shape is laid out is
- * {@link Layout}'s. The {@link Rule rules} read declarations too, so both readers
- * refuse the same declarations with the same messages.
+ * reader adapts what it sees to a {@link Type}, and what every declaration may
+ * say is written here: its parameters, the records it keeps and where, its
+ * outfits, and when it applies. How a shape is laid out is {@link Layout}'s.
+ * The {@link Rule rules} read declarations too, so both readers refuse the same
+ * declarations with the same messages.
  *
  * <p>
  * A declaration is not a place in a Cat: a shape's path may hold
@@ -94,7 +94,7 @@ public record Declaration(@NonNull Type type) {
      * @return its values, or empty when it is not written there
      */
     default Optional<Values> annotation(@NonNull Class<? extends Annotation> annotation) {
-      return annotations().stream().filter(each -> each.type().named(annotation)).findFirst();
+      return annotations().stream().filter(each -> each.type().isExactly(annotation)).findFirst();
     }
 
     /**
@@ -138,7 +138,7 @@ public record Declaration(@NonNull Type type) {
     /**
      * Returns its simple name.
      *
-     * @return the name, such as {@code Jars}
+     * @return the name, such as {@code Archives}
      */
     @NonNull
     String name();
@@ -166,7 +166,7 @@ public record Declaration(@NonNull Type type) {
     /**
      * Returns its name within the types enclosing it.
      *
-     * @return the name, such as {@code Plugin.Plugins.Jars}
+     * @return the name, such as {@code Addon.Addons.Archives}
      */
     @NonNull
     String display();
@@ -175,7 +175,7 @@ public record Declaration(@NonNull Type type) {
      * Returns its canonical name.
      *
      * @return the name, such as
-     *         {@code cat.tabbie.minecraft.content.Plugin.Plugins.Jars}
+     *         {@code acme.content.Addon.Addons.Archives}
      */
     @NonNull
     String qualified();
@@ -293,7 +293,7 @@ public record Declaration(@NonNull Type type) {
      * @param type the type
      * @return true when it is that type itself
      */
-    default boolean named(@NonNull Class<?> type) {
+    default boolean isExactly(@NonNull Class<?> type) {
       return qualified().equals(type.getCanonicalName());
     }
 
@@ -480,6 +480,9 @@ public record Declaration(@NonNull Type type) {
     /**
      * Writes a bound as a message shows it: a whole number without a
      * fraction.
+     *
+     * @param bound the bound
+     * @return the bound as text
      */
     private static String shown(double bound) {
       return bound == Math.rint(bound) && Math.abs(bound) < 1e15 ? String.valueOf((long) bound) : String.valueOf(bound);
@@ -699,7 +702,7 @@ public record Declaration(@NonNull Type type) {
    * @return true when it is a {@link Coat.Outfit}
    */
   public boolean outfit() {
-    return type.is(Coat.Outfit.class) && !type.named(Coat.Outfit.class);
+    return type.is(Coat.Outfit.class) && !type.isExactly(Coat.Outfit.class);
   }
 
   /**
@@ -709,7 +712,7 @@ public record Declaration(@NonNull Type type) {
    * written in. A redefinition's parameters are kept with those of the type
    * it redefines, under that type's key.
    *
-   * @return the key, such as {@code minecraft-java:base/server-properties},
+   * @return the key, such as {@code acme:base/settings},
    *         or empty when it keeps nothing, or no registered type is around it
    */
   public Optional<String> key() {
@@ -773,6 +776,8 @@ public record Declaration(@NonNull Type type) {
    * Returns the declaration whose record its parameters are kept in: for a
    * redefinition, that of the type it redefines that declares or inherits
    * parameters, and otherwise itself.
+   *
+   * @return the declaration holding its parameters
    */
   private Declaration holder() {
     return new Layout(this).redefines().stream()

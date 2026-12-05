@@ -4,7 +4,7 @@ package cat.tabbie.sdk.target;
 /**
  * Physical runtime being managed. A client may host an integrated logical
  * server; that does not turn it into a dedicated server. World bindings and
- * resource-pack delivery are separate installation concerns.
+ * add-on delivery are separate installation concerns.
  */
 public enum Environment {
 

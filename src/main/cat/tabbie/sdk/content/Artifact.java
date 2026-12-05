@@ -25,7 +25,7 @@ import lombok.NonNull;
  * <p>
  * Every interface or class extending this one that a module
  * {@link cat.tabbie.sdk.registry.Registered registers} is a content family,
- * such as mods or datapacks.
+ * such as a game's add-ons or its data packs.
  */
 public interface Artifact extends Release.Payload {
 
@@ -132,6 +132,9 @@ public interface Artifact extends Release.Payload {
   /**
    * Selects the coordinates of one kind of relation, such as
    * {@code Relation.Required.class}.
+   *
+   * @param kind the kind of relation
+   * @return the coordinates, empty when it has none of that kind
    */
   private Set<Coordinate> coordinates(Class<? extends Relation> kind) {
     return relations().stream()

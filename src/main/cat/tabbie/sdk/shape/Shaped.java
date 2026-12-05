@@ -259,6 +259,12 @@ public @interface Shaped {
    */
   final class Check implements Rule {
 
+    /**
+     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     */
+    public Check() {
+    }
+
     @Override
     public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
       return Stream.of(marker(declaration).stream(), names(declaration), elements(declaration).stream())
@@ -269,6 +275,9 @@ public @interface Shaped {
      * Every redefinition says so with {@code @Shaped}, bare where it stays; a
      * bare {@code @Shaped} only on a redefinition; and one changing nothing
      * says nothing.
+     *
+     * @param declaration the declaration
+     * @return the refusal, or empty when it passes
      */
     private static Optional<Reason.Declaration> marker(Declaration declaration) {
       String name = declaration.type().display();
@@ -293,6 +302,9 @@ public @interface Shaped {
     /**
      * A path of plain names, each {@code %s} where it means something, and the
      * form's extensions; and a collared shape names its own path.
+     *
+     * @param declaration the declaration
+     * @return every refusal, empty when it passes
      */
     private static Stream<Reason.Declaration> names(Declaration declaration) {
       if (new Layout(declaration).written().isEmpty()) {
@@ -309,6 +321,9 @@ public @interface Shaped {
     /**
      * Each part one plain name, inside where the shape is declared, with no
      * {@code %} format but {@code %s}.
+     *
+     * @param declaration the declaration
+     * @return the refusal, or empty when it passes
      */
     private static Optional<Reason.Declaration> parts(Declaration declaration) {
       String name = declaration.type().display();
@@ -333,6 +348,9 @@ public @interface Shaped {
     /**
      * A Collar's part given a path of its own says {@code @Collared}, so its
      * {@code %s} reads as the Collar's name.
+     *
+     * @param declaration the declaration
+     * @return the refusal, or empty when it passes
      */
     private static Optional<Reason.Declaration> unsaid(Declaration declaration) {
       return new Layout(declaration).redefines().stream()
@@ -345,6 +363,9 @@ public @interface Shaped {
      * Each {@code %s} where it means something: one in the last part, two on a
      * collared list, the Collar's name on a collared node, and none in what is
      * one per Collar already.
+     *
+     * @param declaration the declaration
+     * @return the refusal, or empty when it passes
      */
     private static Optional<Reason.Declaration> wildcards(Declaration declaration) {
       String name = declaration.type().display();
@@ -388,6 +409,9 @@ public @interface Shaped {
     /**
      * A file named without the extension its form adds, and a strict extension
      * the form reads.
+     *
+     * @param declaration the declaration
+     * @return every refusal, empty when it passes
      */
     private static Stream<Reason.Declaration> extensions(Declaration declaration) {
       List<String> extensions = new Layout(declaration).extensions();
@@ -418,6 +442,9 @@ public @interface Shaped {
      * What a shape reads is a form or a Collar; {@code Of<@Collared F>} only on
      * a list, outside what is one per Collar already; and a folder read as a
      * Collar says how it is one per Collar.
+     *
+     * @param declaration the declaration
+     * @return the refusal, or empty when it passes
      */
     private static Optional<Reason.Declaration> elements(Declaration declaration) {
       String name = declaration.type().display();
@@ -439,6 +466,10 @@ public @interface Shaped {
 
     /**
      * Refuses {@code @Collared} inside what is one per Collar already.
+     *
+     * @param name   the shape, as the refusal names it
+     * @param around what it is inside that is one per Collar already
+     * @return the refusal
      */
     private static Reason.Declaration enclosed(String name, Layout around) {
       return new Refusal.Enclosed(name, around.type().display(), around.collar());

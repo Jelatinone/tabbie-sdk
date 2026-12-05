@@ -136,10 +136,21 @@ public sealed interface Source extends Shape permits Source.File {
       @NonFinal
       volatile boolean closed;
 
+      /**
+       * Makes a lease on a file held in memory.
+       *
+       * @param file the file
+       */
       Held(Source.File file) {
         this.file = file;
       }
 
+      /**
+       * Returns the file's bytes, while the lease is open.
+       *
+       * @return the bytes
+       * @throws IllegalStateException when the lease is closed
+       */
       private byte[] content() {
         if (closed) {
           throw new IllegalStateException("A closed lease cannot be used.");

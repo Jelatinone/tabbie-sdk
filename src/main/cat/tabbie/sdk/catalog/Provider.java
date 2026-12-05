@@ -14,10 +14,10 @@ import lombok.NonNull;
 /**
  * Catalog discovery capability, independent of transport, storage, and content
  * kind. The same contract serves distribution providers (game, loader, and
- * server builds) and addon providers (mods, plugins, resource packs, and
- * similar content). Providers may describe remote, local, cached, or generated
- * content. Implementations return validated immutable declarations and
- * distinguish failed discovery from absent results.
+ * server builds) and addon providers (add-ons of any kind). Providers may
+ * describe remote, local, cached, or generated content. Implementations return
+ * validated immutable declarations and distinguish failed discovery from absent
+ * results.
  *
  * <p>
  * Every catalog item a provider publishes carries {@link Coordinate} minted

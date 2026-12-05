@@ -10,7 +10,7 @@ import lombok.NonNull;
 /**
  * An immutable, provider-published release of one catalog project. The same
  * contract describes distribution releases (a game version, a loader build, a
- * server build) and addon releases (a mod, plugin, or resource pack version).
+ * server build) and addon releases (an add-on's version).
  * Target compatibility, where content goes, and dependency resolution belong
  * to the content type or the implementing release, not to this contract.
  *
@@ -103,8 +103,8 @@ public interface Release<Content> {
   }
 
   /**
-   * Content published as an exact file of a release, such as a mod jar, plugin
-   * jar, resource pack archive, or server jar. Content types that correspond to
+   * Content published as an exact file of a release, such as an add-on's
+   * archive or a server's executable. Content types that correspond to
    * provider files implement this so releases can check payload ownership.
    * Where a payload goes is said by an {@code @Install} shape: its
    * distribution's for a component, its family's for an artifact.

@@ -48,18 +48,35 @@ public record Bytes(@Parameter(min = 0) long count) {
   @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
   public enum Unit {
 
+    /**
+     * One byte.
+     */
     BYTES(1),
 
+    /**
+     * 1024 bytes.
+     */
     KILOBYTES(1L << 10),
 
+    /**
+     * 1024 kilobytes.
+     */
     MEGABYTES(1L << 20),
 
+    /**
+     * 1024 megabytes.
+     */
     GIGABYTES(1L << 30),
 
+    /**
+     * 1024 gigabytes.
+     */
     TERABYTES(1L << 40);
 
     /**
      * How many bytes one is.
+     *
+     * @return how many bytes one is
      */
     long bytes;
   }

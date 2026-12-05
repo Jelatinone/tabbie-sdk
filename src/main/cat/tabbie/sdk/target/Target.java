@@ -10,7 +10,7 @@ import lombok.NonNull;
 
 /**
  * What a Coat runs: a distribution, one of its versions, and the environment
- * it runs in, such as {@code minecraft-java:paper/1.21.4/server}. A target
+ * it runs in, such as {@code acme:modded/2.4.1/server}. A target
  * names its distribution by identifier, so it is plain data; whether the
  * distribution is registered, reads the version and runs in the environment is
  * checked against the {@link Registry} when text becomes a target.
@@ -38,7 +38,7 @@ public record Target(
    * slashes. Targets that {@link #match(Target)} share canonical text.
    *
    * @return canonical target text, such as
-   *         {@code minecraft-java:paper/1.21.4/server}
+   *         {@code acme:modded/2.4.1/server}
    */
   public String canonical() {
     return String.format("%s/%s/%s", distribution, version.id(), environment.name().toLowerCase(Locale.ROOT));
@@ -60,7 +60,7 @@ public record Target(
     String[] parts = canonical.split("/", -1);
     if (parts.length != 3) {
       throw new IllegalArgumentException(String.format(
-          "%s is not target text, such as minecraft-java:paper/1.21.4/server.", canonical));
+          "%s is not target text, such as acme:modded/2.4.1/server.", canonical));
     }
     Identity<Distribution> distribution = Identity.parse(parts[0]);
     if (registry.type(distribution).isEmpty()) {

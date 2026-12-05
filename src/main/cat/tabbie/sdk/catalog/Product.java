@@ -13,7 +13,7 @@ import lombok.NonNull;
 
 /**
  * A provider-owned catalog project publishing releases of one distribution,
- * such as Paper's server builds or Fabric's loader. It mirrors
+ * such as a server project's builds or a mod loader's. It mirrors
  * {@code Addon} for distributions. Implementations supply immutable, non-null
  * collections, a non-blank name, and builds released under this project's
  * coordinates for this project's distribution; {@link #validate} checks these.
@@ -147,11 +147,11 @@ public interface Product {
      * distribution.
      *
      * @throws IllegalArgumentException when publication invariants are
-     *                                  violated, no target is given, a target is
-     *                                  of another distribution or environment,
-     *                                  a component serves a target that is
-     *                                  not a target, or a target is served by no
-     *                                  component
+     *                                  violated, no target is given, a target
+     *                                  is of another distribution or
+     *                                  environment, a component serves a target
+     *                                  that is not a target, or a target is
+     *                                  served by no component
      */
     public Build {
       content = Set.copyOf(content);

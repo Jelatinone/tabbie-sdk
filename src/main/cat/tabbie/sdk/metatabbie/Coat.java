@@ -42,6 +42,12 @@ public interface Coat {
      */
     final class Check implements Rule {
 
+      /**
+       * Makes the rule, as {@link Rule} does, once, by this constructor.
+       */
+      public Check() {
+      }
+
       @Override
       public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
         return outfits(declaration);
@@ -55,6 +61,9 @@ public interface Coat {
        * An outfit is a record in the distribution wearing it, of Collar kinds,
        * or an {@code Optional} or {@code List} of one; and a distribution has
        * one outfit for each side at most.
+       *
+       * @param declaration the declaration
+       * @return every refusal, empty when it passes
        */
       private static Stream<Reason.Declaration> outfits(Declaration declaration) {
         Stream<Reason.Declaration> own = Stream.empty();
@@ -83,6 +92,9 @@ public interface Coat {
       /**
        * Whether a type is something a Cat wears: a Collar kind, or an
        * {@code Optional} or {@code List} of one.
+       *
+       * @param type the type, as written
+       * @return true when it is
        */
       private static boolean worn(Declaration.Use type) {
         if (type.is(Optional.class) || type.is(List.class)) {
@@ -94,6 +106,9 @@ public interface Coat {
       /**
        * Returns the sides an outfit applies to: those its {@code @Applies}
        * names, or every one.
+       *
+       * @param outfit the outfit
+       * @return the sides' names
        */
       private static Set<String> sides(Declaration outfit) {
         return outfit.environments().isEmpty() ? SIDES : Set.copyOf(outfit.environments());

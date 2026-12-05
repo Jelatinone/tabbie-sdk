@@ -9,7 +9,7 @@ import lombok.NonNull;
 /**
  * A language runtime an executable needs, provisioned and located by the
  * executor rather than by the installation. This is separate from the runtime
- * running Tabbie itself: a Minecraft server may need an older or newer Java
+ * running Tabbie itself: a game server may need an older or newer Java
  * than Tabbie does.
  */
 public sealed interface Toolchain permits Toolchain.Java {

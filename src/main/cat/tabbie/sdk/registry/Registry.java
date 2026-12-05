@@ -57,10 +57,10 @@ import lombok.experimental.FieldDefaults;
  *
  * <p>
  * Each registered type, and every type nested in it, is read as a
- * {@link Declaration} and checked by the SDK's {@link Rule rules}, as the processor
- * checks it while the module compiles, so a module compiled without the
- * processor meets the same rules. The shapes say where each family's content
- * goes, so the registry answers which families
+ * {@link Declaration} and checked by the SDK's {@link Rule rules}, as the
+ * processor checks it while the module compiles, so a module compiled without
+ * the processor meets the same rules. The shapes say where each family's
+ * content goes, so the registry answers which families
  * {@link #supports(Identity, Environment, Class) install} where, and
  * {@link #check(Product.Build) checks} a release has a shape taking what it
  * holds.
@@ -112,24 +112,23 @@ public record Registry(
    * @param registrations registrations, in the order they were found
    * @return the registry
    * @throws Violation with a {@link Reason.Declaration} when a type the
-   *                   registry reads breaks one of the SDK's {@link Rule rules},
-   *                   or names in {@code @Applies(to)} a distribution no
-   *                   module registers, or a parameter's default lies
-   *                   outside its bounds, or a {@code @Catalog} names a type
-   *                   that can't read and order versions, or a bound is one
-   *                   its line can't read, or bounds run backwards; with
-   *                   {@link Reason.Registry.Duplicate} when a type is
-   *                   registered twice, two distributions share an
-   *                   identifier, two catalogs are equally near a
-   *                   distribution, or two records share a key; with
+   *                   registry reads breaks one of the SDK's
+   *                   {@link Rule rules}, or names in {@code @Applies(to)} a
+   *                   distribution no module registers, or a parameter's
+   *                   default lies outside its bounds, or a {@code @Catalog}
+   *                   names a type that can't read and order versions, or a
+   *                   bound is one its line can't read, or bounds run
+   *                   backwards; with {@link Reason.Registry.Duplicate} when a
+   *                   type is registered twice, two distributions share an
+   *                   identifier, two catalogs are equally near a distribution,
+   *                   or two records share a key; with
    *                   {@link Reason.Registry.Unregistered} when a registered
    *                   type is of neither kind, a distribution is not an
    *                   interface, or its identifier is not one; with
    *                   {@link Reason.Registry.Unreachable} when a parameter's
    *                   default cannot be called; and with
    *                   {@link Reason.Registry.Unaligned} when a region bounds
-   *                   versions in a line a distribution it names doesn't
-   *                   read
+   *                   versions in a line a distribution it names doesn't read
    */
   public static Registry of(@NonNull List<Registration> registrations) {
     Reading reading = new Reading();
@@ -406,6 +405,9 @@ public record Registry(
   /**
    * Finds the family or distribution a type belongs to: itself, or the
    * nearest type it is written in, that the registry registered.
+   *
+   * @param type the type
+   * @return the owner, or empty when the registry registered none
    */
   private Optional<Class<?>> owner(Class<?> type) {
     return Stream.<Class<?>>iterate(type, Objects::nonNull, Class::getEnclosingClass)
@@ -415,6 +417,9 @@ public record Registry(
 
   /**
    * Finds the kind a type is a type of: the first of the kinds it extends.
+   *
+   * @param type the type
+   * @return the kind, or empty when it extends none
    */
   private static Optional<Class<?>> kind(Class<?> type) {
     return KINDS.stream()
@@ -424,6 +429,9 @@ public record Registry(
 
   /**
    * Lists a type's direct supertypes.
+   *
+   * @param type the type
+   * @return its superclass, if any, then its interfaces
    */
   private static Stream<Class<?>> supertypes(Class<?> type) {
     return Stream.concat(Stream.ofNullable(type.getSuperclass()), Stream.of(type.getInterfaces()));
@@ -469,6 +477,9 @@ public record Registry(
    * Finds the nearest type up a type's ancestry, itself first, that a test
    * holds for, nearer meaning fewer steps up what it extends.
    *
+   * @param type the type
+   * @param test the test
+   * @return the nearest type it holds for, or empty when none
    * @throws Violation with {@link Reason.Registry.Duplicate} when two types at
    *                   the nearest distance hold it
    */
@@ -498,6 +509,9 @@ public record Registry(
   /**
    * Lists a type and every type it extends that is a distribution, nearest
    * first.
+   *
+   * @param type the type
+   * @return the type, then each distribution it extends
    */
   private static List<Class<?>> ancestry(Class<?> type) {
     Set<Class<?>> found = new LinkedHashSet<>();
@@ -529,6 +543,8 @@ public record Registry(
     /**
      * Reads one listed type: its registration, and its declaration and those
      * of the types nested in it.
+     *
+     * @param type the listed type
      */
     void read(Class<?> type) {
       Optional.ofNullable(type.getAnnotation(Registered.class)).ifPresent(registered -> register(type,
@@ -538,6 +554,9 @@ public record Registry(
 
     /**
      * Checks what was read together, and makes the registry.
+     *
+     * @param registrations the registrations read
+     * @return the registry
      */
     Registry registry(List<Registration> registrations) {
       Map<Class<?>, Class<? extends Version<?>>> lines = new LinkedHashMap<>();
@@ -570,6 +589,9 @@ public record Registry(
     /**
      * Registers one type as a type of its kind, and a distribution or a Collar
      * kind by its identifier too.
+     *
+     * @param type the registered type
+     * @param id   the identifier its {@code @Registered} names
      */
     private void register(Class<?> type, String id) {
       Class<?> kind = kind(type).orElseThrow(() -> new Violation(new Reason.Registry.Unregistered(type.getName())));
@@ -604,6 +626,8 @@ public record Registry(
     /**
      * Reads a type, and every type nested in it, as declarations, checking
      * each by the SDK's rules.
+     *
+     * @param type the type
      */
     private void declare(Class<?> type) {
       if (declarations.containsKey(type)) {
