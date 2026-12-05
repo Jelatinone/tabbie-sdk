@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+import cat.tabbie.sdk.moment.Hook;
+import cat.tabbie.sdk.moment.Verb;
 import cat.tabbie.sdk.platform.Execution;
 import lombok.NonNull;
 
@@ -24,6 +26,7 @@ import lombok.NonNull;
  * is the only one running.
  */
 @Documented
+@Verb(returns = Start.Running.class)
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
 public @interface Start {
@@ -37,6 +40,7 @@ public @interface Start {
    * extending its own, so overriding one is refused.
    */
   @Documented
+  @Hook
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
   @interface Before {
@@ -50,6 +54,7 @@ public @interface Start {
    * real Cat.
    */
   @Documented
+  @Hook
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
   @interface After {

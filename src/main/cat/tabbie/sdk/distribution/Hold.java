@@ -6,6 +6,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import cat.tabbie.sdk.moment.Verb;
+
 /**
  * Holds a running Cat's saving, so its files can be copied whole: a default
  * method of a distribution that talks to the game, such as Java's
@@ -16,6 +18,7 @@ import java.lang.annotation.Target;
  * distribution uses, and a distribution declares one at most.
  */
 @Documented
+@Verb(returns = Hold.Held.class)
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
 public @interface Hold {

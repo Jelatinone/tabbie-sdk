@@ -31,10 +31,8 @@ import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.distribution.Start;
-import cat.tabbie.sdk.distribution.Stop;
-import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.metatabbie.Collar;
+import cat.tabbie.sdk.moment.Hook;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registration;
 import cat.tabbie.sdk.target.Version;
@@ -177,7 +175,7 @@ public final class RegistrationProcessor extends Processor {
                   && constructor.getParameters().size() == 1
                   && types.isSameType(constructor.getParameters().getFirst().asType(), string.asType()));
           if (!ordered || !reads) {
-            error(type, "%s", new Reason.Declaration.Unordered(new Compiled(type, elements, types).display(),
+            error(type, "%s", new Catalog.Refusal.Unordered(new Compiled(type, elements, types).display(),
                 types.asElement(line).getSimpleName().toString()).message());
           }
         });
@@ -224,8 +222,7 @@ public final class RegistrationProcessor extends Processor {
     nested(round.getRootElements()).forEach(type -> ElementFilter.methodsIn(type.getEnclosedElements()).stream()
         .filter(method -> method.getReturnType().getKind() == TypeKind.BOOLEAN)
         .map(method -> new Compiled.Defined(method, elements, types))
-        .filter(method -> method.has(Start.Before.class.getCanonicalName())
-            || method.has(Start.After.class.getCanonicalName()) || method.has(Stop.After.class.getCanonicalName()))
+        .filter(method -> !method.marked(Hook.class).isEmpty())
         .forEach(method -> method.statement().ifPresent(statement -> statements.put(String.format("%s#%s",
             elements.getBinaryName(type), method.name()), statement))));
     if (statements.isEmpty()) {

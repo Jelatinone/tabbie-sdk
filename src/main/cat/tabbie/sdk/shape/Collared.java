@@ -6,6 +6,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import cat.tabbie.sdk.registry.Ruled;
+
 /**
  * Makes a shape one per Collar, for the type written right after it, as Java
  * reads a type annotation:
@@ -24,5 +26,6 @@ import java.lang.annotation.Target;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.TYPE, ElementType.TYPE_USE})
+@Ruled(Shaped.Check.class)
 public @interface Collared {
 }

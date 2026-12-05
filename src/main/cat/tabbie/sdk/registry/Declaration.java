@@ -1,7 +1,8 @@
 package cat.tabbie.sdk.registry;
 
+import java.lang.annotation.Annotation;
+import java.lang.invoke.MethodType;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
@@ -11,35 +12,26 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Stream;
 
-import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.metatabbie.Collar;
 import cat.tabbie.sdk.metatabbie.Home;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.moment.Change;
-import cat.tabbie.sdk.moment.Install;
-import cat.tabbie.sdk.shape.Collared;
-import cat.tabbie.sdk.shape.Shaped;
-import cat.tabbie.sdk.shape.Tracked;
+import cat.tabbie.sdk.shape.Layout;
 import cat.tabbie.sdk.shape.Untracked;
 import cat.tabbie.sdk.target.Applies;
-import lombok.AccessLevel;
-import lombok.AllArgsConstructor;
 import lombok.NonNull;
-import lombok.experimental.FieldDefaults;
 
 /**
  * How one declared type is read, worked out once for both readers: the
  * processor while a module compiles, and the registry when it loads one. Each
- * reader adapts what it sees to a {@link Type}, and everything else is written
- * here: a shape's kind, its path and what each {@code %s} in it stands for,
- * how it is one per Collar, whether it is kept, and when it applies. The
- * {@link Rules} read declarations too, so both readers refuse the same
- * declarations with the same messages.
+ * reader adapts what it sees to a {@link Type}, and what every declaration
+ * may say is written here: its parameters, the records it keeps and where,
+ * its outfits, and when it applies. How a shape is laid out is
+ * {@link Layout}'s. The {@link Rule rules} read declarations too, so both readers
+ * refuse the same declarations with the same messages.
  *
  * <p>
  * A declaration is not a place in a Cat: a shape's path may hold
@@ -49,238 +41,6 @@ import lombok.experimental.FieldDefaults;
  * @param type the declared type, as a reader sees it
  */
 public record Declaration(@NonNull Type type) {
-
-  private static final String SHAPED = Shaped.class.getCanonicalName();
-
-  private static final String COLLARED = Collared.class.getCanonicalName();
-
-  private static final String TRACKED = Tracked.class.getCanonicalName();
-
-  private static final String UNTRACKED = Untracked.class.getCanonicalName();
-
-  private static final String INSTALL = Install.class.getCanonicalName();
-
-  private static final String APPLIES = Applies.class.getCanonicalName();
-
-  private static final String HOME = Home.class.getCanonicalName();
-
-  private static final String CHANGE_AFTER = Change.After.class.getCanonicalName();
-
-  private static final String APPLIES_LIST = Applies.List.class.getCanonicalName();
-
-  private static final String EXTENSION = Form.Extension.class.getCanonicalName();
-
-  private static final String COLLAR = Collar.class.getCanonicalName();
-
-  private static final String DISTRIBUTION = Distribution.class.getCanonicalName();
-
-  private static final String REGISTERED = Registered.class.getCanonicalName();
-
-  private static final String METATABBIE = Metatabbie.class.getCanonicalName();
-
-  private static final String PARAMETER = cat.tabbie.sdk.metatabbie.Parameter.class.getCanonicalName();
-
-  private static final String OUTFIT = Coat.Outfit.class.getCanonicalName();
-
-  /**
-   * The four kinds of shape, by the interface each extends, and the one each
-   * extends to be read in a form.
-   */
-  @AllArgsConstructor
-  @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
-  public enum Kind {
-
-    /**
-     * One file.
-     */
-    FILE(Shaped.File.class, Shaped.File.Of.class),
-
-    /**
-     * One folder.
-     */
-    FOLDER(Shaped.Folder.class, Shaped.Folder.Of.class),
-
-    /**
-     * Every file its {@code %s} matches.
-     */
-    FILES(Shaped.Files.class, Shaped.Files.Of.class),
-
-    /**
-     * Every folder its {@code %s} matches.
-     */
-    FOLDERS(Shaped.Folders.class, Shaped.Folders.Of.class);
-
-    Class<?> type;
-
-    Class<?> read;
-
-    /**
-     * Whether a type is one of the kinds read in a form, the {@code Of} each
-     * kind nests.
-     *
-     * @param qualified the type's canonical name
-     * @return true when it is a kind's {@code Of}
-     */
-    public static boolean reads(@NonNull String qualified) {
-      return Stream.of(values()).anyMatch(kind -> kind.read.getCanonicalName().equals(qualified));
-    }
-
-    /**
-     * Whether a shape of this kind holds many nodes.
-     *
-     * @return true for Files and Folders
-     */
-    public boolean many() {
-      return this == FILES || this == FOLDERS;
-    }
-
-    /**
-     * Whether a shape of this kind is a folder.
-     *
-     * @return true for Folder and Folders
-     */
-    public boolean folder() {
-      return this == FOLDER || this == FOLDERS;
-    }
-
-    /**
-     * Names one node of this kind.
-     *
-     * @return {@code folder} for Folder and Folders, {@code file} otherwise
-     */
-    public String noun() {
-      return folder() ? "folder" : "file";
-    }
-
-    /**
-     * Names the kind as an author writes it.
-     *
-     * @return the kind, such as {@code Shaped.Files}
-     */
-    public String shown() {
-      return String.format("Shaped.%s", type.getSimpleName());
-    }
-  }
-
-  /**
-   * What a {@code %s} in a path stands for.
-   */
-  public enum Stands {
-
-    /**
-     * The one node there, whatever it is called.
-     */
-    ONE,
-
-    /**
-     * Each element's name, in a shape holding many.
-     */
-    EACH,
-
-    /**
-     * The Collar's name.
-     */
-    COLLAR
-  }
-
-  /**
-   * How a place is one per Collar.
-   */
-  public enum Collaring {
-
-    /**
-     * Not at all: the Cat's, or its Coat's.
-     */
-    NONE,
-
-    /**
-     * {@code @Collared} on one node: one node per Collar.
-     */
-    NODE,
-
-    /**
-     * {@code @Collared} on a list: one whole list per Collar.
-     */
-    LIST,
-
-    /**
-     * {@code Of<@Collared F>}: each element a different Collar's.
-     */
-    EACH,
-
-    /**
-     * Inside a Collar or a collared shape, or redefining such a part: part of
-     * each Collar as it is.
-     */
-    PART
-  }
-
-  /**
-   * One part of a path, and what its {@code %s} stands for.
-   *
-   * @param text   the part as written, such as {@code %s_nether}
-   * @param stands what its {@code %s} stands for, or empty for a plain name
-   */
-  public record Segment(@NonNull String text, @NonNull Optional<Stands> stands) {
-
-    /**
-     * Shows the part with its {@code %s} named for what it stands for.
-     *
-     * @return the part, such as <code>{collar}_nether</code>
-     */
-    public String shown() {
-      return stands.map(each -> text.replace("%s", String.format("{%s}", each.name().toLowerCase(Locale.ROOT))))
-          .orElse(text);
-    }
-
-    /**
-     * Counts the {@code %s} in the part.
-     */
-    long wildcards() {
-      return (text.length() - text.replace("%s", "").length()) / 2;
-    }
-  }
-
-  /**
-   * A path as declared: its parts in order, from the root it starts at. It
-   * is not an {@link cat.tabbie.sdk.tree.Address Address}, which is exact,
-   * since a part may hold {@code %s}.
-   *
-   * @param segments the parts, empty for the root itself
-   */
-  public record Path(@NonNull List<Segment> segments) {
-
-    /**
-     * The root itself.
-     */
-    public static final Path ROOT = new Path(List.of());
-
-    /**
-     * Copies the parts.
-     */
-    public Path {
-      segments = List.copyOf(segments);
-    }
-
-    /**
-     * Whether this is the root itself.
-     *
-     * @return true when the path has no parts
-     */
-    public boolean root() {
-      return segments.isEmpty();
-    }
-
-    /**
-     * Shows the path with each {@code %s} named for what it stands for.
-     *
-     * @return the path, such as <code>{collar}_nether/DIM-1</code>, or
-     *         {@code /} for the root
-     */
-    public String shown() {
-      return root() ? "/" : String.join("/", segments.stream().map(Segment::shown).toList());
-    }
-  }
 
   /**
    * Where a record Tabbie keeps is kept, or a type's parameters.
@@ -312,17 +72,6 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
-   * Whether a declaration is kept, and why: what decided it when the
-   * declaration itself says nothing.
-   *
-   * @param kept whether it is kept
-   * @param why  what decided it, as a clause, such as
-   *             {@code it's inside World, which is a Collar}
-   */
-  record Kept(boolean kept, @NonNull String why) {
-  }
-
-  /**
    * A type or a method written in a module, with the annotations written on
    * it, as a reader sees it.
    */
@@ -347,20 +96,40 @@ public record Declaration(@NonNull Type type) {
     /**
      * Returns one annotation written on it.
      *
-     * @param annotation the annotation's canonical name
+     * @param annotation the annotation's type
      * @return its values, or empty when it is not written there
      */
     @NonNull
-    Optional<Values> annotation(@NonNull String annotation);
+    Optional<Values> annotation(@NonNull Class<? extends Annotation> annotation);
 
     /**
      * Whether an annotation is written on it.
      *
-     * @param annotation the annotation's canonical name
+     * @param annotation the annotation's type
      * @return true when it is
      */
-    default boolean has(@NonNull String annotation) {
+    default boolean has(@NonNull Class<? extends Annotation> annotation) {
       return annotation(annotation).isPresent();
+    }
+
+    /**
+     * Returns the types of the annotations written on it.
+     *
+     * @return the annotations' types, in the order they are written
+     */
+    @NonNull
+    List<Type> annotated();
+
+    /**
+     * Returns the annotations written on it whose own type carries a
+     * meta-annotation, such as every hook on a method.
+     *
+     * @param meta the meta-annotation
+     * @return the annotations' types, in the order they are written, empty
+     *         when none carries it
+     */
+    default List<Type> marked(@NonNull Class<? extends Annotation> meta) {
+      return annotated().stream().filter(type -> type.has(meta)).toList();
     }
 
     /**
@@ -371,7 +140,7 @@ public record Declaration(@NonNull Type type) {
      *         has none
      */
     default List<Values> applies() {
-      return Stream.concat(annotation(APPLIES).stream(), annotation(APPLIES_LIST).stream()
+      return Stream.concat(annotation(Applies.class).stream(), annotation(Applies.List.class).stream()
           .flatMap(list -> list.annotations("value").stream()))
           .toList();
     }
@@ -474,12 +243,52 @@ public record Declaration(@NonNull Type type) {
     boolean empty();
 
     /**
-     * Whether it is, or extends, a type.
+     * Whether it is, or extends, a type the SDK or the JDK declares.
+     *
+     * @param type the type
+     * @return true when it is the type or a subtype of it
+     */
+    default boolean is(@NonNull Class<?> type) {
+      return descends(type.getCanonicalName());
+    }
+
+    /**
+     * Whether it is, or extends, another type as a reader sees it.
+     *
+     * @param other the other type
+     * @return true when it is the other or a subtype of it
+     */
+    default boolean is(@NonNull Type other) {
+      return descends(other.qualified());
+    }
+
+    /**
+     * Returns the outermost type it is written in.
+     *
+     * @return that type, itself when it is top-level
+     */
+    default Type outermost() {
+      return enclosing().map(Type::outermost).orElse(this);
+    }
+
+    /**
+     * Whether it is exactly a type, not a subtype of it.
+     *
+     * @param type the type
+     * @return true when it is that type itself
+     */
+    default boolean named(@NonNull Class<?> type) {
+      return qualified().equals(type.getCanonicalName());
+    }
+
+    /**
+     * Whether it is, or extends, a type by its canonical name, walking what it
+     * extends.
      *
      * @param qualified the type's canonical name
      * @return true when it is the type or a subtype of it
      */
-    default boolean is(@NonNull String qualified) {
+    private boolean descends(String qualified) {
       Deque<Type> pending = new ArrayDeque<>(List.of(this));
       Set<String> seen = new HashSet<>();
       while (!pending.isEmpty()) {
@@ -733,55 +542,76 @@ public record Declaration(@NonNull Type type) {
      */
     @NonNull
     List<Use> arguments();
-  }
 
-  /**
-   * Returns its kind.
-   *
-   * @return the kind of shape it is, or empty when it is no shape
-   */
-  public Optional<Kind> kind() {
-    return Stream.of(Kind.values()).filter(kind -> type.is(kind.type.getCanonicalName())).findFirst();
-  }
+    /**
+     * Whether it is written as exactly a type the SDK or the JDK declares,
+     * {@code void} and the primitives included.
+     *
+     * @param type the type
+     * @return true when it is written as that type
+     */
+    default boolean is(@NonNull Class<?> type) {
+      return qualified().equals(type.getCanonicalName());
+    }
 
-  /**
-   * Whether it holds many nodes.
-   *
-   * @return true for Files and Folders
-   */
-  public boolean many() {
-    return kind().filter(Kind::many).isPresent();
-  }
+    /**
+     * Names it as a box names it: a primitive by its wrapper.
+     *
+     * @return the canonical name, such as {@code java.lang.Integer} for
+     *         {@code int}, and its own for any other type
+     */
+    default String boxed() {
+      Class<?> primitive = Class.forPrimitiveName(qualified());
+      return primitive == null ? qualified() : MethodType.methodType(primitive).wrap().returnType().getCanonicalName();
+    }
 
-  /**
-   * Whether it, or a type within it, is laid out or worn: a shape, a type
-   * marked {@code @Shaped} or {@code @Install}, or an outfit.
-   *
-   * @return true when it or a type within it is
-   */
-  public boolean laid() {
-    return kind().isPresent() || type.has(SHAPED) || installed() || outfit()
-        || type.nested().stream().map(Declaration::new).anyMatch(Declaration::laid);
-  }
+    /**
+     * Whether it is a type a parameter, or a record's field, can be: a
+     * string, a number, a boolean or an enum; a record with one field users
+     * set, anywhere its field can be; a bundle, but within none; or, outside
+     * a file, a list of those.
+     *
+     * @param file   whether it is kept in a file, which keeps no lists
+     * @param within whether it is a record's field, which holds no bundle
+     * @return true when it can be
+     */
+    default boolean worded(boolean file, boolean within) {
+      if (plain()) {
+        return true;
+      }
+      if (is(List.class)) {
+        return !file && arguments().size() == 1 && arguments().getFirst().worded(false, within);
+      }
+      Optional<Type> record = type().filter(Type::record);
+      if (record.isPresent() && record.get().fields().size() == 1) {
+        Use lone = record.get().fields().getFirst().type();
+        return lone.plain() || !file && lone.is(List.class) && lone.arguments().size() == 1
+            && lone.arguments().getFirst().plain();
+      }
+      return !within && record.isPresent();
+    }
 
-  /**
-   * Whether {@code @Install} is written on it: the lock's files for its owner
-   * go here.
-   *
-   * @return true when it is
-   */
-  public boolean installed() {
-    return type.has(INSTALL);
-  }
+    /**
+     * Whether it is a string, a number, a boolean or an enum.
+     *
+     * @return true when it is
+     */
+    default boolean plain() {
+      return cat.tabbie.sdk.metatabbie.Parameter.TYPES.stream().anyMatch(this::is)
+          || type().filter(each -> each.is(Enum.class)).isPresent();
+    }
 
-  /**
-   * Whether it is kept: its own {@code @Tracked} or {@code @Untracked}, else
-   * what is around it. Tracking is declared only, like {@code git add}.
-   *
-   * @return true when it is kept
-   */
-  public boolean tracked() {
-    return type.has(TRACKED) || !type.has(UNTRACKED) && around().kept();
+    /**
+     * Whether it is a number a parameter can be: one of the parameters'
+     * types whose box is a {@link Number}.
+     *
+     * @return true when it is
+     */
+    default boolean numeric() {
+      return cat.tabbie.sdk.metatabbie.Parameter.TYPES.stream()
+          .filter(type -> Number.class.isAssignableFrom(MethodType.methodType(type).wrap().returnType()))
+          .anyMatch(this::is);
+    }
   }
 
   /**
@@ -790,7 +620,7 @@ public record Declaration(@NonNull Type type) {
    * @return true when it is a {@link Metatabbie} record
    */
   public boolean metatabbie() {
-    return type.record() && type.is(METATABBIE);
+    return type.record() && type.is(Metatabbie.class);
   }
 
   /**
@@ -806,8 +636,8 @@ public record Declaration(@NonNull Type type) {
       return List.of();
     }
     return type.methods().stream()
-        .filter(method -> !method.has(CHANGE_AFTER))
-        .flatMap(method -> method.annotation(PARAMETER)
+        .filter(method -> !method.has(Change.After.class))
+        .flatMap(method -> method.annotation(cat.tabbie.sdk.metatabbie.Parameter.class)
             .map(written -> Parameter.of(method.name(), method.returns(), written))
             .stream())
         .toList();
@@ -842,7 +672,7 @@ public record Declaration(@NonNull Type type) {
    * @return true when it is a {@link Coat.Outfit}
    */
   public boolean outfit() {
-    return type.is(OUTFIT) && !type.qualified().equals(OUTFIT);
+    return type.is(Coat.Outfit.class) && !type.named(Coat.Outfit.class);
   }
 
   /**
@@ -862,12 +692,12 @@ public record Declaration(@NonNull Type type) {
     Declaration holder = metatabbie() ? this : holder();
     Optional<Type> owner = Optional.empty();
     for (Optional<Type> each = Optional.of(holder.type); each.isPresent(); each = each.get().enclosing()) {
-      if (each.get().annotation(REGISTERED).flatMap(registered -> registered.string("value")).isPresent()) {
+      if (each.get().annotation(Registered.class).flatMap(registered -> registered.string("value")).isPresent()) {
         owner = each;
       }
     }
     return owner.map(found -> {
-      String id = found.annotation(REGISTERED).flatMap(registered -> registered.string("value")).orElseThrow();
+      String id = found.annotation(Registered.class).flatMap(registered -> registered.string("value")).orElseThrow();
       return found.qualified().equals(holder.type.qualified())
           ? id
           : String.format("%s/%s", id, holder.type.name()
@@ -888,14 +718,15 @@ public record Declaration(@NonNull Type type) {
     if (!keeps()) {
       return Optional.empty();
     }
-    if (metatabbie() && type.has(UNTRACKED)) {
+    if (metatabbie() && type.has(Untracked.class)) {
       return Optional.of(Place.BED);
     }
-    if (metatabbie() && type.has(HOME)) {
+    if (metatabbie() && type.has(Home.class)) {
       return Optional.of(Place.HOME);
     }
     Declaration holder = metatabbie() ? this : holder();
-    return Optional.of(holder.type.is(COLLAR) || holder.collared() || holder.collarAround().isPresent()
+    Layout laid = new Layout(holder);
+    return Optional.of(holder.type.is(Collar.class) || laid.collared() || laid.collarAround().isPresent()
         ? Place.COLLAR
         : Place.COAT);
   }
@@ -917,7 +748,8 @@ public record Declaration(@NonNull Type type) {
    * parameters, and otherwise itself.
    */
   private Declaration holder() {
-    return redefines().stream()
+    return new Layout(this).redefines().stream()
+        .map(Layout::declaration)
         .filter(each -> !each.parameters().isEmpty() || !each.inherited().isEmpty())
         .findFirst()
         .map(Declaration::holder)
@@ -939,76 +771,22 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
-   * Returns how it is one per Collar.
+   * Reads a loaded type as a declaration, as the registry does.
    *
-   * @return how, {@link Collaring#NONE} when it is the Cat's
+   * @param type the type, as loaded
+   * @return its declaration
    */
-  public Collaring collaring() {
-    if (collaredInLineage()) {
-      return many() ? Collaring.LIST : Collaring.NODE;
-    }
-    if (eachCollared()) {
-      return Collaring.EACH;
-    }
-    return partOfCollar() || collaredAround().isPresent() ? Collaring.PART : Collaring.NONE;
+  public static Declaration of(@NonNull Class<?> type) {
+    return new Declaration(new Loaded(type));
   }
 
   /**
-   * Returns the Collar it is laid out inside.
+   * Returns the types it extends directly.
    *
-   * @return the Collar, or empty when it is inside none
+   * @return the supertypes, as declarations
    */
-  public Optional<Declaration> collarAround() {
-    return outer(Declaration::collar);
-  }
-
-  /**
-   * Returns its whole path from its root: the path of the shape it is laid
-   * out inside, then its own; for a redefinition keeping its path, the
-   * redefined shape's.
-   *
-   * @return the path from its root, the Cat's or its Collar's
-   */
-  public Path located() {
-    Path own = path();
-    if (own.root()) {
-      return redefines().stream().findFirst().map(Declaration::located).orElse(Path.ROOT);
-    }
-    List<Segment> all = new ArrayList<>(parent().map(Declaration::located).orElse(Path.ROOT).segments());
-    all.addAll(own.segments());
-    return new Path(all);
-  }
-
-  /**
-   * Returns the type it reads: {@code F} in its own {@code Of<F>}, or in that
-   * of a shape it redefines.
-   *
-   * @return the form or Collar, or empty when it reads none
-   */
-  public Optional<Type> form() {
-    return type.of().flatMap(Use::type)
-        .or(() -> supertypes().stream().map(Declaration::form).flatMap(Optional::stream).findFirst());
-  }
-
-  /**
-   * Returns the extensions its form reads, the one Tabbie writes first.
-   *
-   * @return the extensions, empty when its form names none
-   */
-  public List<String> extensions() {
-    return form().flatMap(each -> each.annotation(EXTENSION)).map(each -> each.strings("value")).orElse(List.of());
-  }
-
-  /**
-   * Returns the extension its file has: its own strict one, a redefined
-   * shape's, or its form's first.
-   *
-   * @return the extension without its dot, or empty when it has none
-   */
-  public Optional<String> extension() {
-    return strict()
-        .or(() -> redefines().stream().map(Declaration::extension).flatMap(Optional::stream).findFirst())
-        .or(() -> extensions().stream().findFirst());
+  public List<Declaration> supertypes() {
+    return type.supertypes().stream().map(Declaration::new).toList();
   }
 
   /**
@@ -1017,7 +795,7 @@ public record Declaration(@NonNull Type type) {
    * @return the version, or empty when it names none
    */
   public Optional<String> since() {
-    return type.annotation(APPLIES).flatMap(each -> each.string("since"));
+    return type.annotation(Applies.class).flatMap(each -> each.string("since"));
   }
 
   /**
@@ -1026,7 +804,7 @@ public record Declaration(@NonNull Type type) {
    * @return the version, or empty when it names none
    */
   public Optional<String> before() {
-    return type.annotation(APPLIES).flatMap(each -> each.string("before"));
+    return type.annotation(Applies.class).flatMap(each -> each.string("before"));
   }
 
   /**
@@ -1035,244 +813,6 @@ public record Declaration(@NonNull Type type) {
    * @return the environments' names, empty for every one
    */
   public List<String> environments() {
-    return type.annotation(APPLIES).map(each -> each.strings("environments")).orElse(List.of());
-  }
-
-  /**
-   * Shows what it is, where, and how it is kept, in one line, the same
-   * whichever reader read it, such as
-   * {@code Plugin.Plugins.Jars | files | plugins/{each}.jar | none | installed}.
-   *
-   * @return the summary
-   */
-  public String summary() {
-    List<String> parts = new ArrayList<>();
-    parts.add(type.display());
-    parts.add(kind().map(each -> each.name().toLowerCase(Locale.ROOT)).orElse("-"));
-    String where = located().shown();
-    parts.add(kind().filter(each -> !each.folder()).flatMap(each -> extension())
-        .filter(each -> !located().root())
-        .map(extension -> String.format("%s.%s", where, extension))
-        .orElse(where));
-    parts.add(collaring().name().toLowerCase(Locale.ROOT));
-    parts.add(installed() ? "installed" : tracked() ? "kept" : "scratch");
-    List<String> applies = new ArrayList<>();
-    since().ifPresent(version -> applies.add(String.format("since %s", version)));
-    before().ifPresent(version -> applies.add(String.format("before %s", version)));
-    environments().forEach(each -> applies.add(each.toLowerCase(Locale.ROOT)));
-    if (!applies.isEmpty()) {
-      parts.add(String.join(", ", applies));
-    }
-    return String.join(" | ", parts);
-  }
-
-  /**
-   * Whether {@code @Shaped} is written on it, with a path or bare.
-   */
-  boolean marked() {
-    return type.has(SHAPED);
-  }
-
-  /**
-   * Returns its own path as written, empty when it keeps the path of the
-   * shape it redefines.
-   */
-  List<String> written() {
-    return type.annotation(SHAPED).map(each -> each.strings("value")).orElse(List.of());
-  }
-
-  /**
-   * Returns the strict extension its own {@code @Shaped} asks for.
-   */
-  Optional<String> strict() {
-    return type.annotation(SHAPED).flatMap(each -> each.string("extension"));
-  }
-
-  /**
-   * Whether it has a path: its own, or one it keeps from a shape it
-   * redefines.
-   */
-  boolean placed() {
-    return !written().isEmpty() || supertypes().stream().anyMatch(Declaration::placed);
-  }
-
-  /**
-   * Returns the types it extends directly.
-   */
-  List<Declaration> supertypes() {
-    return type.supertypes().stream().map(Declaration::new).toList();
-  }
-
-  /**
-   * Returns the shapes it redefines: the ones it extends that have a path.
-   */
-  List<Declaration> redefines() {
-    return supertypes().stream().filter(Declaration::placed).toList();
-  }
-
-  /**
-   * Returns the type it is laid out inside: the one {@code @Shaped(in)} names,
-   * or else the one it is written in.
-   */
-  Optional<Declaration> enclosing() {
-    Optional<Type> in = type.annotation(SHAPED)
-        .flatMap(each -> each.types("in").stream().findFirst())
-        .filter(each -> !each.qualified().equals(SHAPED));
-    return in.or(type::enclosing).map(Declaration::new);
-  }
-
-  /**
-   * Returns the shape whose path its own continues: the shape it is laid out
-   * inside. A registered type, a distribution among them, is a root.
-   */
-  Optional<Declaration> parent() {
-    return enclosing().filter(each -> each.kind().isPresent() && !each.type.is(DISTRIBUTION)
-        && !each.type.has(REGISTERED));
-  }
-
-  /**
-   * Whether {@code @Collared} is written on it.
-   */
-  boolean collared() {
-    return type.has(COLLARED);
-  }
-
-  /**
-   * Whether {@code @Collared} is written on it or on a shape it redefines.
-   */
-  boolean collaredInLineage() {
-    return collared() || supertypes().stream().anyMatch(Declaration::collaredInLineage);
-  }
-
-  /**
-   * Whether it reads {@code Of<@Collared F>}, written on it or on a shape it
-   * redefines.
-   */
-  boolean eachCollared() {
-    return type.of().map(Use::collared)
-        .orElseGet(() -> supertypes().stream().anyMatch(Declaration::eachCollared));
-  }
-
-  /**
-   * Whether it is a kind of Collar.
-   */
-  boolean collar() {
-    return type.is(COLLAR);
-  }
-
-  /**
-   * Returns the collared shape it is laid out inside.
-   */
-  Optional<Declaration> collaredAround() {
-    return outer(Declaration::collared);
-  }
-
-  /**
-   * Returns what it is laid out inside that is one per Collar already: a
-   * Collar, or else a collared shape.
-   */
-  Optional<Declaration> perCollarAround() {
-    return collarAround().or(this::collaredAround);
-  }
-
-  /**
-   * Whether it is a Collar's own part, or redefines one.
-   */
-  boolean partOfCollar() {
-    return collarAround().isPresent() || redefines().stream().anyMatch(Declaration::partOfCollar);
-  }
-
-  /**
-   * Whether it is one per Collar through what it extends: a Collar's part, or
-   * a collared shape.
-   */
-  boolean oneEach() {
-    return supertypes().stream().anyMatch(each -> each.partOfCollar() || each.collaredInLineage() || each.oneEach());
-  }
-
-  /**
-   * Decides whether it is kept when it says nothing itself: the nearest type
-   * it extends that says, else the nearest type it is laid out inside that
-   * says, else kept only as part of each Collar.
-   */
-  Kept around() {
-    Deque<Declaration> pending = new ArrayDeque<>(supertypes());
-    Set<String> seen = new HashSet<>();
-    while (!pending.isEmpty()) {
-      Declaration next = pending.removeFirst();
-      if (!seen.add(next.type.qualified())) {
-        continue;
-      }
-      if (next.type.has(TRACKED)) {
-        return new Kept(true, String.format("it extends %s, which is tracked", next.type.display()));
-      }
-      if (next.type.has(UNTRACKED)) {
-        return new Kept(false, String.format("it extends %s, which is untracked", next.type.display()));
-      }
-      pending.addAll(next.supertypes());
-    }
-    Optional<Declaration> outer = enclosing();
-    while (outer.isPresent()) {
-      Declaration each = outer.get();
-      String display = each.type.display();
-      if (each.collar()) {
-        return new Kept(true, String.format("it's inside %s, which is a Collar", display));
-      }
-      if (each.collared()) {
-        return new Kept(true, String.format("it's inside %s, which is collared", display));
-      }
-      if (each.type.has(TRACKED)) {
-        return new Kept(true, String.format("it's inside %s, which is tracked", display));
-      }
-      if (each.type.has(UNTRACKED)) {
-        return new Kept(false, String.format("it's inside %s, which is untracked", display));
-      }
-      outer = each.enclosing();
-    }
-    if (collared() || oneEach() || eachCollared()) {
-      return new Kept(true, "it's part of each Collar");
-    }
-    return new Kept(false, "nothing around it is kept");
-  }
-
-  /**
-   * Returns its own path, each part saying what its {@code %s} stands for.
-   * With {@code @Collared}, every {@code %s} but a list's last is the
-   * Collar's name. Otherwise only the last part takes one: each element's in
-   * a list (its Collar's, for {@code Of<@Collared F>}), and the one node there
-   * in a File or Folder.
-   */
-  Path path() {
-    List<String> written = written();
-    int last = written.size() - 1;
-    boolean collared = collaredInLineage();
-    List<Segment> segments = new ArrayList<>();
-    for (int index = 0; index < written.size(); index++) {
-      String part = written.get(index);
-      Optional<Stands> stands = Optional.empty();
-      if (part.contains("%s")) {
-        if (collared) {
-          stands = Optional.of(!many() || index < last ? Stands.COLLAR : Stands.EACH);
-        } else if (index == last) {
-          stands = Optional.of(!many() ? Stands.ONE : eachCollared() ? Stands.COLLAR : Stands.EACH);
-        }
-      }
-      segments.add(new Segment(part, stands));
-    }
-    return new Path(segments);
-  }
-
-  /**
-   * Finds the nearest type it is laid out inside that passes a test.
-   */
-  private Optional<Declaration> outer(Predicate<Declaration> test) {
-    Optional<Declaration> outer = enclosing();
-    while (outer.isPresent()) {
-      if (test.test(outer.get())) {
-        return outer;
-      }
-      outer = outer.get().enclosing();
-    }
-    return Optional.empty();
+    return type.annotation(Applies.class).map(each -> each.strings("environments")).orElse(List.of());
   }
 }

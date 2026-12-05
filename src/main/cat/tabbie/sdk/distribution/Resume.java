@@ -6,6 +6,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import cat.tabbie.sdk.moment.Verb;
+
 /**
  * Resumes a running Cat's saving after a {@link Hold}: a void default method
  * of a distribution, such as one typing Java's {@code save-on}. It always
@@ -13,6 +15,7 @@ import java.lang.annotation.Target;
  * and a distribution declares one at most.
  */
 @Documented
+@Verb
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
 public @interface Resume {

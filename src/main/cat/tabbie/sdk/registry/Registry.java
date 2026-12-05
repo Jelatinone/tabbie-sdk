@@ -1,12 +1,7 @@
 package cat.tabbie.sdk.registry;
 
 import java.io.IOException;
-import java.lang.reflect.AnnotatedElement;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Proxy;
-import java.lang.reflect.RecordComponent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,6 +29,7 @@ import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
 import cat.tabbie.sdk.metatabbie.Collar;
+import cat.tabbie.sdk.shape.Layout;
 import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Compatibility;
 import cat.tabbie.sdk.target.Environment;
@@ -61,7 +57,7 @@ import lombok.experimental.FieldDefaults;
  *
  * <p>
  * Each registered type, and every type nested in it, is read as a
- * {@link Declaration} and checked by the SDK's {@link Rules}, as the processor
+ * {@link Declaration} and checked by the SDK's {@link Rule rules}, as the processor
  * checks it while the module compiles, so a module compiled without the
  * processor meets the same rules. The shapes say where each family's content
  * goes, so the registry answers which families
@@ -116,7 +112,7 @@ public record Registry(
    * @param registrations registrations, in the order they were found
    * @return the registry
    * @throws Violation with a {@link Reason.Declaration} when a type the
-   *                   registry reads breaks one of the SDK's {@link Rules},
+   *                   registry reads breaks one of the SDK's {@link Rule rules},
    *                   or names in {@code @Applies(to)} a distribution no
    *                   module registers, or a parameter's default lies
    *                   outside its bounds, or a {@code @Catalog} names a type
@@ -299,12 +295,12 @@ public record Registry(
       @NonNull Class<?> family) {
     Set<String> names = names(distribution);
     return declarations.entrySet().stream()
-        .filter(entry -> entry.getValue().installed())
+        .filter(entry -> new Layout(entry.getValue()).installed())
         .filter(entry -> owner(entry.getKey())
             .filter(owner -> owner.isAssignableFrom(family) || family.isAssignableFrom(owner))
             .filter(Artifact.class::isAssignableFrom)
             .isPresent())
-        .anyMatch(entry -> regions(entry.getKey()).stream()
+        .anyMatch(entry -> Applies.Region.read(entry.getKey()).stream()
             .anyMatch(region -> region.appliesTo(names) && region.appliesTo(environment)));
   }
 
@@ -393,12 +389,12 @@ public record Registry(
   public void check(@NonNull Product.Build build) {
     Set<String> names = names(build.distribution());
     boolean installed = declarations.entrySet().stream()
-        .filter(entry -> entry.getValue().installed())
+        .filter(entry -> new Layout(entry.getValue()).installed())
         .filter(entry -> owner(entry.getKey())
             .flatMap(this::id)
             .filter(owner -> names.contains(owner.canonical()))
             .isPresent())
-        .anyMatch(entry -> regions(entry.getKey()).stream()
+        .anyMatch(entry -> Applies.Region.read(entry.getKey()).stream()
             .anyMatch(region -> region.appliesTo(names) && region.appliesTo(build.environment())
                 && build.targets().stream().anyMatch(candidate -> region.bounds().appliesTo(candidate.version()))));
     if (!installed) {
@@ -415,23 +411,6 @@ public record Registry(
     return Stream.<Class<?>>iterate(type, Objects::nonNull, Class::getEnclosingClass)
         .filter(each -> families.contains(each) || id(each).isPresent())
         .findFirst();
-  }
-
-  /**
-   * Reads what the {@code @Applies} declarations a type or method is under say
-   * together: its own, within those of each type it is written in, outwards.
-   */
-  private static Set<Applies.Region> regions(AnnotatedElement element) {
-    Class<?> declaring = element instanceof Method method ? method.getDeclaringClass() : (Class<?>) element;
-    List<List<Applies>> levels = new ArrayList<>(Stream.<Class<?>>iterate(declaring, Objects::nonNull,
-        Class::getEnclosingClass)
-        .map(each -> List.of(each.getAnnotationsByType(Applies.class)))
-        .toList()
-        .reversed());
-    if (element instanceof Method method) {
-      levels.add(List.of(method.getAnnotationsByType(Applies.class)));
-    }
-    return Applies.Region.of(levels);
   }
 
   /**
@@ -464,34 +443,16 @@ public record Registry(
   }
 
   /**
-   * Finds the nearest {@link Catalog} on a declaration or a type around it,
-   * which names the line its {@code @Applies} bounds are read in: a type's
-   * own, then those of the types it is nested in, or for a method, its
-   * type's.
-   *
-   * @param element the type or method
-   * @return the line's version type, empty when none is named
-   */
-  private static Optional<Class<? extends Version<?>>> catalog(AnnotatedElement element) {
-    Class<?> declaring = element instanceof Method method ? method.getDeclaringClass() : (Class<?>) element;
-    return Stream.<Class<?>>iterate(declaring, Objects::nonNull, Class::getEnclosingClass)
-        .map(each -> each.getAnnotation(Catalog.class))
-        .filter(Objects::nonNull)
-        .<Class<? extends Version<?>>>map(Catalog::value)
-        .findFirst();
-  }
-
-  /**
    * Reads the line a type's {@link Catalog} names, checking it can read and
    * order versions: a {@link Version} of itself, with a public constructor
    * taking a version's id.
    *
    * @param declarer the type carrying {@code @Catalog}
    * @return the line's version type
-   * @throws Violation with {@link Reason.Declaration.Unordered} when the type
+   * @throws Violation with {@link Catalog.Refusal.Unordered} when the type
    *                   named can't read and order versions
    */
-  private static Class<? extends Version<?>> lineNamed(Class<?> declarer) {
+  private static Class<? extends Version<?>> lineNamedBy(Class<?> declarer) {
     Class<? extends Version<?>> line = declarer.getAnnotation(Catalog.class).value();
     boolean ordered = Stream.of(line.getGenericInterfaces())
         .anyMatch(each -> each instanceof ParameterizedType parameterized && parameterized.getRawType() == Version.class
@@ -499,7 +460,7 @@ public record Registry(
     boolean reads = Stream.of(line.getConstructors())
         .anyMatch(constructor -> List.of(constructor.getParameterTypes()).equals(List.of(String.class)));
     if (!ordered || !reads) {
-      throw new Violation(new Reason.Declaration.Unordered(new Loaded(declarer).display(), line.getSimpleName()));
+      throw new Violation(new Catalog.Refusal.Unordered(new Loaded(declarer).display(), line.getSimpleName()));
     }
     return line;
   }
@@ -581,12 +542,11 @@ public record Registry(
     Registry registry(List<Registration> registrations) {
       Map<Class<?>, Class<? extends Version<?>>> lines = new LinkedHashMap<>();
       for (Class<? extends Distribution> type : distributions.values()) {
-        catalogued(type).ifPresent(declarer -> lines.computeIfAbsent(declarer, Registry::lineNamed));
+        catalogued(type).ifPresent(declarer -> lines.computeIfAbsent(declarer, Registry::lineNamedBy));
       }
       declarations.keySet().stream()
           .filter(type -> type.isAnnotationPresent(Catalog.class))
-          .forEach(Registry::lineNamed);
-      known();
+          .forEach(Registry::lineNamedBy);
       Set<Class<? extends Artifact>> families = types.getOrDefault(Artifact.class, Set.of()).stream()
           .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
           .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -599,70 +559,12 @@ public record Registry(
           }));
       Registry registry = new Registry(registrations, distributions, collars, lines, families, declarations,
           records);
-      align(registry);
-      ranged();
-      declarations.forEach(this::bounded);
+      declarations.forEach((type, declaration) -> Rule.loadAll(type, declaration, registry).stream()
+          .findFirst()
+          .ifPresent(reason -> {
+            throw new Violation(reason);
+          }));
       return registry;
-    }
-
-    /**
-     * Checks every default a type's parameters give lies within their bounds,
-     * those it inherits and may override included, and a record's fields', by
-     * calling each once, as the runner would for a Cat that sets none.
-     */
-    private void bounded(Class<?> type, Declaration declaration) {
-      List<Declaration.Parameter> parameters = Stream.concat(declaration.parameters().stream(),
-          declaration.inherited().stream()).toList();
-      if (parameters.isEmpty() || !type.isInterface()) {
-        return;
-      }
-      Object defaults = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
-          (proxy, method, arguments) -> {
-            if (method.isDefault()) {
-              return InvocationHandler.invokeDefault(proxy, method, arguments);
-            }
-            throw new IllegalStateException(String.format("%s.%s gives no default.", type.getName(),
-                method.getName()));
-          });
-      for (Declaration.Parameter parameter : parameters) {
-        String name = String.format("%s.%s", declaration.type().display(), parameter.name());
-        Object value;
-        try {
-          value = type.getMethod(parameter.name()).invoke(defaults);
-        } catch (ReflectiveOperationException | RuntimeException exception) {
-          throw new Violation(new Reason.Registry.Unreachable(name), exception);
-        }
-        within(name, parameter, value);
-        if (value instanceof Record bundle) {
-          Loaded read = new Loaded(bundle.getClass());
-          List<Declaration.Component> fields = read.components();
-          RecordComponent[] components = bundle.getClass().getRecordComponents();
-          for (int index = 0; index < components.length; index++) {
-            Declaration.Component field = fields.get(index);
-            Optional<Declaration.Parameter> part = field.parameter()
-                .map(written -> Declaration.Parameter.of(field.name(), field.type(), written));
-            if (part.isEmpty()) {
-              continue;
-            }
-            String within = String.format("%s.%s", read.display(), field.name());
-            try {
-              within(within, part.get(), components[index].getAccessor().invoke(bundle));
-            } catch (ReflectiveOperationException exception) {
-              throw new Violation(new Reason.Registry.Unreachable(within), exception);
-            }
-          }
-        }
-      }
-    }
-
-    /**
-     * Refuses a number outside its parameter's bounds.
-     */
-    private static void within(String name, Declaration.Parameter parameter, Object value) {
-      if (value instanceof Number number
-          && (number.doubleValue() < parameter.min() || number.doubleValue() > parameter.max())) {
-        throw new Violation(new Reason.Declaration.Outbound(name, String.valueOf(value), parameter.bounds()));
-      }
     }
 
     /**
@@ -708,115 +610,13 @@ public record Registry(
         return;
       }
       Declaration declaration = new Declaration(new Loaded(type));
-      Rules.check(declaration).stream().findFirst().ifPresent(reason -> {
+      Rule.checkAll(declaration).stream().findFirst().ifPresent(reason -> {
         throw new Violation(reason);
       });
       declarations.put(type, declaration);
       for (Class<?> nested : type.getDeclaredClasses()) {
         declare(nested);
       }
-    }
-
-    /**
-     * Checks every {@code @Applies(to)} names a registered distribution: each
-     * declaration's own, and each of its methods'.
-     */
-    private void known() {
-      Predicate<String> unknown = name -> !name.equals(Applies.ANY)
-          && !distributions.containsKey(Identity.<Distribution>parse(name));
-      declarations.forEach((type, declaration) -> Stream.<AnnotatedElement>concat(Stream.of(type), Stream.of(type.getDeclaredMethods()))
-          .forEach(element -> Stream.of(element.getAnnotationsByType(Applies.class))
-              .flatMap(applies -> Stream.of(applies.to()))
-              .filter(unknown)
-              .findFirst()
-              .ifPresent(name -> {
-                throw new Violation(new Reason.Declaration.Unknown(element == type
-                    ? declaration.type().display()
-                    : String.format("%s.%s", declaration.type().display(), ((Method) element).getName()), name));
-              })));
-    }
-
-    /**
-     * Checks every region bounding versions names only distributions reading
-     * the line its bounds are read in, the one the nearest {@link Catalog}
-     * names: each declaration's, and each of its methods'.
-     *
-     * @param registry the registry, finding each distribution's line
-     */
-    private void align(Registry registry) {
-      applied().forEach((element, name) -> catalog(element).ifPresent(line -> regions(element).stream()
-          .filter(region -> !region.bounds().equals(Applies.Region.Bounds.EVERY))
-          .map(region -> region.distributions().stream()
-              .filter(distribution -> !registry.line(Identity.parse(distribution)).equals(Optional.of(line)))
-              .collect(Collectors.toSet()))
-          .filter(strangers -> !strangers.isEmpty())
-          .findFirst()
-          .ifPresent(strangers -> {
-            throw new Violation(new Reason.Registry.Unaligned(name, line.getSimpleName(), strangers));
-          })));
-    }
-
-    /**
-     * Checks every region's bounds read in their line, and its
-     * {@code since} comes before its {@code before}: each declaration's, and
-     * each of its methods'.
-     *
-     * @throws Violation with {@link Reason.Declaration.Fuzzy} when the line
-     *                   can't read a bound, and with
-     *                   {@link Reason.Declaration.Hollow} when the bounds run
-     *                   backwards
-     */
-    private void ranged() {
-      applied().forEach((element, name) -> catalog(element).ifPresent(line -> regions(element).stream()
-          .map(Applies.Region::bounds)
-          .forEach(bounds -> {
-            Optional<Version<?>> since = bounds.since().map(bound -> read(name, line, bound, "since"));
-            Optional<Version<?>> before = bounds.before().map(bound -> read(name, line, bound, "before"));
-            if (since.isPresent() && before.isPresent() && since.get().order(before.get()) >= 0) {
-              throw new Violation(new Reason.Declaration.Hollow(name, bounds.since().get(),
-                  bounds.before().get()));
-            }
-          })));
-    }
-
-    /**
-     * Reads one bound in its line.
-     *
-     * @param name    the declaration carrying it, as a refusal names it
-     * @param line    the line's version type
-     * @param bound   the bound as written
-     * @param element the element it is written in, {@code since} or
-     *                {@code before}
-     * @return the version
-     * @throws Violation with {@link Reason.Declaration.Fuzzy} when the line
-     *                   can't read it
-     */
-    private static Version<?> read(String name, Class<? extends Version<?>> line, String bound, String element) {
-      try {
-        return Version.read(line, bound);
-      } catch (IllegalArgumentException exception) {
-        throw new Violation(new Reason.Declaration.Fuzzy(name, bound, element, line.getSimpleName(),
-            exception.getMessage()), exception);
-      }
-    }
-
-    /**
-     * Lists every declaration, and every method of one, that carries
-     * {@code @Applies}, the type itself always, each by the name a refusal
-     * gives it.
-     *
-     * @return the elements and their names, in the order they were read
-     */
-    private Map<AnnotatedElement, String> applied() {
-      Map<AnnotatedElement, String> found = new LinkedHashMap<>();
-      declarations.forEach((type, declaration) -> {
-        found.put(type, declaration.type().display());
-        Stream.of(type.getDeclaredMethods())
-            .filter(method -> method.getAnnotationsByType(Applies.class).length > 0)
-            .forEach(method -> found.put(method, String.format("%s.%s", declaration.type().display(),
-                method.getName())));
-      });
-      return found;
     }
   }
 }

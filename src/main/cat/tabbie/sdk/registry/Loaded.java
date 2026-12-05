@@ -19,6 +19,7 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
 import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.shape.Collared;
+import cat.tabbie.sdk.shape.Layout;
 import lombok.NonNull;
 
 /**
@@ -76,11 +77,19 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
   }
 
   @Override
-  public Optional<Declaration.Values> annotation(@NonNull String annotation) {
+  public Optional<Declaration.Values> annotation(@NonNull Class<? extends Annotation> annotation) {
     return Arrays.stream(type.getDeclaredAnnotations())
-        .filter(each -> each.annotationType().getCanonicalName().equals(annotation))
+        .filter(each -> each.annotationType().getCanonicalName().equals(annotation.getCanonicalName()))
         .<Declaration.Values>map(Reflected::new)
         .findFirst();
+  }
+
+  @Override
+  public List<Declaration.Type> annotated() {
+    return Arrays.stream(type.getDeclaredAnnotations())
+        .map(Annotation::annotationType)
+        .<Declaration.Type>map(Loaded::new)
+        .toList();
   }
 
   @Override
@@ -98,7 +107,7 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
         .filter(AnnotatedParameterizedType.class::isInstance)
         .map(AnnotatedParameterizedType.class::cast)
         .filter(each -> each.getType() instanceof ParameterizedType parameterized
-            && parameterized.getRawType() instanceof Class<?> raw && Declaration.Kind.reads(raw.getCanonicalName()))
+            && parameterized.getRawType() instanceof Class<?> raw && Layout.Kind.reads(raw.getCanonicalName()))
         .<Declaration.Use>map(each -> new Typed(each.getAnnotatedActualTypeArguments()[0]))
         .findFirst();
   }
@@ -201,11 +210,19 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
     }
 
     @Override
-    public Optional<Declaration.Values> annotation(@NonNull String annotation) {
+    public Optional<Declaration.Values> annotation(@NonNull Class<? extends Annotation> annotation) {
       return Arrays.stream(method.getDeclaredAnnotations())
-          .filter(each -> each.annotationType().getCanonicalName().equals(annotation))
+          .filter(each -> each.annotationType().getCanonicalName().equals(annotation.getCanonicalName()))
           .<Declaration.Values>map(Reflected::new)
           .findFirst();
+    }
+
+    @Override
+    public List<Declaration.Type> annotated() {
+      return Arrays.stream(method.getDeclaredAnnotations())
+          .map(Annotation::annotationType)
+          .<Declaration.Type>map(Loaded::new)
+          .toList();
     }
 
     @Override

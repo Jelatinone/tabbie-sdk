@@ -5,8 +5,16 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.stream.Stream;
 
+import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Rule;
+import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Version;
+import lombok.NonNull;
 
 /**
  * Names the line versions are written in: the {@link Version} type reading
@@ -34,6 +42,7 @@ import cat.tabbie.sdk.target.Version;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
+@Ruled(Catalog.Check.class)
 public @interface Catalog {
 
   /**
@@ -43,4 +52,45 @@ public @interface Catalog {
    *         itself
    */
   Class<? extends Version<?>> value();
+
+  /**
+   * The rules of {@code @Catalog}: only on a distribution, or around a bound,
+   * and naming a type that reads and orders versions.
+   */
+  final class Check implements Rule {
+
+    @Override
+    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
+      Declaration.Type type = declaration.type();
+      return type.has(Catalog.class) && !type.is(Distribution.class) && !Applies.Check.boundedWithin(type)
+          ? Stream.of(new Reason.Declaration.Idle(type.display(), "Catalog",
+              "it isn't a distribution, and nothing within it bounds versions"))
+          : Stream.empty();
+    }
+  }
+
+  /**
+   * Why a declaration breaks these rules.
+   */
+  sealed interface Refusal extends Reason.Declaration {
+
+    /**
+     * A {@code @Catalog} naming a type that can't read and order versions: one
+     * that isn't a {@link cat.tabbie.sdk.target.Version} of itself, or has no
+     * public constructor taking a version's id.
+     *
+     * @param declaration the type carrying {@code @Catalog}
+     * @param line        the type it names
+     */
+    record Unordered(@NonNull String declaration, @NonNull String line) implements Refusal {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's @Catalog names %s, which can't read and order versions. Make it implement Version<%s>, with a \
+            public constructor taking the version's id.""", declaration, line, line);
+      }
+    }
+  }
+
 }

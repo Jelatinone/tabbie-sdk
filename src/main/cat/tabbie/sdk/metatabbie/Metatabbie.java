@@ -1,7 +1,15 @@
 package cat.tabbie.sdk.metatabbie;
 
+import java.lang.annotation.Annotation;
 import java.util.Optional;
+import java.util.stream.Stream;
 
+import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Rule;
+import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.shape.Collared;
+import cat.tabbie.sdk.shape.Untracked;
 import lombok.NonNull;
 
 /**
@@ -16,6 +24,7 @@ import lombok.NonNull;
  * and marked {@link Home @Home}, in Home, once for every Cat. Code reads and
  * writes one through a {@link Document}.
  */
+@Ruled(Metatabbie.Check.class)
 public interface Metatabbie {
 
   /**
@@ -43,4 +52,46 @@ public interface Metatabbie {
      */
     void put(@NonNull Kept kept);
   }
+
+  /**
+   * The rules of a record Tabbie keeps: it has a key, and {@code @Home} sits
+   * only on one, never beside {@code @Collared} or {@code @Untracked}. It is
+   * under {@link Metatabbie} and {@code @Home}.
+   */
+  final class Check implements Rule {
+
+    @Override
+    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
+      return Stream.concat(records(declaration), homes(declaration));
+    }
+
+    /**
+     * A record Tabbie keeps has a key.
+     */
+    private static Stream<Reason.Declaration> records(Declaration declaration) {
+      return declaration.metatabbie() && declaration.key().isEmpty()
+          ? Stream.of(new Reason.Declaration.Ownerless(declaration.type().display()))
+          : Stream.empty();
+    }
+
+    /**
+     * {@code @Home} only on a record the code keeps, and never beside
+     * {@code @Collared} or {@code @Untracked}.
+     */
+    private static Stream<Reason.Declaration> homes(Declaration declaration) {
+      Declaration.Type type = declaration.type();
+      if (!type.has(Home.class)) {
+        return Stream.empty();
+      }
+      if (!declaration.metatabbie()) {
+        return Stream.of(new Reason.Declaration.Displaced(type.display(), "Home", "a record the code keeps"));
+      }
+      return Stream.<Class<? extends Annotation>>of(Collared.class, Untracked.class)
+          .filter(type::has)
+          .<Reason.Declaration>map(other -> new Reason.Declaration.Torn(type.display(), "Home",
+              other.getSimpleName()))
+          .limit(1);
+    }
+  }
+
 }

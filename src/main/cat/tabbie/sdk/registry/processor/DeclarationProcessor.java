@@ -5,11 +5,11 @@ import javax.annotation.processing.RoundEnvironment;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.registry.Declaration;
-import cat.tabbie.sdk.registry.Rules;
+import cat.tabbie.sdk.registry.Rule;
 
 /**
  * Checks a module's declarations while it compiles, by the SDK's
- * {@link Rules}: each type the compiler reads, and every type nested in it, is
+ * {@link Rule}: each type the compiler reads, and every type nested in it, is
  * read as a {@link Declaration} and checked, and each refusal is reported on
  * the type it names, with its reason's message. The registry checks the same
  * rules when it loads a module, so a module compiled without this processor
@@ -28,7 +28,7 @@ public final class DeclarationProcessor extends Processor {
 
   @Override
   protected void round(RoundEnvironment round) {
-    nested(round.getRootElements()).forEach(type -> Rules.check(new Declaration(new Compiled(type, elements, types)))
+    nested(round.getRootElements()).forEach(type -> Rule.checkAll(new Declaration(new Compiled(type, elements, types)))
         .stream()
         .map(Reason::message)
         .forEach(message -> error(type, "%s", message)));

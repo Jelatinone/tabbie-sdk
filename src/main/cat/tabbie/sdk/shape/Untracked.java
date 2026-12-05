@@ -6,6 +6,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import cat.tabbie.sdk.registry.Ruled;
+
 /**
  * Leaves a shape as scratch, with the Cat, where something around it is kept:
  * inside a Collar, inside a tracked folder, or redefining a tracked shape. It
@@ -14,5 +16,6 @@ import java.lang.annotation.Target;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
+@Ruled(Tracked.Check.class)
 public @interface Untracked {
 }

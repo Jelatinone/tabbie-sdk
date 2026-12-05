@@ -1,5 +1,6 @@
 package cat.tabbie.sdk.registry.processor;
 
+import java.lang.annotation.Annotation;
 import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.Deque;
@@ -24,6 +25,7 @@ import javax.lang.model.util.Types;
 import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.shape.Collared;
+import cat.tabbie.sdk.shape.Layout;
 import lombok.NonNull;
 
 /**
@@ -91,11 +93,16 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
   }
 
   @Override
-  public Optional<Declaration.Values> annotation(@NonNull String annotation) {
+  public Optional<Declaration.Values> annotation(@NonNull Class<? extends Annotation> annotation) {
     return type.getAnnotationMirrors().stream()
-        .filter(each -> qualified(each).equals(annotation))
+        .filter(each -> qualified(each).equals(annotation.getCanonicalName()))
         .<Declaration.Values>map(each -> new Annotated(each, elements, types))
         .findFirst();
+  }
+
+  @Override
+  public List<Declaration.Type> annotated() {
+    return annotated(type.getAnnotationMirrors(), elements, types);
   }
 
   @Override
@@ -112,7 +119,7 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
     return type.getInterfaces().stream()
         .filter(DeclaredType.class::isInstance)
         .map(DeclaredType.class::cast)
-        .filter(each -> Declaration.Kind.reads(((TypeElement) each.asElement()).getQualifiedName().toString())
+        .filter(each -> Layout.Kind.reads(((TypeElement) each.asElement()).getQualifiedName().toString())
             && !each.getTypeArguments().isEmpty())
         .<Declaration.Use>map(each -> new Typed(each.getTypeArguments().getFirst(), elements, types))
         .findFirst();
@@ -137,6 +144,24 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
   @Override
   public boolean empty() {
     return type.getEnclosedElements().isEmpty();
+  }
+
+  /**
+   * Reads the types of some annotations.
+   *
+   * @param mirrors  the annotations, as an element carries them
+   * @param elements the compiler's utilities for elements
+   * @param types    the compiler's utilities for types
+   * @return the annotations' types, in order
+   */
+  private static List<Declaration.Type> annotated(
+      List<? extends AnnotationMirror> mirrors,
+      Elements elements,
+      Types types) {
+    return mirrors.stream()
+        .map(mirror -> (TypeElement) mirror.getAnnotationType().asElement())
+        .<Declaration.Type>map(element -> new Compiled(element, elements, types))
+        .toList();
   }
 
   /**
@@ -221,11 +246,16 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
     }
 
     @Override
-    public Optional<Declaration.Values> annotation(@NonNull String annotation) {
+    public Optional<Declaration.Values> annotation(@NonNull Class<? extends Annotation> annotation) {
       return method.getAnnotationMirrors().stream()
-          .filter(each -> qualified(each).equals(annotation))
+          .filter(each -> qualified(each).equals(annotation.getCanonicalName()))
           .<Declaration.Values>map(each -> new Annotated(each, elements, types))
           .findFirst();
+    }
+
+    @Override
+    public List<Declaration.Type> annotated() {
+      return Compiled.annotated(method.getAnnotationMirrors(), elements, types);
     }
 
     @Override

@@ -6,6 +6,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+import cat.tabbie.sdk.moment.Hook;
+import cat.tabbie.sdk.moment.Verb;
+
 /**
  * Asks a running Cat's game to stop: a void default method of a distribution,
  * such as one typing {@code stop}. Core waits the start's grace, then ends the
@@ -15,6 +18,7 @@ import java.lang.annotation.Target;
  * run.
  */
 @Documented
+@Verb
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
 public @interface Stop {
@@ -25,6 +29,7 @@ public @interface Stop {
    * value, such as a port releasing itself. It is void.
    */
   @Documented
+  @Hook
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
   @interface After {

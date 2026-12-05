@@ -6,9 +6,17 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
+import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.metatabbie.Parameter;
+import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Rule;
+import cat.tabbie.sdk.registry.Ruled;
 import lombok.NonNull;
 
 /**
@@ -109,6 +117,7 @@ public interface Change<Value> {
   @Documented
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
+  @Ruled(Change.Check.class)
   @interface After {
   }
 
@@ -121,4 +130,73 @@ public interface Change<Value> {
    */
   record Of<Value>(@NonNull Value before, @NonNull Value after) implements Change<Value> {
   }
+
+  /**
+   * The rules of {@code @Change.After}: a change method names, with
+   * {@code @Parameter}, a parameter its type declares or inherits, and is a
+   * void default method taking one change of that parameter's type.
+   */
+  final class Check implements Rule {
+
+    @Override
+    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
+      String name = declaration.type().display();
+      return declaration.type().methods().stream()
+          .filter(method -> method.has(Change.After.class))
+          .flatMap(method -> change(String.format("%s.%s", name, method.name()), method, declaration).stream());
+    }
+
+    /**
+     * A change method names, with {@code @Parameter}, a parameter its type
+     * declares or inherits, and is a void default method taking one change of
+     * that parameter's type.
+     */
+    private static List<Reason.Declaration> change(String at, Declaration.Method method, Declaration declaration) {
+      Optional<String> key = method.annotation(Parameter.class).flatMap(written -> written.string("value"));
+      if (key.isEmpty()) {
+        return List.of(new Reason.Declaration.Displaced(at, "Change.After",
+            "a method carrying the @Parameter of the parameter it watches"));
+      }
+      Optional<Declaration.Parameter> watched = Stream.concat(declaration.parameters().stream(),
+          declaration.inherited().stream())
+          .filter(parameter -> parameter.key().equals(key.get()))
+          .findFirst();
+      if (watched.isEmpty()) {
+        return List.of(new Refusal.Unmatched(at, key.get()));
+      }
+      String value = watched.get().type().boxed();
+      List<Declaration.Use> arguments = method.arguments();
+      boolean fits = method.defaulted() && method.returns().is(void.class) && arguments.size() == 1
+          && arguments.getFirst().is(Change.class) && arguments.getFirst().arguments().size() == 1
+          && arguments.getFirst().arguments().getFirst().qualified().equals(value);
+      return fits
+          ? List.of()
+          : List.of(new Reason.Declaration.Unfit(at, "Change.After", String.format(
+              "is a void default method taking one Change<%s>", value.substring(value.lastIndexOf('.') + 1))));
+    }
+  }
+
+  /**
+   * Why a declaration breaks these rules.
+   */
+  sealed interface Refusal extends Reason.Declaration {
+
+    /**
+     * A change method watching a key no parameter of its type, or of what it
+     * extends, has.
+     *
+     * @param declaration the change method, within its type
+     * @param key         the key it names
+     */
+    record Unmatched(@NonNull String declaration, @NonNull String key) implements Refusal {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s watches the parameter %s, but nothing here or in what it extends declares one by that key. Name a \
+            parameter's key.""", declaration, key);
+      }
+    }
+  }
+
 }

@@ -6,12 +6,28 @@ import java.lang.annotation.Repeatable;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
+import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.moment.Change;
+import cat.tabbie.sdk.moment.Hook;
+import cat.tabbie.sdk.moment.Verb;
+import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.registry.Rule;
+import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.shape.Layout;
 import lombok.NonNull;
 
 /**
@@ -48,6 +64,7 @@ import lombok.NonNull;
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.METHOD, ElementType.TYPE})
 @Repeatable(Applies.List.class)
+@Ruled(Applies.Check.class)
 public @interface Applies {
 
   /**
@@ -135,6 +152,7 @@ public @interface Applies {
   @Documented
   @Retention(RetentionPolicy.RUNTIME)
   @Target({ElementType.METHOD, ElementType.TYPE})
+  @Ruled(Applies.Check.class)
   @interface List {
 
     /**
@@ -240,6 +258,27 @@ public @interface Applies {
         }
       }
       return Set.copyOf(regions);
+    }
+
+    /**
+     * Reads the regions a loaded type or method is under: its own
+     * {@code @Applies} within those of each type it is written in, outwards.
+     *
+     * @param element the type or method, as loaded
+     * @return the regions it applies to, {@link #EVERY} alone when none is
+     *         declared
+     */
+    public static Set<Region> read(@NonNull AnnotatedElement element) {
+      Class<?> declaring = element instanceof Method method ? method.getDeclaringClass() : (Class<?>) element;
+      java.util.List<java.util.List<Applies>> levels = new ArrayList<>(Stream.<Class<?>>iterate(declaring,
+          Objects::nonNull, Class::getEnclosingClass)
+          .map(each -> java.util.List.of(each.getAnnotationsByType(Applies.class)))
+          .toList()
+          .reversed());
+      if (element instanceof Method method) {
+        levels.add(java.util.List.of(method.getAnnotationsByType(Applies.class)));
+      }
+      return of(levels);
     }
 
     /**
@@ -362,4 +401,284 @@ public @interface Applies {
       }
     }
   }
+
+  /**
+   * The rules of {@code @Applies}: written only where something reads it, and
+   * its bounds read in the line a {@code @Catalog} on the declaration or a type
+   * around it names. When the registry loads, its distributions are known, read
+   * that line, and bound versions it reads, in order.
+   */
+  final class Check implements Rule {
+
+    @Override
+    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
+      return applies(declaration);
+    }
+
+    /**
+     * Checks, for the type and each of its methods carrying {@code @Applies},
+     * that every distribution it names is registered and reads the line its
+     * bounds are read in, and that its bounds are versions of that line, in
+     * order.
+     */
+    @Override
+    public Stream<Reason> load(@NonNull Class<?> type, @NonNull Declaration declaration, @NonNull Registry registry) {
+      String name = declaration.type().display();
+      return Stream.concat(Stream.<AnnotatedElement>of(type), Stream.of(type.getDeclaredMethods())
+          .filter(method -> method.getAnnotationsByType(Applies.class).length > 0))
+          .flatMap(element -> load(element, element == type
+              ? name
+              : String.format("%s.%s", name, ((Method) element).getName()), registry));
+    }
+
+    /**
+     * Checks one type's or method's {@code @Applies} against the registry.
+     *
+     * @param element  the type or method, as loaded
+     * @param name     the declaration, as a refusal names it
+     * @param registry the registry, read
+     * @return every refusal, empty when it passes
+     */
+    private static Stream<Reason> load(AnnotatedElement element, String name, Registry registry) {
+      Optional<String> unknown = Stream.of(element.getAnnotationsByType(Applies.class))
+          .flatMap(applies -> Stream.of(applies.to()))
+          .filter(distribution -> !distribution.equals(Applies.ANY)
+              && !registry.distributions().containsKey(Identity.<Distribution>parse(distribution)))
+          .findFirst();
+      if (unknown.isPresent()) {
+        return Stream.of(new Refusal.Unknown(name, unknown.get()));
+      }
+      Optional<Class<? extends Version<?>>> line = lineAround(element);
+      if (line.isEmpty()) {
+        return Stream.empty();
+      }
+      java.util.List<Reason> refusals = new ArrayList<>();
+      for (Applies.Region region : Applies.Region.read(element)) {
+        if (region.bounds().equals(Applies.Region.Bounds.EVERY)) {
+          continue;
+        }
+        Set<String> strangers = region.distributions().stream()
+            .filter(distribution -> !registry.line(Identity.parse(distribution)).equals(line))
+            .collect(Collectors.toSet());
+        if (!strangers.isEmpty()) {
+          refusals.add(new Reason.Registry.Unaligned(name, line.get().getSimpleName(), strangers));
+          continue;
+        }
+        ranged(name, line.get(), region.bounds()).ifPresent(refusals::add);
+      }
+      return refusals.stream();
+    }
+
+    /**
+     * Checks a region's bounds are versions of its line, the first before the
+     * second.
+     *
+     * @param name   the declaration, as a refusal names it
+     * @param line   the line's version type
+     * @param bounds the bounds, as written
+     * @return the refusal, or empty when they pass
+     */
+    private static Optional<Reason> ranged(String name, Class<? extends Version<?>> line,
+        Applies.Region.Bounds bounds) {
+      Optional<Reason> fuzzy = Stream.of(Map.entry("since", bounds.since()), Map.entry("before", bounds.before()))
+          .filter(entry -> entry.getValue().isPresent())
+          .flatMap(entry -> fuzzy(name, line, entry.getValue().get(), entry.getKey()).stream())
+          .findFirst();
+      if (fuzzy.isPresent()) {
+        return fuzzy;
+      }
+      if (bounds.since().isPresent() && bounds.before().isPresent() && Version.read(line, bounds.since().get())
+          .order(Version.read(line, bounds.before().get())) >= 0) {
+        return Optional.of(new Refusal.Hollow(name, bounds.since().get(), bounds.before().get()));
+      }
+      return Optional.empty();
+    }
+
+    /**
+     * Checks a line reads one bound.
+     *
+     * @param name    the declaration, as a refusal names it
+     * @param line    the line's version type
+     * @param bound   the bound as written
+     * @param element the element it is written in, {@code since} or
+     *                {@code before}
+     * @return the refusal, or empty when the line reads it
+     */
+    private static Optional<Reason> fuzzy(String name, Class<? extends Version<?>> line, String bound, String element) {
+      try {
+        Version.read(line, bound);
+        return Optional.empty();
+      } catch (IllegalArgumentException exception) {
+        return Optional.of(new Refusal.Fuzzy(name, bound, element, line.getSimpleName(), exception.getMessage()));
+      }
+    }
+
+    /**
+     * Finds the nearest {@code @Catalog} on a loaded type or method, or a type
+     * around it, which names the line its bounds are read in.
+     *
+     * @param element the type or method, as loaded
+     * @return the line's version type, empty when none is named
+     */
+    private static Optional<Class<? extends Version<?>>> lineAround(AnnotatedElement element) {
+      Class<?> declaring = element instanceof Method method ? method.getDeclaringClass() : (Class<?>) element;
+      return Stream.<Class<?>>iterate(declaring, Objects::nonNull, Class::getEnclosingClass)
+          .map(each -> each.getAnnotation(Catalog.class))
+          .filter(Objects::nonNull)
+          .<Class<? extends Version<?>>>map(Catalog::value)
+          .findFirst();
+    }
+
+    /**
+     * An {@code @Applies} only where something reads it: on a distribution,
+     * whose own says the environments it runs in, on a type laying out or
+     * wearing something within it, or on a moment; bounds read in the line a
+     * {@code @Catalog} on the declaration or a type around it names; and a
+     * {@code @Catalog} only on a distribution or around a bound.
+     */
+    private static Stream<Reason.Declaration> applies(Declaration declaration) {
+      Declaration.Type type = declaration.type();
+      String name = type.display();
+      Stream<Reason.Declaration> idle = type.applies().isEmpty() || type.is(Distribution.class)
+          || new Layout(declaration).laid()
+          ? Stream.empty()
+          : Stream.of(new Reason.Declaration.Idle(name, "Applies", "nothing within it is a shape or an outfit"));
+      Stream<Reason.Declaration> methods = type.methods().stream()
+          .filter(method -> !method.applies().isEmpty())
+          .filter(method -> method.marked(Verb.class).isEmpty() && method.marked(Hook.class).isEmpty()
+              && !method.has(Change.After.class))
+          .map(method -> new Reason.Declaration.Idle(String.format("%s.%s", name, method.name()), "Applies",
+              "it is no moment, such as @Start"));
+      Stream<Reason.Declaration> uncatalogued = cataloguedAround(type)
+          ? Stream.empty()
+          : Stream.concat(Stream.<Declaration.Element>of(type), type.methods().stream())
+              .filter(element -> element.applies().stream().anyMatch(Check::bounded))
+              .map(element -> new Refusal.Uncatalogued(element == type
+                  ? name
+                  : String.format("%s.%s", name, element.name())));
+      return Stream.of(idle, methods, uncatalogued).flatMap(refusals -> refusals);
+    }
+
+    /**
+     * Whether an {@code @Applies} bounds versions: names a {@code since} or a
+     * {@code before} other than {@link Applies#ANY}.
+     *
+     * @param written the {@code @Applies} as written
+     * @return true when it does
+     */
+    private static boolean bounded(Declaration.Values written) {
+      return Stream.of("since", "before")
+          .flatMap(key -> written.string(key).stream())
+          .anyMatch(bound -> !bound.equals(Applies.ANY));
+    }
+
+    /**
+     * Whether a type, one of its methods, or a type nested in it bounds
+     * versions.
+     *
+     * @param type the type
+     * @return true when something within it does
+     */
+    public static boolean boundedWithin(Declaration.Type type) {
+      return Stream.concat(Stream.<Declaration.Element>of(type), type.methods().stream())
+          .anyMatch(element -> element.applies().stream().anyMatch(Check::bounded))
+          || type.nested().stream().anyMatch(Check::boundedWithin);
+    }
+
+    /**
+     * Whether a type, or one it is nested in, carries {@code @Catalog}, naming
+     * the line bounds within it are read in.
+     *
+     * @param type the type
+     * @return true when one does
+     */
+    private static boolean cataloguedAround(Declaration.Type type) {
+      return type.has(Catalog.class) || type.enclosing().filter(Check::cataloguedAround).isPresent();
+    }
+  }
+
+  /**
+   * Why a declaration breaks these rules.
+   */
+  sealed interface Refusal extends Reason.Declaration {
+
+    /**
+     * {@code @Applies(to)} naming a distribution no module registers, so it
+     * would never apply. Only the registry, which sees every module, finds
+     * it.
+     *
+     * @param declaration the declaration carrying {@code @Applies}
+     * @param distribution the identifier it names
+     */
+    record Unknown(@NonNull String declaration, @NonNull String distribution) implements Refusal {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s applies to %s, which no module registers. Name a registered distribution, or register one by that \
+            identifier.""", declaration, distribution);
+      }
+    }
+
+    /**
+     * A bound in {@code @Applies} that the line it is read in can't read as
+     * one of its versions.
+     *
+     * @param declaration the declaration carrying {@code @Applies}
+     * @param bound       the bound as written
+     * @param element     the element it is written in, {@code since} or
+     *                    {@code before}
+     * @param line        the version type reading it, by simple name
+     * @param why         what the line says is wrong, as a sentence
+     */
+    record Fuzzy(
+        @NonNull String declaration,
+        @NonNull String bound,
+        @NonNull String element,
+        @NonNull String line,
+        @NonNull String why) implements Refusal {
+
+      @Override
+      public String message() {
+        return String.format("%s's @Applies(%s = \"%s\") isn't a version %s reads: %s", declaration, element, bound,
+            line, why);
+      }
+    }
+
+    /**
+     * Bounds in {@code @Applies} whose {@code since} doesn't come before their
+     * {@code before}, so the region applies to no version.
+     *
+     * @param declaration the declaration carrying {@code @Applies}
+     * @param since       the first bound, as written
+     * @param before      the second bound, as written
+     */
+    record Hollow(@NonNull String declaration, @NonNull String since, @NonNull String before)
+        implements Refusal {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's @Applies(since = "%s", before = "%s") applies to no version, since %s doesn't come before %s. \
+            Swap them, or widen the range.""", declaration, since, before, since, before);
+      }
+    }
+
+    /**
+     * Bounds in {@code @Applies} with no {@code @Catalog} on the declaration
+     * or around it naming the line they are read in.
+     *
+     * @param declaration the declaration carrying {@code @Applies}
+     */
+    record Uncatalogued(@NonNull String declaration) implements Refusal {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's @Applies bounds versions, but nothing names the line they're read in. Add @Catalog with the \
+            line's version type to it, or to a type around it.""", declaration);
+      }
+    }
+  }
+
 }

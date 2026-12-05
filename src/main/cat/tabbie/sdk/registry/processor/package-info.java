@@ -10,7 +10,7 @@
  * reads, the compiler's utilities and reporting errors. Each subject's
  * processor holds only its own rules: {@link DeclarationProcessor} reads every
  * type as a {@link cat.tabbie.sdk.registry.Declaration} and checks it by the
- * SDK's {@link cat.tabbie.sdk.registry.Rules}, the same rules the registry
+ * SDK's {@link cat.tabbie.sdk.registry.Rule rules}, the same rules the registry
  * checks when it loads a module, and {@link RegistrationProcessor} checks what
  * a module registers, writing the registration index listing it.
  */
