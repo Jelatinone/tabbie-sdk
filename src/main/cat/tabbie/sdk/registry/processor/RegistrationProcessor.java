@@ -175,7 +175,7 @@ public final class RegistrationProcessor extends Processor {
                   && constructor.getParameters().size() == 1
                   && types.isSameType(constructor.getParameters().getFirst().asType(), string.asType()));
           if (!ordered || !reads) {
-            error(type, "%s", new Catalog.Refusal.Unordered(new Compiled(type, elements, types).display(),
+            error(type, "%s", new Catalog.Refusal.Unordered(new Compiled.Model(elements).type(type).display(),
                 types.asElement(line).getSimpleName().toString()).message());
           }
         });
@@ -219,9 +219,10 @@ public final class RegistrationProcessor extends Processor {
    */
   private void state(RoundEnvironment round) {
     SortedMap<String, String> statements = new TreeMap<>();
+    Compiled.Model model = new Compiled.Model(elements);
     nested(round.getRootElements()).forEach(type -> ElementFilter.methodsIn(type.getEnclosedElements()).stream()
         .filter(method -> method.getReturnType().getKind() == TypeKind.BOOLEAN)
-        .map(method -> new Compiled.Defined(method, elements, types))
+        .map(model::method)
         .filter(method -> !method.marked(Hook.class).isEmpty())
         .forEach(method -> method.statement().ifPresent(statement -> statements.put(String.format("%s#%s",
             elements.getBinaryName(type), method.name()), statement))));

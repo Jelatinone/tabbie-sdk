@@ -72,26 +72,20 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
-   * A type or a method written in a module, with the annotations written on
-   * it, as a reader sees it.
+   * Something annotations are written on, as a reader sees it: a type, a
+   * method, a record component, or a type where it is used. A reader gives
+   * only the annotations; everything else here is read from them alike.
    */
-  public interface Element {
+  public interface Annotated {
 
     /**
-     * Returns its simple name.
+     * Returns the annotations written on it.
      *
-     * @return the name, such as {@code Jars}
+     * @return their values, in the order they are written, empty when none
+     *         is
      */
     @NonNull
-    String name();
-
-    /**
-     * Returns the annotations written on it, by canonical name.
-     *
-     * @return the annotations' names
-     */
-    @NonNull
-    List<String> annotations();
+    List<Values> annotations();
 
     /**
      * Returns one annotation written on it.
@@ -99,8 +93,9 @@ public record Declaration(@NonNull Type type) {
      * @param annotation the annotation's type
      * @return its values, or empty when it is not written there
      */
-    @NonNull
-    Optional<Values> annotation(@NonNull Class<? extends Annotation> annotation);
+    default Optional<Values> annotation(@NonNull Class<? extends Annotation> annotation) {
+      return annotations().stream().filter(each -> each.type().named(annotation)).findFirst();
+    }
 
     /**
      * Whether an annotation is written on it.
@@ -117,8 +112,9 @@ public record Declaration(@NonNull Type type) {
      *
      * @return the annotations' types, in the order they are written
      */
-    @NonNull
-    List<Type> annotated();
+    default List<Type> annotated() {
+      return annotations().stream().map(Values::type).toList();
+    }
 
     /**
      * Returns the annotations written on it whose own type carries a
@@ -131,6 +127,21 @@ public record Declaration(@NonNull Type type) {
     default List<Type> marked(@NonNull Class<? extends Annotation> meta) {
       return annotated().stream().filter(type -> type.has(meta)).toList();
     }
+  }
+
+  /**
+   * A type, a method or a record component written in a module, with the
+   * annotations written on it, as a reader sees it.
+   */
+  public interface Element extends Annotated {
+
+    /**
+     * Returns its simple name.
+     *
+     * @return the name, such as {@code Jars}
+     */
+    @NonNull
+    String name();
 
     /**
      * Returns every {@code @Applies} written on it, those repeated read from
@@ -178,12 +189,23 @@ public record Declaration(@NonNull Type type) {
     Optional<Type> enclosing();
 
     /**
-     * Returns the types it extends directly, without {@code Object}.
+     * Returns the types it extends directly, as written, with their type
+     * arguments and the annotations written on them: its superclass, unless
+     * that is {@code Object}, then its interfaces, in order.
      *
-     * @return the supertypes
+     * @return the types, empty when it extends none but {@code Object}
      */
     @NonNull
-    List<Type> supertypes();
+    List<Use> extended();
+
+    /**
+     * Returns the types it extends directly, without {@code Object}.
+     *
+     * @return the supertypes, in the order {@link #extended()} gives them
+     */
+    default List<Type> supertypes() {
+      return extended().stream().map(Use::type).flatMap(Optional::stream).toList();
+    }
 
     /**
      * Returns the types written in it.
@@ -203,14 +225,6 @@ public record Declaration(@NonNull Type type) {
     List<Method> methods();
 
     /**
-     * Returns {@code F} in the {@code Of<F>} it extends itself, as written.
-     *
-     * @return the type argument, or empty when it extends no {@code Of}
-     */
-    @NonNull
-    Optional<Use> of();
-
-    /**
      * Returns its record components, in order.
      *
      * @return the components, empty when it is no record
@@ -225,7 +239,9 @@ public record Declaration(@NonNull Type type) {
      * @return the fields, in order, empty when it is no record or marks none
      */
     default List<Component> fields() {
-      return components().stream().filter(component -> component.parameter().isPresent()).toList();
+      return components().stream()
+          .filter(component -> component.has(cat.tabbie.sdk.metatabbie.Parameter.class))
+          .toList();
     }
 
     /**
@@ -368,12 +384,19 @@ public record Declaration(@NonNull Type type) {
   /**
    * One record component, as a reader sees it.
    *
-   * @param name      its name
-   * @param type      its type, as written
-   * @param parameter the {@code @Parameter} written on it, or empty when none
-   *                  is
+   * @param name        its name
+   * @param type        its type, as written
+   * @param annotations the annotations written on it, in order
    */
-  public record Component(@NonNull String name, @NonNull Use type, @NonNull Optional<Values> parameter) {
+  public record Component(@NonNull String name, @NonNull Use type, @NonNull List<Values> annotations)
+      implements Element {
+
+    /**
+     * Copies the annotations.
+     */
+    public Component {
+      annotations = List.copyOf(annotations);
+    }
 
     /**
      * Returns the key its {@code @Parameter} names, or its name when that
@@ -382,7 +405,8 @@ public record Declaration(@NonNull Type type) {
      * @return the key, or empty when it carries none
      */
     public Optional<String> key() {
-      return parameter.map(written -> written.string("value").orElse(name));
+      return annotation(cat.tabbie.sdk.metatabbie.Parameter.class)
+          .map(written -> written.string("value").orElse(name));
     }
   }
 
@@ -424,7 +448,8 @@ public record Declaration(@NonNull Type type) {
           .map(Type::fields)
           .filter(fields -> fields.size() == 1)
           .map(List::getFirst)
-          .map(field -> Parameter.of(field.name(), field.type(), field.parameter().orElseThrow()));
+          .map(field -> Parameter.of(field.name(), field.type(),
+              field.annotation(cat.tabbie.sdk.metatabbie.Parameter.class).orElseThrow()));
     }
 
     /**
@@ -465,6 +490,14 @@ public record Declaration(@NonNull Type type) {
    * An annotation's values, by element name, with defaults.
    */
   public interface Values {
+
+    /**
+     * Returns the annotation's own type.
+     *
+     * @return the type, as a reader sees it
+     */
+    @NonNull
+    Type type();
 
     /**
      * Returns an element's values as text: a string as it is, an enum
@@ -508,9 +541,10 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
-   * A type as written where it is used, such as {@code @Collared World}.
+   * A type as written where it is used, with the annotations written on it,
+   * such as {@code @Collared World}.
    */
-  public interface Use {
+  public interface Use extends Annotated {
 
     /**
      * Returns the type's canonical name.
@@ -527,13 +561,6 @@ public record Declaration(@NonNull Type type) {
      */
     @NonNull
     Optional<Type> type();
-
-    /**
-     * Whether {@code @Collared} is written on it.
-     *
-     * @return true when it is
-     */
-    boolean collared();
 
     /**
      * Returns its type arguments, as written.

@@ -1,6 +1,7 @@
 package cat.tabbie.sdk.registry;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.AnnotatedParameterizedType;
 import java.lang.reflect.AnnotatedType;
 import java.lang.reflect.Array;
@@ -8,18 +9,15 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
-import cat.tabbie.sdk.metatabbie.Parameter;
-import cat.tabbie.sdk.shape.Collared;
-import cat.tabbie.sdk.shape.Layout;
 import lombok.NonNull;
 
 /**
@@ -55,13 +53,11 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
   }
 
   @Override
-  public List<Declaration.Type> supertypes() {
-    List<Declaration.Type> all = new ArrayList<>();
-    if (type.getSuperclass() != null && type.getSuperclass() != Object.class) {
-      all.add(new Loaded(type.getSuperclass()));
-    }
-    Arrays.stream(type.getInterfaces()).map(Loaded::new).forEach(all::add);
-    return List.copyOf(all);
+  public List<Declaration.Use> extended() {
+    return Stream.concat(Stream.ofNullable(type.getAnnotatedSuperclass()), Arrays.stream(type.getAnnotatedInterfaces()))
+        .filter(each -> each.getType() != Object.class)
+        .<Declaration.Use>map(Typed::new)
+        .toList();
   }
 
   @Override
@@ -70,26 +66,8 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
   }
 
   @Override
-  public List<String> annotations() {
-    return Arrays.stream(type.getDeclaredAnnotations())
-        .map(each -> each.annotationType().getCanonicalName())
-        .toList();
-  }
-
-  @Override
-  public Optional<Declaration.Values> annotation(@NonNull Class<? extends Annotation> annotation) {
-    return Arrays.stream(type.getDeclaredAnnotations())
-        .filter(each -> each.annotationType().getCanonicalName().equals(annotation.getCanonicalName()))
-        .<Declaration.Values>map(Reflected::new)
-        .findFirst();
-  }
-
-  @Override
-  public List<Declaration.Type> annotated() {
-    return Arrays.stream(type.getDeclaredAnnotations())
-        .map(Annotation::annotationType)
-        .<Declaration.Type>map(Loaded::new)
-        .toList();
+  public List<Declaration.Values> annotations() {
+    return Reflected.on(type);
   }
 
   @Override
@@ -102,22 +80,11 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
   }
 
   @Override
-  public Optional<Declaration.Use> of() {
-    return Arrays.stream(type.getAnnotatedInterfaces())
-        .filter(AnnotatedParameterizedType.class::isInstance)
-        .map(AnnotatedParameterizedType.class::cast)
-        .filter(each -> each.getType() instanceof ParameterizedType parameterized
-            && parameterized.getRawType() instanceof Class<?> raw && Layout.Kind.reads(raw.getCanonicalName()))
-        .<Declaration.Use>map(each -> new Typed(each.getAnnotatedActualTypeArguments()[0]))
-        .findFirst();
-  }
-
-  @Override
   public List<Declaration.Component> components() {
     return type.isRecord()
         ? Arrays.stream(type.getRecordComponents())
             .map(component -> new Declaration.Component(component.getName(), new Typed(component.getAnnotatedType()),
-                Optional.ofNullable(component.getAnnotation(Parameter.class)).map(Reflected::new)))
+                Reflected.on(component)))
             .toList()
         : List.of();
   }
@@ -140,6 +107,22 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
    * @param annotation the annotation
    */
   record Reflected(@NonNull Annotation annotation) implements Declaration.Values {
+
+    /**
+     * Reads the annotations written on something reflection sees: a type, a
+     * method, a record component, or a type where it is used.
+     *
+     * @param element what they are written on
+     * @return their values, in the order they are written
+     */
+    static List<Declaration.Values> on(@NonNull AnnotatedElement element) {
+      return Arrays.stream(element.getDeclaredAnnotations()).<Declaration.Values>map(Reflected::new).toList();
+    }
+
+    @Override
+    public Declaration.Type type() {
+      return new Loaded(annotation.annotationType());
+    }
 
     @Override
     public List<String> strings(@NonNull String key) {
@@ -171,6 +154,11 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
     /**
      * Returns an element's values, one for a single value, in order for an
      * array.
+     *
+     * @param key the element's name
+     * @return the values, empty when the annotation has no such element
+     * @throws Violation with {@link Reason.Registry.Unreachable} when the
+     *                   element can't be read
      */
     private List<Object> values(String key) {
       Object value;
@@ -203,26 +191,8 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
     }
 
     @Override
-    public List<String> annotations() {
-      return Arrays.stream(method.getDeclaredAnnotations())
-          .map(each -> each.annotationType().getCanonicalName())
-          .toList();
-    }
-
-    @Override
-    public Optional<Declaration.Values> annotation(@NonNull Class<? extends Annotation> annotation) {
-      return Arrays.stream(method.getDeclaredAnnotations())
-          .filter(each -> each.annotationType().getCanonicalName().equals(annotation.getCanonicalName()))
-          .<Declaration.Values>map(Reflected::new)
-          .findFirst();
-    }
-
-    @Override
-    public List<Declaration.Type> annotated() {
-      return Arrays.stream(method.getDeclaredAnnotations())
-          .map(Annotation::annotationType)
-          .<Declaration.Type>map(Loaded::new)
-          .toList();
+    public List<Declaration.Values> annotations() {
+      return Reflected.on(method);
     }
 
     @Override
@@ -289,8 +259,8 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
     }
 
     @Override
-    public boolean collared() {
-      return use.isAnnotationPresent(Collared.class);
+    public List<Declaration.Values> annotations() {
+      return Reflected.on(use);
     }
 
     @Override

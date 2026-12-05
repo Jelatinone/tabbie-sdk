@@ -145,7 +145,7 @@ public @interface Parameter {
           RecordComponent[] components = bundle.getClass().getRecordComponents();
           for (int index = 0; index < components.length; index++) {
             Declaration.Component field = fields.get(index);
-            Optional<Declaration.Parameter> part = field.parameter()
+            Optional<Declaration.Parameter> part = field.annotation(Parameter.class)
                 .map(written -> Declaration.Parameter.of(field.name(), field.type(), written));
             if (part.isEmpty()) {
               continue;
@@ -247,18 +247,18 @@ public @interface Parameter {
         if (set.size() == 1) {
           Declaration.Component lone = set.getFirst();
           String within = String.format("%s.%s", record.get().display(), lone.name());
-          lone.parameter()
+          lone.annotation(Parameter.class)
               .flatMap(written -> written.string("value"))
               .ifPresent(key -> refusals.add(new Refusal.Moot(within, key)));
-          refusals.addAll(field(within, Declaration.Parameter.of(lone.name(), lone.type(), lone.parameter()
-              .orElseThrow()), file, true));
+          refusals.addAll(field(within, Declaration.Parameter.of(lone.name(), lone.type(),
+              lone.annotation(Parameter.class).orElseThrow()), file, true));
           continue;
         }
         Map<String, List<String>> fields = file ? keys : new LinkedHashMap<>();
         for (Declaration.Component component : set) {
           String within = String.format("%s.%s", record.get().display(), component.name());
           Declaration.Parameter part = Declaration.Parameter.of(component.name(), component.type(),
-              component.parameter().orElseThrow());
+              component.annotation(Parameter.class).orElseThrow());
           refusals.addAll(field(within, part, file, true));
           fields.computeIfAbsent(part.key(), _ -> new ArrayList<>()).add(part.name());
         }

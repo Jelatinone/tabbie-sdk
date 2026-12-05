@@ -339,13 +339,26 @@ public record Layout(@NonNull Declaration declaration) {
   }
 
   /**
+   * Returns {@code F} as written in the {@code Of<F>} it extends itself, with
+   * the annotations written on it, such as {@code @Collared}.
+   *
+   * @return the type argument, or empty when it extends no {@code Of}
+   */
+  public Optional<Declaration.Use> reads() {
+    return type().extended().stream()
+        .filter(use -> Kind.reads(use.qualified()) && !use.arguments().isEmpty())
+        .map(use -> use.arguments().getFirst())
+        .findFirst();
+  }
+
+  /**
    * Returns the type it reads: {@code F} in its own {@code Of<F>}, or in that
    * of a shape it redefines.
    *
    * @return the form or Collar, or empty when it reads none
    */
   public Optional<Declaration.Type> form() {
-    return type().of().flatMap(Declaration.Use::type)
+    return reads().flatMap(Declaration.Use::type)
         .or(() -> supertypes().stream().map(Layout::form).flatMap(Optional::stream).findFirst());
   }
 
@@ -476,7 +489,7 @@ public record Layout(@NonNull Declaration declaration) {
    * redefines.
    */
   public boolean eachCollared() {
-    return type().of().map(Declaration.Use::collared)
+    return reads().map(use -> use.has(Collared.class))
         .orElseGet(() -> supertypes().stream().anyMatch(Layout::eachCollared));
   }
 

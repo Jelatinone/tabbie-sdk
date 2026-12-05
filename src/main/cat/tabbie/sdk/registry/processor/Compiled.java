@@ -1,12 +1,13 @@
 package cat.tabbie.sdk.registry.processor;
 
-import java.lang.annotation.Annotation;
 import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import javax.lang.model.AnnotatedConstruct;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
@@ -20,12 +21,8 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
-import javax.lang.model.util.Types;
 
-import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.registry.Declaration;
-import cat.tabbie.sdk.shape.Collared;
-import cat.tabbie.sdk.shape.Layout;
 import lombok.NonNull;
 
 /**
@@ -34,12 +31,10 @@ import lombok.NonNull;
  * this adapter, the declaration and the rules, is the SDK's, shared with the
  * registry.
  *
- * @param type     the declaration's element
- * @param elements the compiler's utilities for elements
- * @param types    the compiler's utilities for types
+ * @param type  the declaration's element
+ * @param model the compiler's model it is read through
  */
-record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull Types types)
-    implements Declaration.Type {
+record Compiled(@NonNull TypeElement type, @NonNull Model model) implements Declaration.Type {
 
   @Override
   public String name() {
@@ -65,74 +60,44 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
   @Override
   public Optional<Declaration.Type> enclosing() {
     return type.getEnclosingElement() instanceof TypeElement outer
-        ? Optional.of(new Compiled(outer, elements, types))
+        ? Optional.of(model.type(outer))
         : Optional.empty();
   }
 
   @Override
-  public List<Declaration.Type> supertypes() {
-    return types.directSupertypes(type.asType()).stream()
+  public List<Declaration.Use> extended() {
+    return Stream.concat(Stream.of(type.getSuperclass()), type.getInterfaces().stream())
         .filter(each -> each.getKind() == TypeKind.DECLARED)
-        .map(each -> (TypeElement) ((DeclaredType) each).asElement())
-        .filter(each -> !each.getQualifiedName().contentEquals(Object.class.getCanonicalName()))
-        .<Declaration.Type>map(each -> new Compiled(each, elements, types))
+        .filter(each -> !((TypeElement) ((DeclaredType) each).asElement()).getQualifiedName()
+            .contentEquals(Object.class.getCanonicalName()))
+        .map(model::use)
         .toList();
   }
 
   @Override
   public List<Declaration.Type> nested() {
-    return type.getEnclosedElements().stream()
-        .filter(TypeElement.class::isInstance)
-        .<Declaration.Type>map(each -> new Compiled((TypeElement) each, elements, types))
-        .toList();
+    return ElementFilter.typesIn(type.getEnclosedElements()).stream().map(model::type).toList();
   }
 
   @Override
-  public List<String> annotations() {
-    return type.getAnnotationMirrors().stream().map(Compiled::qualified).toList();
-  }
-
-  @Override
-  public Optional<Declaration.Values> annotation(@NonNull Class<? extends Annotation> annotation) {
-    return type.getAnnotationMirrors().stream()
-        .filter(each -> qualified(each).equals(annotation.getCanonicalName()))
-        .<Declaration.Values>map(each -> new Annotated(each, elements, types))
-        .findFirst();
-  }
-
-  @Override
-  public List<Declaration.Type> annotated() {
-    return annotated(type.getAnnotationMirrors(), elements, types);
+  public List<Declaration.Values> annotations() {
+    return model.annotations(type);
   }
 
   @Override
   public List<Declaration.Method> methods() {
     return ElementFilter.methodsIn(type.getEnclosedElements()).stream()
-        .filter(method -> elements.getOrigin(method) == Elements.Origin.EXPLICIT)
+        .filter(method -> model.elements().getOrigin(method) == Elements.Origin.EXPLICIT)
         .sorted(Comparator.comparing(method -> method.getSimpleName().toString()))
-        .<Declaration.Method>map(method -> new Defined(method, elements, types))
+        .map(model::method)
         .toList();
-  }
-
-  @Override
-  public Optional<Declaration.Use> of() {
-    return type.getInterfaces().stream()
-        .filter(DeclaredType.class::isInstance)
-        .map(DeclaredType.class::cast)
-        .filter(each -> Layout.Kind.reads(((TypeElement) each.asElement()).getQualifiedName().toString())
-            && !each.getTypeArguments().isEmpty())
-        .<Declaration.Use>map(each -> new Typed(each.getTypeArguments().getFirst(), elements, types))
-        .findFirst();
   }
 
   @Override
   public List<Declaration.Component> components() {
     return type.getRecordComponents().stream()
         .map(component -> new Declaration.Component(component.getSimpleName().toString(),
-            new Typed(component.asType(), elements, types), component.getAnnotationMirrors().stream()
-                .filter(mirror -> qualified(mirror).equals(Parameter.class.getCanonicalName()))
-                .findFirst()
-                .map(mirror -> new Annotated(mirror, elements, types))))
+            model.use(component.asType()), model.annotations(component)))
         .toList();
   }
 
@@ -147,40 +112,70 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
   }
 
   /**
-   * Reads the types of some annotations.
+   * The compiler's model, which every part of a declaration is read through:
+   * its utilities for elements, and the adapters made with them.
    *
-   * @param mirrors  the annotations, as an element carries them
    * @param elements the compiler's utilities for elements
-   * @param types    the compiler's utilities for types
-   * @return the annotations' types, in order
    */
-  private static List<Declaration.Type> annotated(
-      List<? extends AnnotationMirror> mirrors,
-      Elements elements,
-      Types types) {
-    return mirrors.stream()
-        .map(mirror -> (TypeElement) mirror.getAnnotationType().asElement())
-        .<Declaration.Type>map(element -> new Compiled(element, elements, types))
-        .toList();
-  }
+  record Model(@NonNull Elements elements) {
 
-  /**
-   * Names an annotation by its type's canonical name.
-   */
-  private static String qualified(AnnotationMirror mirror) {
-    return ((TypeElement) mirror.getAnnotationType().asElement()).getQualifiedName().toString();
+    /**
+     * Reads a type.
+     *
+     * @param element the type's element
+     * @return the type, as a reader sees it
+     */
+    Declaration.Type type(@NonNull TypeElement element) {
+      return new Compiled(element, this);
+    }
+
+    /**
+     * Reads a method.
+     *
+     * @param method the method's element
+     * @return the method, as a reader sees it
+     */
+    Declaration.Method method(@NonNull ExecutableElement method) {
+      return new Defined(method, this);
+    }
+
+    /**
+     * Reads a type where it is used.
+     *
+     * @param use the type as written
+     * @return the use, as a reader sees it
+     */
+    Declaration.Use use(@NonNull TypeMirror use) {
+      return new Typed(use, this);
+    }
+
+    /**
+     * Reads the annotations written on an element, or on a type where it is
+     * used.
+     *
+     * @param construct what they are written on
+     * @return their values, in the order they are written
+     */
+    List<Declaration.Values> annotations(@NonNull AnnotatedConstruct construct) {
+      return construct.getAnnotationMirrors().stream()
+          .<Declaration.Values>map(mirror -> new Mirrored(mirror, this))
+          .toList();
+    }
   }
 
   /**
    * An annotation's values, with defaults: enum constants by name, classes by
    * canonical name.
    *
-   * @param mirror   the annotation, as an element carries it
-   * @param elements the compiler's utilities for elements
-   * @param types    the compiler's utilities for types
+   * @param mirror the annotation, as an element carries it
+   * @param model  the compiler's model it is read through
    */
-  record Annotated(@NonNull AnnotationMirror mirror, @NonNull Elements elements, @NonNull Types types)
-      implements Declaration.Values {
+  record Mirrored(@NonNull AnnotationMirror mirror, @NonNull Model model) implements Declaration.Values {
+
+    @Override
+    public Declaration.Type type() {
+      return model.type((TypeElement) mirror.getAnnotationType().asElement());
+    }
 
     @Override
     public List<String> strings(@NonNull String key) {
@@ -197,8 +192,7 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
     public List<Declaration.Type> types(@NonNull String key) {
       return values(key).stream()
           .filter(DeclaredType.class::isInstance)
-          .<Declaration.Type>map(value -> new Compiled((TypeElement) ((DeclaredType) value).asElement(),
-              elements, types))
+          .map(value -> model.type((TypeElement) ((DeclaredType) value).asElement()))
           .toList();
     }
 
@@ -206,16 +200,19 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
     public List<Declaration.Values> annotations(@NonNull String key) {
       return values(key).stream()
           .filter(AnnotationMirror.class::isInstance)
-          .<Declaration.Values>map(value -> new Annotated((AnnotationMirror) value, elements, types))
+          .<Declaration.Values>map(value -> new Mirrored((AnnotationMirror) value, model))
           .toList();
     }
 
     /**
      * Returns an element's values, one for a single value, in order for an
      * array.
+     *
+     * @param key the element's name
+     * @return the values, empty when the annotation has no such element
      */
     private List<Object> values(String key) {
-      return elements.getElementValuesWithDefaults(mirror).entrySet().stream()
+      return model.elements().getElementValuesWithDefaults(mirror).entrySet().stream()
           .filter(entry -> entry.getKey().getSimpleName().contentEquals(key))
           .findFirst()
           .<List<Object>>map(entry -> entry.getValue().getValue() instanceof List<?> list
@@ -228,12 +225,10 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
   /**
    * A method written in a declared type.
    *
-   * @param method   the method's element
-   * @param elements the compiler's utilities for elements
-   * @param types    the compiler's utilities for types
+   * @param method the method's element
+   * @param model  the compiler's model it is read through
    */
-  record Defined(@NonNull ExecutableElement method, @NonNull Elements elements, @NonNull Types types)
-      implements Declaration.Method {
+  record Defined(@NonNull ExecutableElement method, @NonNull Model model) implements Declaration.Method {
 
     @Override
     public String name() {
@@ -241,33 +236,18 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
     }
 
     @Override
-    public List<String> annotations() {
-      return method.getAnnotationMirrors().stream().map(Compiled::qualified).toList();
-    }
-
-    @Override
-    public Optional<Declaration.Values> annotation(@NonNull Class<? extends Annotation> annotation) {
-      return method.getAnnotationMirrors().stream()
-          .filter(each -> qualified(each).equals(annotation.getCanonicalName()))
-          .<Declaration.Values>map(each -> new Annotated(each, elements, types))
-          .findFirst();
-    }
-
-    @Override
-    public List<Declaration.Type> annotated() {
-      return Compiled.annotated(method.getAnnotationMirrors(), elements, types);
+    public List<Declaration.Values> annotations() {
+      return model.annotations(method);
     }
 
     @Override
     public Declaration.Use returns() {
-      return new Typed(method.getReturnType(), elements, types);
+      return model.use(method.getReturnType());
     }
 
     @Override
     public List<Declaration.Use> arguments() {
-      return method.getParameters().stream()
-          .<Declaration.Use>map(parameter -> new Typed(parameter.asType(), elements, types))
-          .toList();
+      return method.getParameters().stream().map(parameter -> model.use(parameter.asType())).toList();
     }
 
     @Override
@@ -292,7 +272,7 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
 
     @Override
     public Optional<String> statement() {
-      return Optional.ofNullable(elements.getDocComment(method))
+      return Optional.ofNullable(model.elements().getDocComment(method))
           .map(comment -> comment.lines()
               .map(String::strip)
               .takeWhile(line -> !line.startsWith("@"))
@@ -305,11 +285,10 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
   /**
    * A type where it is used, with the annotations written on it.
    *
-   * @param use      the type as written
-   * @param elements the compiler's utilities for elements
-   * @param types    the compiler's utilities for types
+   * @param use   the type as written
+   * @param model the compiler's model it is read through
    */
-  record Typed(@NonNull TypeMirror use, @NonNull Elements elements, @NonNull Types types) implements Declaration.Use {
+  record Typed(@NonNull TypeMirror use, @NonNull Model model) implements Declaration.Use {
 
     @Override
     public String qualified() {
@@ -321,22 +300,19 @@ record Compiled(@NonNull TypeElement type, @NonNull Elements elements, @NonNull 
     @Override
     public Optional<Declaration.Type> type() {
       return use instanceof DeclaredType declared
-          ? Optional.of(new Compiled((TypeElement) declared.asElement(), elements, types))
+          ? Optional.of(model.type((TypeElement) declared.asElement()))
           : Optional.empty();
     }
 
     @Override
-    public boolean collared() {
-      return use.getAnnotationMirrors().stream()
-          .anyMatch(each -> Compiled.qualified(each).equals(Collared.class.getCanonicalName()));
+    public List<Declaration.Values> annotations() {
+      return model.annotations(use);
     }
 
     @Override
     public List<Declaration.Use> arguments() {
       return use instanceof DeclaredType declared
-          ? declared.getTypeArguments().stream()
-              .<Declaration.Use>map(each -> new Typed(each, elements, types))
-              .toList()
+          ? declared.getTypeArguments().stream().map(model::use).toList()
           : List.of();
     }
   }

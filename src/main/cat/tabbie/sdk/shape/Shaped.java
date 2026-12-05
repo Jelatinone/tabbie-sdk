@@ -421,7 +421,7 @@ public @interface Shaped {
      */
     private static Optional<Reason.Declaration> elements(Declaration declaration) {
       String name = declaration.type().display();
-      Optional<Declaration.Type> read = declaration.type().of().flatMap(Declaration.Use::type);
+      Optional<Declaration.Type> read = new Layout(declaration).reads().flatMap(Declaration.Use::type);
       if (read.isPresent() && !read.get().is(Form.class) && !read.get().is(Collar.class)) {
         return Optional.of(new Refusal.Unread(name, read.get().display()));
       }
@@ -431,7 +431,7 @@ public @interface Shaped {
             : new Layout(declaration).kind().map(kind -> new Refusal.Single(name, kind.noun()));
       }
       return new Layout(declaration).form()
-          .filter(form -> form.is(Collar.class) && declaration.type().of().isPresent()
+          .filter(form -> form.is(Collar.class) && new Layout(declaration).reads().isPresent()
               && !new Layout(declaration).collared()
               && new Layout(declaration).perCollarAround().isEmpty())
           .map(form -> new Refusal.Uncollared(name, form.name(), new Layout(declaration).many()));

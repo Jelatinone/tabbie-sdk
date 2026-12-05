@@ -28,7 +28,8 @@ public final class DeclarationProcessor extends Processor {
 
   @Override
   protected void round(RoundEnvironment round) {
-    nested(round.getRootElements()).forEach(type -> Rule.checkAll(new Declaration(new Compiled(type, elements, types)))
+    Compiled.Model model = new Compiled.Model(elements);
+    nested(round.getRootElements()).forEach(type -> Rule.checkAll(new Declaration(model.type(type)))
         .stream()
         .map(Reason::message)
         .forEach(message -> error(type, "%s", message)));
