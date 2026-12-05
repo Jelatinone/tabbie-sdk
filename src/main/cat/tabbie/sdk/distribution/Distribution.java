@@ -28,8 +28,8 @@ import cat.tabbie.sdk.target.Applies;
  * <p>
  * A distribution's environments are those of the nearest type-level
  * {@link Applies#environments()} up what it extends, or every environment when
- * none says. Its versions are those of the nearest {@link Catalog} up what it
- * extends.
+ * none says. Its versions are read by the line the nearest {@link Catalog} up
+ * what it extends names.
  */
 public interface Distribution {
 }

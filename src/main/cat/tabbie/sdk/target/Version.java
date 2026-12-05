@@ -1,115 +1,83 @@
 package cat.tabbie.sdk.target;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
+import java.lang.reflect.InvocationTargetException;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-import cat.tabbie.sdk.catalog.Catalog;
 import lombok.NonNull;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * One version of a game, as a {@link Catalog} lists it: its identifier, the
- * release number bounds read it by, the channel it was published on, and when
- * it was released. A catalog's order is the order of its versions, so versions
- * carry no ordering of their own beyond their numbers.
+ * One version of a line, as the line's author writes it: read from its id,
+ * and ordered by the line's own code. A line is a type implementing this,
+ * usually a record, named by the {@link cat.tabbie.sdk.catalog.Catalog @Catalog}
+ * on a distribution, or on a declaration whose {@code @Applies} bounds
+ * versions. It reads an id with a public constructor taking it, which throws
+ * {@link IllegalArgumentException} when the text isn't one of its versions,
+ * and orders two of its versions with {@link #compareTo}. Which versions
+ * exist is not its concern: any id it reads is one.
  *
- * @param id          the version's identifier, unqualified, such as
- *                    {@code 1.21.4}, {@code 24w14a} or {@code 1.26.66.1}
- * @param number      the release number bounds read it by, or empty when it
- *                    has none, such as a very early build
- * @param channel     the channel it was published on, in the catalog's own
- *                    words, such as {@code release} or {@code snapshot}
- * @param releaseDate when it was released, or empty when unknown
+ * @param <Self> the line's own type
  */
-public record Version(
-    @NonNull String id,
-    @NonNull Optional<Number> number,
-    @NonNull String channel,
-    @NonNull Optional<Instant> releaseDate) {
+public interface Version<Self extends Version<Self>> extends Comparable<Self> {
 
   /**
-   * Normalizes the identifier and checks it and the channel.
+   * Returns the version's id, as its line writes it.
    *
-   * @throws IllegalArgumentException when the identifier is blank, holds
-   *                                  whitespace, a colon or a slash, or the
-   *                                  channel is blank
+   * @return the id, such as {@code 1.21.4}
    */
-  public Version {
-    id = id.strip().toLowerCase(Locale.ROOT);
-    if (id.isEmpty() || id.chars().anyMatch(character -> Character.isWhitespace(character)
-        || Character.isSpaceChar(character)) || id.indexOf(':') >= 0 || id.indexOf('/') >= 0) {
-      throw new IllegalArgumentException(String.format(
-          "\"%s\" is not a version identifier: it is non-blank, unqualified, and holds no whitespace or slash.", id));
+  @NonNull
+  String id();
+
+  /**
+   * Compares this version with another of its line, whatever type the other
+   * is known by, in the line's own order.
+   *
+   * @param other the other version
+   * @return negative, zero or positive as this version comes before, with or
+   *         after the other
+   * @throws IllegalArgumentException when the other is a version of another
+   *                                  line
+   */
+  @SuppressWarnings("unchecked")
+  default int order(@NonNull Version<?> other) {
+    if (getClass() != other.getClass()) {
+      throw new IllegalArgumentException(String.format("%s and %s are versions of different lines, %s and %s.", id(),
+          other.id(), getClass().getSimpleName(), other.getClass().getSimpleName()));
     }
-    if (channel.isBlank()) {
-      throw new IllegalArgumentException(String.format("Version %s needs the channel it was published on.", id));
-    }
+    return compareTo((Self) other);
   }
 
   /**
-   * Reads a catalog's versions from JSON: an array of objects, each with an
-   * {@code id}, a {@code channel}, and optionally a {@code number} and the
-   * moment it was {@code released}, such as
-   * {@code {"id": "24w14a", "channel": "snapshot", "number": "1.20.5",
-   * "released": "2024-04-03T11:49:39Z"}}.
+   * Reads an id as a version of a line, through the line's public
+   * constructor taking it.
    *
-   * @param json the catalog's JSON, which this closes
-   * @return the versions, in the order the JSON lists them
-   * @throws IOException when the JSON cannot be read, is not such an array, or
-   *                     holds a version that is not well formed
+   * @param line the line's version type
+   * @param id   the id
+   * @return the version
+   * @throws IllegalArgumentException when the line reads no such version,
+   *                                  saying why
+   * @throws IllegalStateException    when the line has no public constructor
+   *                                  taking an id, or fails otherwise
    */
-  public static List<Version> read(@NonNull InputStream json) throws IOException {
-    try (json) {
-      JsonNode root = JsonMapper.builder().build().readTree(json);
-      if (!root.isArray()) {
-        throw new IOException("A catalog's JSON is an array of versions.");
+  static Version<?> read(@NonNull Class<? extends Version<?>> line, @NonNull String id) {
+    try {
+      return line.getConstructor(String.class).newInstance(id);
+    } catch (InvocationTargetException exception) {
+      if (exception.getCause() instanceof IllegalArgumentException refused) {
+        throw refused;
       }
-      List<Version> versions = new ArrayList<>();
-      for (JsonNode entry : root) {
-        versions.add(new Version(text(entry, "id"),
-            Optional.ofNullable(entry.get("number")).map(JsonNode::asString).map(Number::parse),
-            text(entry, "channel"),
-            Optional.ofNullable(entry.get("released")).map(JsonNode::asString).map(Instant::parse)));
-      }
-      return List.copyOf(versions);
-    } catch (JacksonException | IllegalArgumentException | DateTimeParseException exception) {
-      throw new IOException(String.format("A catalog's JSON is malformed: %s", exception.getMessage()), exception);
+      throw new IllegalStateException(String.format("%s failed to read %s.", line.getSimpleName(), id),
+          exception.getCause());
+    } catch (ReflectiveOperationException exception) {
+      throw new IllegalStateException(String.format("%s has no public constructor taking a version's id.",
+          line.getSimpleName()), exception);
     }
-  }
-
-  /**
-   * Whether another version is this one, by identifier.
-   *
-   * @param other version to compare with
-   * @return whether both have the same identifier
-   */
-  public boolean match(@NonNull Version other) {
-    return id.equals(other.id);
-  }
-
-  /**
-   * Reads one required text field of a catalog entry.
-   */
-  private static String text(JsonNode entry, String field) throws IOException {
-    JsonNode value = entry.get(field);
-    if (value == null || !value.isString()) {
-      throw new IOException(String.format("A catalog's version needs \"%s\" as text: %s", field, entry));
-    }
-    return value.asString();
   }
 
   /**
@@ -119,7 +87,7 @@ public record Version(
    *
    * @param parts the number's parts, at least one, none negative
    */
-  public record Number(@NonNull List<Integer> parts) implements Comparable<Number> {
+  record Number(@NonNull List<Integer> parts) implements Comparable<Number> {
 
     private static final Pattern LEADING = Pattern.compile("^\\d+(?:\\.\\d+)+");
 
@@ -153,8 +121,8 @@ public record Version(
 
     /**
      * Reads the dotted release number an identifier begins with, such as
-     * {@code 1.21.4} in {@code 1.21.4-rc1}. A week snapshot such as
-     * {@code 24w14a} begins with none; its catalog numbers it.
+     * {@code 1.21.4} in {@code 1.21.4-rc1}. An identifier beginning with no
+     * dotted number, such as a dated build, gives none.
      *
      * @param id a version identifier
      * @return the number it begins with, or empty when it begins with no

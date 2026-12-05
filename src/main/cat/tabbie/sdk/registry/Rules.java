@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.distribution.Hold;
 import cat.tabbie.sdk.distribution.Resume;
@@ -60,6 +61,8 @@ public final class Rules {
   private static final String COLLAR = Collar.class.getCanonicalName();
 
   private static final String DISTRIBUTION = Distribution.class.getCanonicalName();
+
+  private static final String CATALOG = Catalog.class.getCanonicalName();
 
   private static final String PROPERTIES = Properties.class.getCanonicalName();
 
@@ -784,8 +787,9 @@ public final class Rules {
   /**
    * An {@code @Applies} only where something reads it: on a distribution,
    * whose own says the environments it runs in, on a type laying out or
-   * wearing something within it, or on a moment; and every bound a release
-   * number.
+   * wearing something within it, or on a moment; bounds read in the line a
+   * {@code @Catalog} on the declaration or a type around it names; and a
+   * {@code @Catalog} only on a distribution or around a bound.
    */
   private static Stream<Reason.Declaration> applies(Declaration declaration) {
     Declaration.Type type = declaration.type();
@@ -800,15 +804,55 @@ public final class Rules {
             .noneMatch(method::has))
         .map(method -> new Reason.Declaration.Idle(String.format("%s.%s", name, method.name()), "Applies",
             "it is no moment, such as @Start"));
-    Stream<Reason.Declaration> fuzzy = Stream.concat(Stream.<Declaration.Element>of(type), type.methods().stream())
-        .flatMap(element -> element.applies().stream()
-            .flatMap(written -> Stream.of("since", "before")
-                .flatMap(key -> written.string(key).stream()
-                    .filter(bound -> !bound.equals(Applies.ANY) && Applies.Region.Bounds.number(bound).isEmpty())
-                    .map(bound -> new Reason.Declaration.Fuzzy(element == type
-                        ? name
-                        : String.format("%s.%s", name, element.name()), bound, key)))));
-    return Stream.of(idle, methods, fuzzy).flatMap(refusals -> refusals);
+    Stream<Reason.Declaration> uncatalogued = catalogued(type)
+        ? Stream.empty()
+        : Stream.concat(Stream.<Declaration.Element>of(type), type.methods().stream())
+            .filter(element -> element.applies().stream().anyMatch(Rules::bounded))
+            .map(element -> new Reason.Declaration.Uncatalogued(element == type
+                ? name
+                : String.format("%s.%s", name, element.name())));
+    Stream<Reason.Declaration> unread = type.has(CATALOG) && !type.is(DISTRIBUTION) && !bounds(type)
+        ? Stream.of(new Reason.Declaration.Idle(name, "Catalog",
+            "it isn't a distribution, and nothing within it bounds versions"))
+        : Stream.empty();
+    return Stream.of(idle, methods, uncatalogued, unread).flatMap(refusals -> refusals);
+  }
+
+  /**
+   * Whether an {@code @Applies} bounds versions: names a {@code since} or a
+   * {@code before} other than {@link Applies#ANY}.
+   *
+   * @param written the {@code @Applies} as written
+   * @return true when it does
+   */
+  private static boolean bounded(Declaration.Values written) {
+    return Stream.of("since", "before")
+        .flatMap(key -> written.string(key).stream())
+        .anyMatch(bound -> !bound.equals(Applies.ANY));
+  }
+
+  /**
+   * Whether a type, one of its methods, or a type nested in it bounds
+   * versions.
+   *
+   * @param type the type
+   * @return true when something within it does
+   */
+  private static boolean bounds(Declaration.Type type) {
+    return Stream.concat(Stream.<Declaration.Element>of(type), type.methods().stream())
+        .anyMatch(element -> element.applies().stream().anyMatch(Rules::bounded))
+        || type.nested().stream().anyMatch(Rules::bounds);
+  }
+
+  /**
+   * Whether a type, or one it is nested in, carries {@code @Catalog}, naming
+   * the line bounds within it are read in.
+   *
+   * @param type the type
+   * @return true when one does
+   */
+  private static boolean catalogued(Declaration.Type type) {
+    return type.has(CATALOG) || type.enclosing().filter(Rules::catalogued).isPresent();
   }
 
   /**

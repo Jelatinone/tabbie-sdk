@@ -19,10 +19,11 @@ import java.util.stream.Stream;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
-import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.tools.StandardLocation;
 
@@ -32,9 +33,11 @@ import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.distribution.Start;
 import cat.tabbie.sdk.distribution.Stop;
+import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.metatabbie.Collar;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registration;
+import cat.tabbie.sdk.target.Version;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
@@ -51,8 +54,9 @@ import lombok.experimental.NonFinal;
  * interface, never instantiated, and names its identifier, in the form
  * {@link Identity} parses, unique within the module, and a family names
  * none. A
- * {@link Catalog} is a static method of a distribution, taking nothing and
- * returning {@code List<Version>}. Every type is listed together in the first
+ * {@link Catalog} names a type that reads and orders versions: a
+ * {@link Version} of itself, with a public constructor taking a version's id.
+ * Every type is listed together in the first
  * round with anything to list, so a type another processor generates cannot
  * be registered.
  */
@@ -86,7 +90,7 @@ public final class RegistrationProcessor extends Processor {
 
   @Override
   protected void round(RoundEnvironment round) {
-    ElementFilter.methodsIn(round.getElementsAnnotatedWith(Catalog.class)).forEach(this::catalog);
+    ElementFilter.typesIn(round.getElementsAnnotatedWith(Catalog.class)).forEach(this::catalog);
     Set<TypeElement> registered = ElementFilter.typesIn(round.getElementsAnnotatedWith(Registered.class));
     List<TypeElement> listed = registered.stream()
         .sorted(Comparator.comparing(type -> type.getQualifiedName().toString()))
@@ -147,21 +151,36 @@ public final class RegistrationProcessor extends Processor {
   }
 
   /**
-   * Checks a catalog is a static method of a distribution, taking nothing and
-   * returning {@code List<Version>}.
+   * Checks the type a {@code @Catalog} names can read and order versions: a
+   * {@link Version} of itself, with a public constructor taking a version's
+   * id. The registry checks the same when it loads, with the same message.
+   *
+   * @param type the type carrying {@code @Catalog}
    */
-  private void catalog(ExecutableElement method) {
-    TypeElement owner = (TypeElement) method.getEnclosingElement();
-    String name = String.format("%s.%s", owner.getQualifiedName(), method.getSimpleName());
-    if (kind(owner).filter(Distribution.class::equals).isEmpty()) {
-      error(method, "%s is a @Catalog, so it is declared on a distribution, a type extending Distribution.", name);
-    } else if (!method.getModifiers().contains(Modifier.STATIC) || !method.getParameters().isEmpty()) {
-      error(method, "%s is a @Catalog, so it is static and takes nothing.", name);
-    } else if (method.getReturnType().getKind() != TypeKind.DECLARED
-        || !method.getReturnType().toString().equals("java.util.List<cat.tabbie.sdk.target.Version>")) {
-      error(method, "%s is a @Catalog, so it returns List<Version>, rather than %s.", name,
-          method.getReturnType());
-    }
+  private void catalog(TypeElement type) {
+    TypeElement version = elements.getTypeElement(Version.class.getCanonicalName());
+    TypeElement string = elements.getTypeElement(String.class.getCanonicalName());
+    type.getAnnotationMirrors().stream()
+        .filter(mirror -> ((TypeElement) mirror.getAnnotationType().asElement()).getQualifiedName()
+            .contentEquals(Catalog.class.getCanonicalName()))
+        .flatMap(mirror -> mirror.getElementValues().values().stream())
+        .map(value -> (TypeMirror) value.getValue())
+        .findFirst()
+        .ifPresent(line -> {
+          boolean ordered = types.directSupertypes(line).stream()
+              .filter(DeclaredType.class::isInstance)
+              .map(DeclaredType.class::cast)
+              .anyMatch(each -> each.asElement().equals(version) && each.getTypeArguments().size() == 1
+                  && types.isSameType(each.getTypeArguments().getFirst(), line));
+          boolean reads = ElementFilter.constructorsIn(types.asElement(line).getEnclosedElements()).stream()
+              .anyMatch(constructor -> constructor.getModifiers().contains(Modifier.PUBLIC)
+                  && constructor.getParameters().size() == 1
+                  && types.isSameType(constructor.getParameters().getFirst().asType(), string.asType()));
+          if (!ordered || !reads) {
+            error(type, "%s", new Reason.Declaration.Unordered(new Compiled(type, elements, types).display(),
+                types.asElement(line).getSimpleName().toString()).message());
+          }
+        });
   }
 
   /**

@@ -1077,24 +1077,80 @@ public sealed interface Reason {
     }
 
     /**
-     * A bound in {@code @Applies} that isn't exactly a release number, such as
-     * {@code 1.20.5-rc1}. A snapshot or release candidate counts as the release
-     * it leads to, so bounds are release numbers, read in the catalog of the
-     * distributions they apply to.
+     * A bound in {@code @Applies} that the line it is read in can't read as
+     * one of its versions.
      *
      * @param declaration the declaration carrying {@code @Applies}
      * @param bound       the bound as written
      * @param element     the element it is written in, {@code since} or
      *                    {@code before}
+     * @param line        the version type reading it, by simple name
+     * @param why         what the line says is wrong, as a sentence
      */
-    record Fuzzy(@NonNull String declaration, @NonNull String bound, @NonNull String element)
+    record Fuzzy(
+        @NonNull String declaration,
+        @NonNull String bound,
+        @NonNull String element,
+        @NonNull String line,
+        @NonNull String why) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("%s's @Applies(%s = \"%s\") isn't a version %s reads: %s", declaration, element, bound,
+            line, why);
+      }
+    }
+
+    /**
+     * Bounds in {@code @Applies} whose {@code since} doesn't come before their
+     * {@code before}, so the region applies to no version.
+     *
+     * @param declaration the declaration carrying {@code @Applies}
+     * @param since       the first bound, as written
+     * @param before      the second bound, as written
+     */
+    record Hollow(@NonNull String declaration, @NonNull String since, @NonNull String before)
         implements Declaration {
 
       @Override
       public String message() {
         return String.format("""
-            %s's @Applies(%s = "%s") isn't a release number. Write numbers like "1.20.5": a snapshot or release \
-            candidate counts as the release it leads to.""", declaration, element, bound);
+            %s's @Applies(since = "%s", before = "%s") applies to no version, since %s doesn't come before %s. \
+            Swap them, or widen the range.""", declaration, since, before, since, before);
+      }
+    }
+
+    /**
+     * Bounds in {@code @Applies} with no {@code @Catalog} on the declaration
+     * or around it naming the line they are read in.
+     *
+     * @param declaration the declaration carrying {@code @Applies}
+     */
+    record Uncatalogued(@NonNull String declaration) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's @Applies bounds versions, but nothing names the line they're read in. Add @Catalog with the \
+            line's version type to it, or to a type around it.""", declaration);
+      }
+    }
+
+    /**
+     * A {@code @Catalog} naming a type that can't read and order versions: one
+     * that isn't a {@link cat.tabbie.sdk.target.Version} of itself, or has no
+     * public constructor taking a version's id.
+     *
+     * @param declaration the type carrying {@code @Catalog}
+     * @param line        the type it names
+     */
+    record Unordered(@NonNull String declaration, @NonNull String line) implements Declaration {
+
+      @Override
+      public String message() {
+        return String.format("""
+            %s's @Catalog names %s, which can't read and order versions. Make it implement Version<%s>, with a \
+            public constructor taking the version's id.""", declaration, line, line);
       }
     }
   }
@@ -1377,13 +1433,17 @@ public sealed interface Reason {
     }
 
     /**
-     * A region bounds versions, but the distributions it names read different
-     * catalogs, so its bounds have no one line to be read in.
+     * A region bounds versions in one line, but distributions it names read
+     * their versions in another, so its bounds can't be compared with theirs.
      *
      * @param region        the declaration the region belongs to
-     * @param distributions the distributions it names, by identifier
+     * @param line          the version type its bounds are read in, by simple
+     *                      name
+     * @param distributions the distributions it names reading another line, by
+     *                      identifier
      */
-    record Unaligned(@NonNull String region, @NonNull Set<String> distributions) implements Registry {
+    record Unaligned(@NonNull String region, @NonNull String line, @NonNull Set<String> distributions)
+        implements Registry {
 
       /**
        * Copies the distributions.
@@ -1395,8 +1455,8 @@ public sealed interface Reason {
       @Override
       public String message() {
         return String.format("""
-            %s bounds versions for %s, but they read different catalogs; split it into a declaration for each \
-            catalog.""", region, distributions.stream().sorted().collect(Collectors.joining(", ")));
+            %s bounds versions in %s, but %s read theirs in another line. Give each line its own \
+            declaration.""", region, line, distributions.stream().sorted().collect(Collectors.joining(", ")));
       }
     }
   }

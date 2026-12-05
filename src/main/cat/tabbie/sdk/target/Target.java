@@ -12,7 +12,7 @@ import lombok.NonNull;
  * What a Coat runs: a distribution, one of its versions, and the environment
  * it runs in, such as {@code minecraft-java:paper/1.21.4/server}. A target
  * names its distribution by identifier, so it is plain data; whether the
- * distribution is registered, lists the version and runs in the environment is
+ * distribution is registered, reads the version and runs in the environment is
  * checked against the {@link Registry} when text becomes a target.
  * The platform it runs on is not part of it, so a Cat moved to another machine
  * or into a container keeps its target.
@@ -23,7 +23,7 @@ import lombok.NonNull;
  */
 public record Target(
     @NonNull Identity<Distribution> distribution,
-    @NonNull Version version,
+    @NonNull Version<?> version,
     @NonNull Environment environment) {
 
   /**
@@ -46,14 +46,14 @@ public record Target(
 
   /**
    * Parses canonical target text, reading its version in its distribution's
-   * catalog.
+   * line.
    *
    * @param canonical canonical target text
    * @param registry  the registry finding the distribution and its versions
    * @return the target
    * @throws IllegalArgumentException when the text is not canonical, names a
    *                                  distribution no module registers, a
-   *                                  version its catalog doesn't list, or an
+   *                                  version its line can't read, or an
    *                                  environment it doesn't run in
    */
   public static Target parse(@NonNull String canonical, @NonNull Registry registry) {
@@ -66,9 +66,9 @@ public record Target(
     if (registry.type(distribution).isEmpty()) {
       throw new IllegalArgumentException(String.format("No module registers the distribution %s.", distribution));
     }
-    Version version = registry.version(distribution, parts[1])
+    Version<?> version = registry.version(distribution, parts[1])
         .orElseThrow(() -> new IllegalArgumentException(String.format(
-            "%s's catalog doesn't list the version %s.", distribution, parts[1])));
+            "%s reads no line of versions, so it has no version %s.", distribution, parts[1])));
     Environment environment = Arrays.stream(Environment.values())
         .filter(candidate -> candidate.name().toLowerCase(Locale.ROOT).equals(parts[2]))
         .findFirst()
@@ -94,7 +94,7 @@ public record Target(
    */
   public boolean match(@NonNull Target other) {
     return distribution.equals(other.distribution)
-        && version.match(other.version)
+        && version.id().equals(other.version.id())
         && environment == other.environment;
   }
 }

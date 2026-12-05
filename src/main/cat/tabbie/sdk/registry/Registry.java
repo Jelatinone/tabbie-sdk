@@ -3,9 +3,8 @@ package cat.tabbie.sdk.registry;
 import java.io.IOException;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayDeque;
@@ -58,7 +57,7 @@ import lombok.experimental.FieldDefaults;
  * distribution goes by its identifier and by that of every registered type it
  * extends, as {@link Applies} names them. Its environments are those of the
  * nearest type-level {@code @Applies} up what it extends that names any, and
- * its versions those of the nearest {@link Catalog}.
+ * its versions are read by the line the nearest {@link Catalog} names.
  *
  * <p>
  * Each registered type, and every type nested in it, is read as a
@@ -74,8 +73,8 @@ import lombok.experimental.FieldDefaults;
  * @param distributions every registered distribution type, the types others
  *                      extend included, by identifier
  * @param collars       every registered Collar kind, by identifier
- * @param catalogs      the versions of every type declaring a
- *                      {@link Catalog}, in release order, by that type
+ * @param lines         the line each distribution type declaring a
+ *                      {@link Catalog} names, by that type
  * @param families      every registered content family
  * @param declarations  every registered type and every type nested in it,
  *                      as read, by type
@@ -85,7 +84,7 @@ public record Registry(
     @NonNull List<Registration> registrations,
     @NonNull Map<Identity<Distribution>, Class<? extends Distribution>> distributions,
     @NonNull Map<Identity<Collar>, Class<? extends Collar>> collars,
-    @NonNull Map<Class<?>, List<Version>> catalogs,
+    @NonNull Map<Class<?>, Class<? extends Version<?>>> lines,
     @NonNull Set<Class<? extends Artifact>> families,
     @NonNull Map<Class<?>, Declaration> declarations,
     @NonNull Map<String, Declaration> records) {
@@ -97,13 +96,13 @@ public record Registry(
 
   /**
    * Copies the registrations, the distributions, the Collar kinds, the
-   * catalogs, the families, the declarations and the records.
+   * lines, the families, the declarations and the records.
    */
   public Registry {
     registrations = List.copyOf(registrations);
     distributions = Map.copyOf(distributions);
     collars = Map.copyOf(collars);
-    catalogs = Map.copyOf(catalogs);
+    lines = Map.copyOf(lines);
     families = Set.copyOf(families);
     declarations = Map.copyOf(declarations);
     records = Map.copyOf(records);
@@ -112,7 +111,7 @@ public record Registry(
   /**
    * Reads registrations into a registry: what each listed type is, from its
    * {@link Registered} annotation and the kind it is a type of, every
-   * distribution's catalog, and every registered type's declarations.
+   * distribution's line, and every registered type's declarations.
    *
    * @param registrations registrations, in the order they were found
    * @return the registry
@@ -120,19 +119,21 @@ public record Registry(
    *                   registry reads breaks one of the SDK's {@link Rules},
    *                   or names in {@code @Applies(to)} a distribution no
    *                   module registers, or a parameter's default lies
-   *                   outside its bounds; with
+   *                   outside its bounds, or a {@code @Catalog} names a type
+   *                   that can't read and order versions, or a bound is one
+   *                   its line can't read, or bounds run backwards; with
    *                   {@link Reason.Registry.Duplicate} when a type is
    *                   registered twice, two distributions share an
    *                   identifier, two catalogs are equally near a
-   *                   distribution, a catalog lists a version twice, or two
-   *                   records share a key; with
+   *                   distribution, or two records share a key; with
    *                   {@link Reason.Registry.Unregistered} when a registered
    *                   type is of neither kind, a distribution is not an
    *                   interface, or its identifier is not one; with
-   *                   {@link Reason.Registry.Unreachable} when a catalog or
-   *                   a parameter's default cannot be called; and with
+   *                   {@link Reason.Registry.Unreachable} when a parameter's
+   *                   default cannot be called; and with
    *                   {@link Reason.Registry.Unaligned} when a region bounds
-   *                   versions for distributions reading different catalogs
+   *                   versions in a line a distribution it names doesn't
+   *                   read
    */
   public static Registry of(@NonNull List<Registration> registrations) {
     Reading reading = new Reading();
@@ -258,27 +259,27 @@ public record Registry(
   }
 
   /**
-   * Returns a distribution's versions, in release order.
+   * Returns the line a distribution's versions are read in.
    *
    * @param id the distribution's identifier
-   * @return its catalog's versions, empty when it reads none
+   * @return its line's version type, empty when it reads none
    */
-  public List<Version> catalog(@NonNull Identity<Distribution> id) {
-    return catalogued(id).map(catalogs::get).orElse(List.of());
+  public Optional<Class<? extends Version<?>>> line(@NonNull Identity<Distribution> id) {
+    return catalogued(id).map(lines::get);
   }
 
   /**
-   * Finds one of a distribution's versions.
+   * Reads a version of a distribution in its line. Any id the line reads is
+   * a version, listed anywhere or not.
    *
    * @param id      the distribution's identifier
-   * @param version the version's identifier
-   * @return the version, or empty when the distribution's catalog lists none
-   *         by that identifier
+   * @param version the version's id
+   * @return the version, or empty when the distribution reads no line
+   * @throws IllegalArgumentException when the line can't read the id, saying
+   *                                  why
    */
-  public Optional<Version> version(@NonNull Identity<Distribution> id, @NonNull String version) {
-    return catalog(id).stream()
-        .filter(candidate -> candidate.id().equals(version))
-        .findFirst();
+  public Optional<Version<?>> version(@NonNull Identity<Distribution> id, @NonNull String version) {
+    return line(id).map(line -> Version.read(line, version));
   }
 
   /**
@@ -450,55 +451,57 @@ public record Registry(
   }
 
   /**
-   * Finds the nearest type up what a distribution extends that declares a
-   * {@link Catalog}.
+   * Finds the nearest type up what a distribution extends, itself first, that
+   * carries a {@link Catalog}.
    *
+   * @param type the distribution's type
+   * @return the type carrying it, or empty when none does
    * @throws Violation with {@link Reason.Registry.Duplicate} when two are
    *                   equally near
    */
   private static Optional<Class<?>> catalogued(Class<?> type) {
-    return nearest(type, declarer -> Stream.of(declarer.getDeclaredMethods())
-        .anyMatch(method -> method.isAnnotationPresent(Catalog.class)));
+    return nearest(type, declarer -> declarer.isAnnotationPresent(Catalog.class));
   }
 
   /**
-   * Calls the one {@link Catalog} a type declares and checks what it
-   * returns.
+   * Finds the nearest {@link Catalog} on a declaration or a type around it,
+   * which names the line its {@code @Applies} bounds are read in: a type's
+   * own, then those of the types it is nested in, or for a method, its
+   * type's.
+   *
+   * @param element the type or method
+   * @return the line's version type, empty when none is named
    */
-  private static List<Version> versions(Class<?> declarer) {
-    List<Method> declared = Stream.of(declarer.getDeclaredMethods())
-        .filter(method -> method.isAnnotationPresent(Catalog.class))
-        .toList();
-    if (declared.size() != 1) {
-      throw new Violation(new Reason.Registry.Duplicate(String.format("@Catalog in %s", declarer.getName())));
+  private static Optional<Class<? extends Version<?>>> catalog(AnnotatedElement element) {
+    Class<?> declaring = element instanceof Method method ? method.getDeclaringClass() : (Class<?>) element;
+    return Stream.<Class<?>>iterate(declaring, Objects::nonNull, Class::getEnclosingClass)
+        .map(each -> each.getAnnotation(Catalog.class))
+        .filter(Objects::nonNull)
+        .<Class<? extends Version<?>>>map(Catalog::value)
+        .findFirst();
+  }
+
+  /**
+   * Reads the line a type's {@link Catalog} names, checking it can read and
+   * order versions: a {@link Version} of itself, with a public constructor
+   * taking a version's id.
+   *
+   * @param declarer the type carrying {@code @Catalog}
+   * @return the line's version type
+   * @throws Violation with {@link Reason.Declaration.Unordered} when the type
+   *                   named can't read and order versions
+   */
+  private static Class<? extends Version<?>> lineNamed(Class<?> declarer) {
+    Class<? extends Version<?>> line = declarer.getAnnotation(Catalog.class).value();
+    boolean ordered = Stream.of(line.getGenericInterfaces())
+        .anyMatch(each -> each instanceof ParameterizedType parameterized && parameterized.getRawType() == Version.class
+            && parameterized.getActualTypeArguments()[0] == line);
+    boolean reads = Stream.of(line.getConstructors())
+        .anyMatch(constructor -> List.of(constructor.getParameterTypes()).equals(List.of(String.class)));
+    if (!ordered || !reads) {
+      throw new Violation(new Reason.Declaration.Unordered(new Loaded(declarer).display(), line.getSimpleName()));
     }
-    Method method = declared.getFirst();
-    if (!Modifier.isStatic(method.getModifiers()) || method.getParameterCount() != 0) {
-      throw new Violation(new Reason.Registry.Unreachable(String.format("%s.%s", declarer.getName(),
-          method.getName())));
-    }
-    List<Version> versions;
-    try {
-      versions = ((List<?>) method.invoke(null)).stream()
-          .map(Version.class::cast)
-          .toList();
-    } catch (InvocationTargetException exception) {
-      throw new Violation(new Reason.Registry.Unreachable(String.format("%s.%s", declarer.getName(),
-          method.getName())), exception.getCause());
-    } catch (IllegalAccessException | ClassCastException exception) {
-      throw new Violation(new Reason.Registry.Unreachable(String.format("%s.%s", declarer.getName(),
-          method.getName())), exception);
-    }
-    Set<String> seen = new HashSet<>();
-    versions.stream()
-        .map(Version::id)
-        .filter(id -> !seen.add(id))
-        .findFirst()
-        .ifPresent(id -> {
-          throw new Violation(new Reason.Registry.Duplicate(String.format("%s in %s's catalog", id,
-              declarer.getName())));
-        });
-    return versions;
+    return line;
   }
 
   /**
@@ -576,10 +579,13 @@ public record Registry(
      * Checks what was read together, and makes the registry.
      */
     Registry registry(List<Registration> registrations) {
-      Map<Class<?>, List<Version>> catalogs = new LinkedHashMap<>();
+      Map<Class<?>, Class<? extends Version<?>>> lines = new LinkedHashMap<>();
       for (Class<? extends Distribution> type : distributions.values()) {
-        catalogued(type).ifPresent(declarer -> catalogs.computeIfAbsent(declarer, Registry::versions));
+        catalogued(type).ifPresent(declarer -> lines.computeIfAbsent(declarer, Registry::lineNamed));
       }
+      declarations.keySet().stream()
+          .filter(type -> type.isAnnotationPresent(Catalog.class))
+          .forEach(Registry::lineNamed);
       known();
       Set<Class<? extends Artifact>> families = types.getOrDefault(Artifact.class, Set.of()).stream()
           .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
@@ -591,9 +597,10 @@ public record Registry(
               throw new Violation(new Reason.Registry.Duplicate(key));
             }
           }));
-      Registry registry = new Registry(registrations, distributions, collars, catalogs, families, declarations,
+      Registry registry = new Registry(registrations, distributions, collars, lines, families, declarations,
           records);
       align(registry);
+      ranged();
       declarations.forEach(this::bounded);
       return registry;
     }
@@ -730,26 +737,86 @@ public record Registry(
     }
 
     /**
-     * Checks every region bounding versions names distributions reading one
-     * catalog, since its bounds are read in it: each declaration's, and each
-     * of its methods'.
+     * Checks every region bounding versions names only distributions reading
+     * the line its bounds are read in, the one the nearest {@link Catalog}
+     * names: each declaration's, and each of its methods'.
+     *
+     * @param registry the registry, finding each distribution's line
      */
     private void align(Registry registry) {
-      declarations.forEach((type, declaration) -> Stream.<AnnotatedElement>concat(Stream.of(type), Stream.of(type.getDeclaredMethods())
-          .filter(method -> method.getAnnotationsByType(Applies.class).length > 0))
-          .forEach(element -> regions(element).stream()
-              .filter(region -> !region.bounds().equals(Applies.Region.Bounds.EVERY))
-              .filter(region -> region.distributions().stream()
-                  .map(name -> registry.catalogued(Identity.parse(name)))
-                  .distinct()
-                  .count() > 1)
-              .findFirst()
-              .ifPresent(region -> {
-                throw new Violation(new Reason.Registry.Unaligned(element == type
-                    ? declaration.type().display()
-                    : String.format("%s.%s", declaration.type().display(), ((Method) element).getName()),
-                    region.distributions()));
-              })));
+      applied().forEach((element, name) -> catalog(element).ifPresent(line -> regions(element).stream()
+          .filter(region -> !region.bounds().equals(Applies.Region.Bounds.EVERY))
+          .map(region -> region.distributions().stream()
+              .filter(distribution -> !registry.line(Identity.parse(distribution)).equals(Optional.of(line)))
+              .collect(Collectors.toSet()))
+          .filter(strangers -> !strangers.isEmpty())
+          .findFirst()
+          .ifPresent(strangers -> {
+            throw new Violation(new Reason.Registry.Unaligned(name, line.getSimpleName(), strangers));
+          })));
+    }
+
+    /**
+     * Checks every region's bounds read in their line, and its
+     * {@code since} comes before its {@code before}: each declaration's, and
+     * each of its methods'.
+     *
+     * @throws Violation with {@link Reason.Declaration.Fuzzy} when the line
+     *                   can't read a bound, and with
+     *                   {@link Reason.Declaration.Hollow} when the bounds run
+     *                   backwards
+     */
+    private void ranged() {
+      applied().forEach((element, name) -> catalog(element).ifPresent(line -> regions(element).stream()
+          .map(Applies.Region::bounds)
+          .forEach(bounds -> {
+            Optional<Version<?>> since = bounds.since().map(bound -> read(name, line, bound, "since"));
+            Optional<Version<?>> before = bounds.before().map(bound -> read(name, line, bound, "before"));
+            if (since.isPresent() && before.isPresent() && since.get().order(before.get()) >= 0) {
+              throw new Violation(new Reason.Declaration.Hollow(name, bounds.since().get(),
+                  bounds.before().get()));
+            }
+          })));
+    }
+
+    /**
+     * Reads one bound in its line.
+     *
+     * @param name    the declaration carrying it, as a refusal names it
+     * @param line    the line's version type
+     * @param bound   the bound as written
+     * @param element the element it is written in, {@code since} or
+     *                {@code before}
+     * @return the version
+     * @throws Violation with {@link Reason.Declaration.Fuzzy} when the line
+     *                   can't read it
+     */
+    private static Version<?> read(String name, Class<? extends Version<?>> line, String bound, String element) {
+      try {
+        return Version.read(line, bound);
+      } catch (IllegalArgumentException exception) {
+        throw new Violation(new Reason.Declaration.Fuzzy(name, bound, element, line.getSimpleName(),
+            exception.getMessage()), exception);
+      }
+    }
+
+    /**
+     * Lists every declaration, and every method of one, that carries
+     * {@code @Applies}, the type itself always, each by the name a refusal
+     * gives it.
+     *
+     * @return the elements and their names, in the order they were read
+     */
+    private Map<AnnotatedElement, String> applied() {
+      Map<AnnotatedElement, String> found = new LinkedHashMap<>();
+      declarations.forEach((type, declaration) -> {
+        found.put(type, declaration.type().display());
+        Stream.of(type.getDeclaredMethods())
+            .filter(method -> method.getAnnotationsByType(Applies.class).length > 0)
+            .forEach(method -> found.put(method, String.format("%s.%s", declaration.type().display(),
+                method.getName())));
+      });
+      return found;
     }
   }
 }

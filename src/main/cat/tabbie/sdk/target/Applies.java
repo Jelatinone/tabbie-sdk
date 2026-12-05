@@ -33,14 +33,16 @@ import lombok.NonNull;
  * element out, and {@link #ANY} names every value explicitly, since an
  * annotation cannot tell an element left out from one written as its default.
  * A distribution's own declaration says the environments it runs in. One that
- * nothing within it reads is refused, as is a bound that is not a release
- * number.
+ * nothing within it reads is refused.
  *
  * <p>
- * Bounds read in the catalog of the distributions a region applies to, so a
- * region with bounds names its distributions, and they read one
- * {@link cat.tabbie.sdk.catalog.Catalog}; the registry checks that when it
- * loads.
+ * Bounds are read in the line the nearest
+ * {@link cat.tabbie.sdk.catalog.Catalog @Catalog} on the declaration or a type
+ * around it names, never inferred from the distributions a region names. A
+ * region with bounds names its distributions, and each reads that line. When
+ * it loads, the registry refuses a bound the line can't read, bounds whose
+ * {@code since} doesn't come before their {@code before}, and a distribution
+ * reading another line.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -68,12 +70,11 @@ public @interface Applies {
   String[] to() default {};
 
   /**
-   * Returns the first version the region applies to, a
-   * {@link cat.tabbie.sdk.target.Version.Number release number} as the
-   * distributions' catalog numbers it, such as {@code 1.20.5} or {@code 26.3}.
+   * Returns the first version the region applies to, as its line writes it,
+   * such as {@code 1.20.5}.
    *
-   * @return release number, {@link #ANY} for no lower bound, or empty to take
-   *         the enclosing region's
+   * @return the version's id, {@link #ANY} for no lower bound, or empty to
+   *         take the enclosing region's
    */
   String since() default "";
 
@@ -82,8 +83,8 @@ public @interface Applies {
    * where one's {@code before} is the other's {@code since} meet without
    * sharing a version.
    *
-   * @return release number above {@link #since()}, {@link #ANY} for no upper
-   *         bound, or empty to take the enclosing region's
+   * @return the id of a version after {@link #since()}, {@link #ANY} for no
+   *         upper bound, or empty to take the enclosing region's
    */
   String before() default "";
 
@@ -147,13 +148,13 @@ public @interface Applies {
   /**
    * What one {@link Applies} declaration says, read within the region
    * enclosing it: the distributions, versions, environments and platforms a
-   * declaration applies to. A region's versions read in its distributions'
-   * catalog, so a region with bounds names its distributions; the registry
-   * checks they read one catalog when it loads.
+   * declaration applies to. A region with bounds names its distributions,
+   * since its bounds are compared with their versions; the registry checks
+   * they read the line its bounds are read in when it loads.
    *
    * @param distributions identifiers of distributions and of types they
    *                      extend, empty for every distribution
-   * @param bounds        versions, as the distributions' catalog numbers them
+   * @param bounds        versions, as their line writes them
    * @param environments  environments, empty for every environment
    * @param platforms     platforms, empty for every platform
    */
@@ -184,8 +185,8 @@ public @interface Applies {
       distributions.stream().sorted().forEach(Identity::parse);
       if (!bounds.equals(Bounds.EVERY) && distributions.isEmpty()) {
         throw new IllegalArgumentException(String.format("""
-            A region applying to versions %s names its distributions, since versions read in the catalog of the \
-            distributions they apply to.""", bounds));
+            A region applying to versions %s names its distributions, since its bounds are compared with their \
+            versions.""", bounds));
       }
     }
 
@@ -197,10 +198,9 @@ public @interface Applies {
      * @param written   declaration as written
      * @param enclosing region enclosing it, {@link #EVERY} for the outermost
      * @return the region it applies to
-     * @throws IllegalArgumentException when a bound is not exactly a release
-     *                                  number, {@link Applies#ANY} is not
-     *                                  alone among distributions, or the
-     *                                  region is otherwise malformed
+     * @throws IllegalArgumentException when {@link Applies#ANY} is not alone
+     *                                  among distributions, or the region is
+     *                                  otherwise malformed
      */
     public static Region of(@NonNull Applies written, @NonNull Region enclosing) {
       return new Region(distributions(written.to(), enclosing.distributions),
@@ -296,30 +296,31 @@ public @interface Applies {
 
     /**
      * Reads a bound as written within the one enclosing it.
+     *
+     * @param written   the bound as written, empty when it is left out
+     * @param enclosing the enclosing region's bound
+     * @return the bound, empty for none
      */
-    private static Optional<Version.Number> bound(String written, Optional<Version.Number> enclosing) {
+    private static Optional<String> bound(String written, Optional<String> enclosing) {
       if (written.isEmpty()) {
         return enclosing;
       }
-      if (written.equals(ANY)) {
-        return Optional.empty();
-      }
-      return Optional.of(Bounds.number(written)
-          .orElseThrow(() -> new IllegalArgumentException(
-              String.format("%s is not a release number such as 1.20.5 or 26.3, nor Applies.ANY.", written))));
+      return written.equals(ANY) ? Optional.empty() : Optional.of(written);
     }
 
     /**
-     * The versions of one catalog from a first version up to, but not
-     * including, a version where they end, so two regions where one ends where
-     * the other begins meet without sharing a version. A bound left out is
-     * open.
+     * The versions of one line from a first version up to, but not including,
+     * a version where they end, so two regions where one ends where the other
+     * begins meet without sharing a version. A bound left out is open. Bounds
+     * are kept as written, and read in a version's own line when they are
+     * compared with it.
      *
-     * @param since  first version within, or empty for no lower bound
-     * @param before first version no longer within, or empty for no upper
-     *               bound
+     * @param since  first version within, as its line writes it, or empty for
+     *               no lower bound
+     * @param before first version no longer within, as its line writes it, or
+     *               empty for no upper bound
      */
-    public record Bounds(@NonNull Optional<Version.Number> since, @NonNull Optional<Version.Number> before) {
+    public record Bounds(@NonNull Optional<String> since, @NonNull Optional<String> before) {
 
       /**
        * Every version.
@@ -327,46 +328,21 @@ public @interface Applies {
       public static final Bounds EVERY = new Bounds(Optional.empty(), Optional.empty());
 
       /**
-       * Checks the bounds begin below where they end.
+       * Whether a version lies within these bounds, each read in the version's
+       * own line and compared in its order.
        *
-       * @throws IllegalArgumentException when both bounds are given and the
-       *                                  first is not below the second
+       * @param version a version of the line the bounds are written in
+       * @return whether it comes at or after {@code since} and before
+       *         {@code before}
+       * @throws IllegalArgumentException when the version's line can't read a
+       *                                  bound, which the registry refuses
+       *                                  when it loads
        */
-      public Bounds {
-        if (since.isPresent() && before.isPresent() && since.get().compareTo(before.get()) >= 0) {
-          throw new IllegalArgumentException(String.format(
-              "A version range begins at %s, which is not below where it ends, %s.", since.get(), before.get()));
-        }
-      }
-
-      /**
-       * Reads a bound as written: exactly a release number, such as
-       * {@code 1.20.5}. A snapshot or release candidate counts as the release
-       * it leads to, so it is never a bound.
-       *
-       * @param written the bound as written
-       * @return its number, or empty when it is not exactly a release number
-       */
-      public static Optional<Version.Number> number(@NonNull String written) {
-        return Version.Number.of(written).filter(number -> number.toString().equals(written));
-      }
-
-      /**
-       * Whether a version lies within these bounds. A version without a
-       * release number, such as a week snapshot, lies within no bound, so it
-       * lies only within every version.
-       *
-       * @param version game version of a target
-       * @return whether its release number lies within both bounds
-       */
-      public boolean appliesTo(@NonNull Version version) {
-        if (equals(EVERY)) {
-          return true;
-        }
-        return version.number()
-            .filter(number -> since.map(bound -> bound.compareTo(number) <= 0).orElse(true))
-            .filter(number -> before.map(bound -> number.compareTo(bound) < 0).orElse(true))
-            .isPresent();
+      @SuppressWarnings("unchecked")
+      public boolean appliesTo(@NonNull Version<?> version) {
+        Class<? extends Version<?>> line = (Class<? extends Version<?>>) version.getClass();
+        return since.map(bound -> Version.read(line, bound).order(version) <= 0).orElse(true)
+            && before.map(bound -> version.order(Version.read(line, bound)) < 0).orElse(true);
       }
 
       /**
