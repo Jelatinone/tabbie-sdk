@@ -34,7 +34,7 @@ public interface Coat {
    * {@code @Applies(environments)}, and a distribution declaring none wears
    * what the nearest distribution it extends wears.
    */
-  @Ruled({Coat.Outfit.Adrift.class, Coat.Outfit.Unworn.class})
+  @Ruled({Coat.Outfit.DeclaredInDistribution.class, Coat.Outfit.ComponentsAreWorn.class})
   interface Outfit {
 
     /**
@@ -42,7 +42,7 @@ public interface Coat {
      *
      * @param type the declared type
      */
-    record Adrift(@NonNull Declaration.Type type) implements Rule {
+    record DeclaredInDistribution(@NonNull Declaration.Type type) implements Rule {
 
       @Override
       public Optional<Reason.Declaration> refusal() {
@@ -50,7 +50,7 @@ public interface Coat {
         boolean outfit = type.is(Coat.Outfit.class) && !type.isExactly(Coat.Outfit.class);
         boolean placed = type.record() && type.enclosing().filter(each -> each.is(Distribution.class)).isPresent();
         return outfit && !placed
-            ? Optional.of(Reason.Declaration.of(Adrift.class, type.display(),
+            ? Optional.of(Reason.Declaration.of(DeclaredInDistribution.class, type.display(),
                 "%s is a Coat.Outfit, so it's a record declared in the distribution that wears it."))
             : Optional.empty();
       }
@@ -63,15 +63,15 @@ public interface Coat {
      * @param type      the outfit
      * @param component one of its components
      */
-    @Rule.After(Adrift.class)
-    record Unworn(@NonNull Declaration.Type type, @NonNull Declaration.Component component) implements Rule {
+    @Rule.After(DeclaredInDistribution.class)
+    record ComponentsAreWorn(@NonNull Declaration.Type type, @NonNull Declaration.Component component) implements Rule {
 
       @Override
       public Optional<Reason.Declaration> refusal() {
         return worn(component.type())
             ? Optional.empty()
-            : Optional.of(Reason.Declaration.of(Unworn.class, String.format("%s.%s", type.display(),
-                component.name()), "%s's type, %s, isn't something a Cat wears.", component.type().type()
+            : Optional.of(Reason.Declaration.of(ComponentsAreWorn.class, type.display(component),
+                "%s's type, %s, isn't something a Cat wears.", component.type().type()
                     .map(Declaration.Type::name).orElse(component.type().qualified()))
                 .withFix(new Fix.Help("Wear a Collar kind, or an Optional or List of one.")));
       }
@@ -96,7 +96,7 @@ public interface Coat {
      *
      * @param type the distribution
      */
-    record Twinned(@NonNull Declaration.Type type) implements Rule {
+    record OnePerSide(@NonNull Declaration.Type type) implements Rule {
 
       /**
        * Every side, by name: what an outfit naming none applies to.
@@ -114,7 +114,7 @@ public interface Coat {
         return outfits.stream()
             .flatMap(first -> outfits.subList(outfits.indexOf(first) + 1, outfits.size()).stream()
                 .filter(second -> sides(first).stream().anyMatch(sides(second)::contains))
-                .map(second -> Reason.Declaration.of(Twinned.class, type.display(),
+                .map(second -> Reason.Declaration.of(OnePerSide.class, type.display(),
                     "%s declares two outfits, %s and %s, that apply to one side.", first.name(), second.name())
                     .withFix(new Fix.Help("Give each side its own, with @Applies(environments)."))))
             .findFirst();

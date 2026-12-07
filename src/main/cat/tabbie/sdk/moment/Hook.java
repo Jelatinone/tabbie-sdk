@@ -27,17 +27,92 @@ import lombok.NonNull;
  * Marks an annotation as a hook: run beside a verb, such as
  * {@link cat.tabbie.sdk.distribution.Start.Before @Start.Before}, on a
  * distribution, a shape, a Collar kind or a record. A hook returning nothing
- * acts, and one returning a boolean is a guard, whose Javadoc is what Tabbie
- * says when it refuses. The rules read each hook's mark to check its method,
- * and the runner to call it. Only the SDK's own annotations are hooks, since
- * Tabbie runs only those.
+ * acts, and one returning a {@link Verdict} is a guard, which allows what was
+ * asked or refuses it with a reason. The rules read each hook's mark to check
+ * its method, and the runner to call it. Only the SDK's own annotations are
+ * hooks, since Tabbie runs only those.
+ *
+ * <p>
+ * At one moment, hooks run by the {@code order} their marks give, lowest
+ * first: every hook at one order finishes before any at a higher order
+ * starts. Hooks at the same order may run at the same time, in no set order,
+ * so none may depend on another at its order. The order spans the whole Cat:
+ * the hooks of a distribution, of its shapes and of its Collars share one
+ * sequence. Every hook's mark declares {@code int order() default 1}.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.ANNOTATION_TYPE)
-@Ruled({Hook.Displaced.class, Hook.Shy.class, Hook.Unfit.class, Hook.Unstated.class, Hook.Unbound.class,
-    Hook.Snoop.class, Hook.Overridden.class, Hook.Imitated.class})
+@Ruled({Hook.OnDistributionShapeCollarOrRecord.class, Hook.PublicOnRecord.class, Hook.ReturnsNothingOrVerdict.class,
+    Hook.ArgumentsHandedOver.class, Hook.ReadsOwnShapesAndRecords.class, Hook.GuardNotOverridden.class,
+    Hook.OnlySdkMoments.class, Hook.OrderAtLeastOne.class, Hook.ReadsAfterWrite.class})
 public @interface Hook {
+
+  /**
+   * What a guard says: allowed, or refused with a reason. Before a start, a
+   * refusal refuses the start; after it, a refusal breaks a promise the
+   * rehearsal checks.
+   */
+  sealed interface Verdict permits Verdict.Allowed, Verdict.Refused {
+
+    /**
+     * Allows what was asked.
+     *
+     * @return the verdict
+     */
+    static Verdict allow() {
+      return new Allowed();
+    }
+
+    /**
+     * Refuses what was asked, saying why as a sentence.
+     *
+     * @param message   why, as a template {@link String#format} fills
+     * @param arguments what fills the template, in order
+     * @return the verdict, refused with a {@link Reason.Declined}
+     */
+    static Verdict refuse(@NonNull String message, @NonNull Object... arguments) {
+      return new Refused(new Reason.Declined(String.format(message, arguments)));
+    }
+
+    /**
+     * Refuses what was asked with a reason, such as one that may pass when
+     * tried again.
+     *
+     * @param reason why
+     * @return the verdict
+     */
+    static Verdict refuse(@NonNull Reason reason) {
+      return new Refused(reason);
+    }
+
+    /**
+     * Allows what was asked when a condition holds, and refuses it otherwise.
+     *
+     * @param holds     whether it holds
+     * @param message   why it's refused, as a template {@link String#format}
+     *                  fills
+     * @param arguments what fills the template, in order
+     * @return the verdict
+     */
+    static Verdict when(boolean holds, @NonNull String message, @NonNull Object... arguments) {
+      return holds ? allow() : refuse(message, arguments);
+    }
+
+    /**
+     * What was asked is allowed.
+     */
+    record Allowed() implements Verdict {
+    }
+
+    /**
+     * What was asked is refused.
+     *
+     * @param reason why
+     */
+    record Refused(@NonNull Reason reason) implements Verdict {
+    }
+  }
 
   /**
    * A hook sits on a distribution, a shape, a Collar kind or a record.
@@ -46,8 +121,8 @@ public @interface Hook {
    * @param method the hook's method
    * @param layout the type's layout
    */
-  record Displaced(@NonNull Declaration.Type type, @NonNull Declaration.Method method, @NonNull Layout layout)
-      implements Rule {
+  record OnDistributionShapeCollarOrRecord(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
+      @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -56,8 +131,8 @@ public @interface Hook {
       return method.marked(Hook.class).stream()
           .filter(hook -> !hooked)
           .findFirst()
-          .map(hook -> Reason.Declaration.displaced(Displaced.class, String.format("%s.%s", type.display(),
-              method.name()), hook.display(), "a distribution, a shape, a Collar kind or a record"));
+          .map(hook -> Reason.Declaration.displaced(OnDistributionShapeCollarOrRecord.class, type.display(method),
+              hook.display(), "a distribution, a shape, a Collar kind or a record"));
     }
   }
 
@@ -67,15 +142,15 @@ public @interface Hook {
    * @param type   the declared type
    * @param method the hook's method
    */
-  @Rule.After(Displaced.class)
-  record Shy(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OnDistributionShapeCollarOrRecord.class)
+  record PublicOnRecord(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return method.marked(Hook.class).stream()
           .filter(hook -> type.record() && !method.exposed())
           .findFirst()
-          .map(hook -> Reason.Declaration.of(Shy.class, String.format("%s.%s", type.display(), method.name()),
+          .map(hook -> Reason.Declaration.of(PublicOnRecord.class, type.display(method),
               "%s has @%s, but isn't public, so Tabbie can't call it.", hook.display())
               .withFix(new Fix.Help("Make it public.")));
     }
@@ -83,45 +158,24 @@ public @interface Hook {
 
   /**
    * A hook is a default method, or an instance method on a record, returning
-   * nothing, or a boolean as a guard.
+   * nothing, or a {@link Verdict} as a guard.
    *
    * @param type   the declared type
    * @param method the hook's method
    */
-  @Rule.After({Displaced.class, Shy.class})
-  record Unfit(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(PublicOnRecord.class)
+  record ReturnsNothingOrVerdict(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       boolean placed = type.record() ? method.instance() : method.defaulted();
-      boolean returns = method.returns().is(void.class) || method.returns().is(boolean.class);
+      boolean returns = method.returns().is(void.class) || method.returns().is(Verdict.class);
       return method.marked(Hook.class).stream()
           .filter(hook -> !placed || !returns)
           .findFirst()
-          .map(hook -> Reason.Declaration.unfit(Unfit.class, String.format("%s.%s", type.display(), method.name()),
-              hook.display(), String.format("is %s returning nothing, or a boolean as a guard",
+          .map(hook -> Reason.Declaration.unfit(ReturnsNothingOrVerdict.class, type.display(method),
+              hook.display(), String.format("is %s returning nothing, or a Hook.Verdict as a guard",
                   type.record() ? "an instance method" : "a default method")));
-    }
-  }
-
-  /**
-   * A guard states, as its Javadoc, the promise it keeps, which is what
-   * Tabbie says when it refuses.
-   *
-   * @param type   the declared type
-   * @param method the hook's method
-   */
-  @Rule.After({Displaced.class, Shy.class, Unfit.class})
-  record Unstated(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
-
-    @Override
-    public Optional<Reason.Declaration> refusal() {
-      return !method.marked(Hook.class).isEmpty() && method.returns().is(boolean.class)
-          && method.statement().isEmpty()
-              ? Optional.of(Reason.Declaration.of(Unstated.class, String.format("%s.%s", type.display(),
-                  method.name()), "%s is a guard, but has no Javadoc, which is what Tabbie says when it refuses.")
-                  .withFix(new Fix.Help("Write the promise it keeps as its Javadoc.")))
-              : Optional.empty();
     }
   }
 
@@ -134,15 +188,15 @@ public @interface Hook {
    * @param method   the verb's or hook's method
    * @param argument one of its arguments, as written
    */
-  @Rule.After({Displaced.class, Shy.class, Verb.Displaced.class})
-  record Unbound(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
+  @Rule.After({OnDistributionShapeCollarOrRecord.class, PublicOnRecord.class, Verb.OnDistribution.class})
+  record ArgumentsHandedOver(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
       @NonNull Declaration.Use argument) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return reached(argument).isPresent()
           ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(Unbound.class, String.format("%s.%s", type.display(), method.name()),
+          : Optional.of(Reason.Declaration.of(ArgumentsHandedOver.class, type.display(method),
               "%s takes a %s, which Tabbie can't hand over.", argument.type().map(Declaration.Type::name)
                   .orElse(argument.qualified()))
               .withFix(new Fix.Help("""
@@ -178,15 +232,15 @@ public @interface Hook {
    * @param method   the verb's or hook's method
    * @param argument one of its arguments, as written
    */
-  @Rule.After(Unbound.class)
-  record Snoop(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
+  @Rule.After(ArgumentsHandedOver.class)
+  record ReadsOwnShapesAndRecords(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
       @NonNull Declaration.Use argument) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return Unbound.reached(argument)
+      return ArgumentsHandedOver.reached(argument)
           .filter(reached -> !reached.is(Coat.Outfit.class) && !type.outermost().is(reached.outermost()))
-          .map(reached -> Reason.Declaration.of(Snoop.class, String.format("%s.%s", type.display(), method.name()),
+          .map(reached -> Reason.Declaration.of(ReadsOwnShapesAndRecords.class, type.display(method),
               """
                   %1$s reads %2$s, which belongs to %3$s. A moment sees its own type's shapes and records, and \
                   those of what it extends.""", reached.display(), reached.outermost().display())
@@ -199,14 +253,14 @@ public @interface Hook {
    *
    * @param type the declared type
    */
-  record Overridden(@NonNull Declaration.Type type) implements Rule {
+  record GuardNotOverridden(@NonNull Declaration.Type type) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       List<Map.Entry<Declaration.Type, Declaration.Method>> guards = type.lineage().stream()
           .skip(1)
           .flatMap(each -> each.methods().stream()
-              .filter(method -> !method.marked(Hook.class).isEmpty() && method.returns().is(boolean.class))
+              .filter(method -> !method.marked(Hook.class).isEmpty() && method.returns().is(Verdict.class))
               .map(method -> Map.entry(each, method)))
           .toList();
       return type.methods().stream()
@@ -214,9 +268,9 @@ public @interface Hook {
               .filter(guard -> guard.getValue().name().equals(method.name())
                   && qualified(guard.getValue()).equals(qualified(method)))
               .findFirst()
-              .map(guard -> Reason.Declaration.of(Overridden.class, String.format("%s.%s", type.display(),
-                  method.name()), "%s overrides the guard %s, but a guard binds every type extending its own.",
-                  String.format("%s.%s", guard.getKey().display(), guard.getValue().name()))
+              .map(guard -> Reason.Declaration.of(GuardNotOverridden.class, type.display(method),
+                  "%s overrides the guard %s, but a guard binds every type extending its own.",
+                  guard.getKey().display(guard.getValue()))
                   .withFix(new Fix.Help("Remove the override, and change what it guards with a hook.")))
               .stream())
           .findFirst();
@@ -239,17 +293,96 @@ public @interface Hook {
    *
    * @param type the declared type
    */
-  record Imitated(@NonNull Declaration.Type type) implements Rule {
+  record OnlySdkMoments(@NonNull Declaration.Type type) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return Stream.<Class<? extends Annotation>>of(Hook.class, Verb.class)
           .filter(mark -> !type.qualified().startsWith("cat.tabbie.sdk.") && type.has(mark))
           .findFirst()
-          .map(mark -> Reason.Declaration.of(Imitated.class, type.display(),
+          .map(mark -> Reason.Declaration.of(OnlySdkMoments.class, type.display(),
               "%s is marked @%s, but Tabbie runs only the SDK's own moments.", mark.getSimpleName())
               .withFix(new Fix.Help("Use one of the SDK's, such as @Start or @Start.Before.")));
     }
   }
 
+  /**
+   * A hook's order is 1 or more, and hooks at order 1 run first.
+   *
+   * @param type   the declared type
+   * @param method the hook's method
+   */
+  record OrderAtLeastOne(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return method.annotations().stream()
+          .filter(written -> written.type().has(Hook.class) && order(written) < 1)
+          .findFirst()
+          .map(written -> Reason.Declaration.of(OrderAtLeastOne.class, type.display(method),
+              "%s has @%s(order = %s), but orders start at 1.", written.type().display(), order(written))
+              .withFix(new Fix.Help("Give it an order of 1 or more; hooks at order 1 run first.")));
+    }
+
+    /**
+     * Reads a hook mark's order.
+     *
+     * @param written the mark, as written
+     * @return its order, 1 when it gives none
+     */
+    static int order(@NonNull Declaration.Values written) {
+      return written.strings("order").stream().findFirst().map(Integer::parseInt).orElse(1);
+    }
+  }
+
+  /**
+   * A hook reading a record as an {@code Optional} runs after a hook of its
+   * type writing it at the same moment, at a higher order, since hooks at one
+   * order may run at the same time.
+   *
+   * @param type   the declared type
+   * @param method the hook's method
+   */
+  @Rule.After(OrderAtLeastOne.class)
+  record ReadsAfterWrite(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return method.annotations().stream()
+          .filter(written -> written.type().has(Hook.class))
+          .flatMap(written -> method.arguments().stream()
+              .filter(argument -> argument.is(Optional.class))
+              .flatMap(argument -> argument.arguments().stream().findFirst().stream())
+              .flatMap(read -> type.methods().stream()
+                  .filter(writer -> !writer.name().equals(method.name()) && writes(writer, written, read))
+                  .findFirst()
+                  .map(writer -> Reason.Declaration.of(ReadsAfterWrite.class, type.display(method), """
+                      %s reads %s at order %s of @%s, where %s writes it, and hooks at one order may run at \
+                      the same time.""", read.type().map(Declaration.Type::name).orElse(read.qualified()),
+                      OrderAtLeastOne.order(written), written.type().display(), type.display(writer))
+                      .withFix(new Fix.Write(String.format("@%s(order = %d)", written.type().display(),
+                          OrderAtLeastOne.order(written) + 1))))
+                  .stream()))
+          .findFirst();
+    }
+
+    /**
+     * Whether a method writes a record at a hook's moment and order: it
+     * carries the same mark at the same order, and takes the record as a
+     * {@code Metatabbie.Document}.
+     *
+     * @param writer  the method
+     * @param written the reader's mark, as written
+     * @param read    the record read
+     * @return true when it does
+     */
+    private static boolean writes(Declaration.Method writer, Declaration.Values written, Declaration.Use read) {
+      return writer.annotations().stream()
+          .anyMatch(mark -> mark.type().qualified().equals(written.type().qualified())
+              && OrderAtLeastOne.order(mark) == OrderAtLeastOne.order(written))
+          && writer.arguments().stream()
+              .anyMatch(argument -> argument.is(Metatabbie.Document.class) && argument.arguments().stream()
+                  .anyMatch(each -> each.qualified().equals(read.qualified())));
+    }
+  }
 }

@@ -23,22 +23,22 @@ import lombok.experimental.FieldDefaults;
 /**
  * How a shape is laid out, as its declaration says, worked out once by
  * {@link #of(Declaration.Type)} for both readers: its kind, its path and what
- * each {@code %s} in it stands for, how it is one per Collar, whether it is
+ * each placeholder in it stands for, how it is one per Collar, whether it is
  * kept, and the line summing it up. A type that is no shape has no kind, and
  * says nothing a shape says.
  *
  * <p>
  * Two walks work it out: up its {@link Declaration.Type#lineage() lineage},
  * and out through the types it is laid out inside. A layout is not a place in
- * a Cat: a shape's path may hold {@code %s}, so it has no address, and it
- * holds no state. Binding a shape's layout to a Cat, with each {@code %s}
+ * a Cat: a shape's path may hold placeholders, so it has no address, and it
+ * holds no state. Binding a shape's layout to a Cat, with each placeholder
  * filled in, gives its nodes.
  *
  * @param type      the type it lays out, as a reader sees it
  * @param kind      the kind of shape it is, or empty when it is no shape
  * @param written   its own path as written, empty when it keeps the path of
  *                  a shape it redefines, or has none
- * @param path      its own path, each part saying what its {@code %s} stands
+ * @param path      its own path, each part saying what its placeholder stands
  *                  for
  * @param located   its whole path from its root, the Cat's or its Collar's:
  *                  the path of the shape it is laid out inside, then its own;
@@ -95,12 +95,12 @@ public record Layout(
     FOLDER(Shaped.Folder.class, Shaped.Folder.Of.class),
 
     /**
-     * Every file its {@code %s} matches.
+     * Every file its placeholder matches.
      */
     FILES(Shaped.Files.class, Shaped.Files.Of.class),
 
     /**
-     * Every folder its {@code %s} matches.
+     * Every folder its placeholder matches.
      */
     FOLDERS(Shaped.Folders.class, Shaped.Folders.Of.class);
 
@@ -117,6 +117,19 @@ public record Layout(
      */
     public static boolean reads(@NonNull String qualified) {
       return Stream.of(values()).anyMatch(kind -> kind.read.getCanonicalName().equals(qualified));
+    }
+
+    /**
+     * Whether a type is one of the kinds itself, or the {@code Of} one
+     * nests, rather than a shape.
+     *
+     * @param qualified the type's canonical name
+     * @return true when it is a kind or a kind's {@code Of}
+     */
+    public static boolean declares(@NonNull String qualified) {
+      return Stream.of(values())
+          .anyMatch(kind -> kind.type.getCanonicalName().equals(qualified) || kind.read.getCanonicalName()
+              .equals(qualified));
     }
 
     /**
@@ -157,22 +170,24 @@ public record Layout(
   }
 
   /**
-   * What a {@code %s} in a path stands for.
+   * What a placeholder in a path stands for.
    */
   public enum Stands {
 
     /**
-     * The one node there, whatever it is called.
+     * The one node there, whatever it is called: {@value Shaped#NAME} in a
+     * File or Folder.
      */
     ONE,
 
     /**
-     * Each element's name, in a shape holding many.
+     * Each element's name, in a shape holding many: {@value Shaped#NAME} in
+     * Files or Folders.
      */
     EACH,
 
     /**
-     * The Collar's name.
+     * The Collar's name: {@value Shaped#COLLAR}.
      */
     COLLAR
   }
@@ -210,37 +225,37 @@ public record Layout(
   }
 
   /**
-   * One part of a path, and what its {@code %s} stands for.
+   * One part of a path, and what its placeholder stands for.
    *
-   * @param text   the part as written, such as {@code %s_caves}
-   * @param stands what its {@code %s} stands for, or empty for a plain name
+   * @param text   the part as written, such as <code>{collar}_caves</code>
+   * @param stands what its placeholder stands for, or empty for a plain name
    */
   public record Segment(@NonNull String text, @NonNull Optional<Stands> stands) {
 
     /**
-     * Shows the part with its {@code %s} named for what it stands for.
+     * Counts one placeholder in the part.
      *
-     * @return the part, such as <code>{collar}_caves</code>
+     * @param placeholder the placeholder, such as {@value Shaped#NAME}
+     * @return how many times the part holds it
      */
-    public String shown() {
-      return stands.map(each -> text.replace("%s", String.format("{%s}", each.name().toLowerCase(Locale.ROOT))))
-          .orElse(text);
+    public long count(@NonNull String placeholder) {
+      return (text.length() - text.replace(placeholder, "").length()) / placeholder.length();
     }
 
     /**
-     * Counts the {@code %s} in the part.
+     * Counts the placeholders in the part.
      *
      * @return how many there are
      */
-    public long wildcards() {
-      return (text.length() - text.replace("%s", "").length()) / 2;
+    public long placeholders() {
+      return count(Shaped.NAME) + count(Shaped.COLLAR);
     }
   }
 
   /**
    * A path as declared: its parts in order, from the root it starts at. It
    * is not an {@link cat.tabbie.sdk.tree.Address Address}, which is exact,
-   * since a part may hold {@code %s}.
+   * since a part may hold a placeholder.
    *
    * @param segments the parts, empty for the root itself
    */
@@ -268,13 +283,13 @@ public record Layout(
     }
 
     /**
-     * Shows the path with each {@code %s} named for what it stands for.
+     * Shows the path as written.
      *
      * @return the path, such as <code>{collar}_caves/region</code>, or
      *         {@code /} for the root
      */
     public String shown() {
-      return root() ? "/" : String.join("/", segments.stream().map(Segment::shown).toList());
+      return root() ? "/" : String.join("/", segments.stream().map(Segment::text).toList());
     }
   }
 
@@ -299,7 +314,7 @@ public record Layout(
     Optional<Kind> kind = Stream.of(Kind.values()).filter(each -> type.is(each.type)).findFirst();
     boolean many = kind.filter(Kind::many).isPresent();
     List<String> written = written(type);
-    Path path = path(type, written, many);
+    Path path = path(written, many);
     List<Layout> redefines = type.supertypes().stream().filter(Layout::placed).map(Layout::of).toList();
     Path located = path.root()
         ? redefines.stream().findFirst().map(Layout::located).orElse(Path.ROOT)
@@ -461,34 +476,20 @@ public record Layout(
   }
 
   /**
-   * Works out a type's own path, each part saying what its {@code %s} stands
-   * for. With {@code @Collared} in its lineage, every {@code %s} but a list's
-   * last is the Collar's name. Otherwise only the last part takes one: each
-   * element's in a list (its Collar's, for {@code Of<@Collared F>}), and the
-   * one node there in a File or Folder.
+   * Works out a type's own path, each part saying what its placeholder stands
+   * for: {@value Shaped#COLLAR} the Collar's name, and {@value Shaped#NAME}
+   * the one node there in a File or Folder, or each element's name in a list.
    *
-   * @param type    the type
    * @param written its path as written
    * @param many    whether it holds many nodes
    * @return its own path, the root when it writes none
    */
-  private static Path path(Declaration.Type type, List<String> written, boolean many) {
-    int last = written.size() - 1;
-    boolean collared = collaredInLineage(type);
-    List<Segment> segments = new ArrayList<>();
-    for (int index = 0; index < written.size(); index++) {
-      String part = written.get(index);
-      Optional<Stands> stands = Optional.empty();
-      if (part.contains("%s")) {
-        if (collared) {
-          stands = Optional.of(!many || index < last ? Stands.COLLAR : Stands.EACH);
-        } else if (index == last) {
-          stands = Optional.of(!many ? Stands.ONE : eachCollared(type) ? Stands.COLLAR : Stands.EACH);
-        }
-      }
-      segments.add(new Segment(part, stands));
-    }
-    return new Path(segments);
+  private static Path path(List<String> written, boolean many) {
+    return new Path(written.stream()
+        .map(part -> new Segment(part, part.contains(Shaped.COLLAR)
+            ? Optional.of(Stands.COLLAR)
+            : part.contains(Shaped.NAME) ? Optional.of(many ? Stands.EACH : Stands.ONE) : Optional.empty()))
+        .toList());
   }
 
   /**

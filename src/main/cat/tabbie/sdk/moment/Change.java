@@ -118,7 +118,7 @@ public interface Change<Value> {
   @Documented
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
-  @Ruled({Change.Displaced.class, Change.Unmatched.class, Change.Unfit.class})
+  @Ruled({Change.NamesParameter.class, Change.WatchesKnownParameter.class, Change.VoidTakingOneChange.class})
   @interface After {
   }
 
@@ -138,14 +138,14 @@ public interface Change<Value> {
    * @param type   the declared type
    * @param method the change method
    */
-  record Displaced(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  record NamesParameter(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return watches(method).isPresent()
           ? Optional.empty()
-          : Optional.of(Reason.Declaration.displaced(Displaced.class, String.format("%s.%s", type.display(),
-              method.name()), "Change.After", "a method carrying the @Parameter of the parameter it watches"));
+          : Optional.of(Reason.Declaration.displaced(NamesParameter.class, type.display(method), "Change.After",
+              "a method carrying the @Parameter of the parameter it watches"));
     }
   }
 
@@ -156,14 +156,14 @@ public interface Change<Value> {
    * @param type   the declared type
    * @param method the change method
    */
-  @Rule.After(Displaced.class)
-  record Unmatched(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(NamesParameter.class)
+  record WatchesKnownParameter(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return watches(method)
           .filter(key -> watched(type, key).isEmpty())
-          .map(key -> Reason.Declaration.of(Unmatched.class, String.format("%s.%s", type.display(), method.name()),
+          .map(key -> Reason.Declaration.of(WatchesKnownParameter.class, type.display(method),
               "%s watches the parameter %s, but nothing here or in what it extends declares one by that key.", key)
               .withFix(new Fix.Help("Name a parameter's key.")));
     }
@@ -176,8 +176,8 @@ public interface Change<Value> {
    * @param type   the declared type
    * @param method the change method
    */
-  @Rule.After(Unmatched.class)
-  record Unfit(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(WatchesKnownParameter.class)
+  record VoidTakingOneChange(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -189,7 +189,7 @@ public interface Change<Value> {
             && arguments.getFirst().arguments().getFirst().qualified().equals(value);
         return fits
             ? Optional.empty()
-            : Optional.of(Reason.Declaration.unfit(Unfit.class, String.format("%s.%s", type.display(), method.name()),
+            : Optional.of(Reason.Declaration.unfit(VoidTakingOneChange.class, type.display(method),
                 "Change.After", String.format("is a void default method taking one Change<%s>",
                     value.substring(value.lastIndexOf('.') + 1))));
       });

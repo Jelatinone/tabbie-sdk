@@ -31,7 +31,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
-@Ruled({Command.Displaced.class, Command.Unfit.class, Command.Unworded.class})
+@Ruled({Command.OnBundle.class, Command.PublicReturningBundle.class, Command.ArgumentsAreWords.class})
 public @interface Command {
 
   /**
@@ -47,14 +47,14 @@ public @interface Command {
    * @param type   the declared type
    * @param method the command
    */
-  record Displaced(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  record OnBundle(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return type.record()
           ? Optional.empty()
-          : Optional.of(Reason.Declaration.displaced(Displaced.class, String.format("%s.%s", type.display(),
-              method.name()), "Command", "a bundle, the record a parameter returns"));
+          : Optional.of(Reason.Declaration.displaced(OnBundle.class, type.display(method), "Command",
+              "a bundle, the record a parameter returns"));
     }
   }
 
@@ -64,14 +64,14 @@ public @interface Command {
    * @param type   the declared type
    * @param method the command
    */
-  @Rule.After(Displaced.class)
-  record Unfit(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OnBundle.class)
+  record PublicReturningBundle(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return method.exposed() && method.returns().qualified().equals(type.qualified())
           ? Optional.empty()
-          : Optional.of(Reason.Declaration.unfit(Unfit.class, String.format("%s.%s", type.display(), method.name()),
+          : Optional.of(Reason.Declaration.unfit(PublicReturningBundle.class, type.display(method),
               "Command", String.format("is public and returns the %s it replaces", type.name())));
     }
   }
@@ -84,8 +84,8 @@ public @interface Command {
    * @param type   the declared type
    * @param method the command
    */
-  @Rule.After(Displaced.class)
-  record Unworded(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OnBundle.class)
+  record ArgumentsAreWords(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -98,9 +98,10 @@ public @interface Command {
                 : Optional.of(argument);
         if (word.filter(each -> each.worded(true, true) && each.type().filter(Declaration.Type::record).isEmpty())
             .isEmpty()) {
-          return Optional.of(Reason.Declaration.unworded(Unworded.class, String.format("%s.%s's argument %d",
-              type.display(), method.name(), index + 1), argument.type().map(Declaration.Type::name)
-                  .orElse(argument.qualified()), false));
+          return Optional.of(Reason.Declaration.unkeepable(ArgumentsAreWords.class, String.format(
+              "%s.%s's argument %d", type.display(), method.name(), index + 1), argument.type()
+                  .map(Declaration.Type::name)
+                  .orElse(argument.qualified())));
         }
       }
       return Optional.empty();

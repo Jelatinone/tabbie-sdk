@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -47,7 +46,7 @@ import lombok.NonNull;
  * argument of each such method; or a {@code Declaration.Component}, each such
  * component. Every member is such a member when a type the declaration
  * extends names the rule;</li>
- * <li>its {@link Layout} and its {@link Metatabbie.Keeping}, each worked out
+ * <li>its {@link Layout} and its {@link Metatabbie.Retained}, each worked out
  * once for every rule;</li>
  * <li>at load only, the loaded {@code Class} and the {@link Registry}. A rule
  * asking for either runs at load, and the rest run both while a module
@@ -62,15 +61,8 @@ import lombok.NonNull;
  * Every rule runs, but one marked {@link After} runs at a place only once the
  * rules it waits for passed there.
  */
-@Ruled({Rule.Recorded.class, Rule.Injected.class})
+@Ruled({Rule.IsRecord.class, Rule.AsksForHandedComponents.class, Rule.AfterWithoutCycle.class})
 public interface Rule {
-
-  /**
-   * Each rule's class, loaded once by its name, or empty when no class by
-   * that name can be loaded here, as a module's own rule can't while the
-   * module compiles.
-   */
-  Map<String, Optional<Class<? extends Rule>>> LOADED = new ConcurrentHashMap<>();
 
   /**
    * Judges the place this rule was built for.
@@ -103,13 +95,13 @@ public interface Rule {
    *
    * @param type the declared type
    */
-  record Recorded(@NonNull Declaration.Type type) implements Rule {
+  record IsRecord(@NonNull Declaration.Type type) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return type.isExactly(Rule.class) || type.record()
           ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(Recorded.class, type.display(), "%s is a rule, but isn't a record.")
+          : Optional.of(Reason.Declaration.of(IsRecord.class, type.display(), "%s is a rule, but isn't a record.")
               .withFix(new Fix.Help("Make it a record of what it asks for.")));
     }
   }
@@ -120,30 +112,77 @@ public interface Rule {
    * @param type      the rule
    * @param component one of what it asks for
    */
-  record Injected(@NonNull Declaration.Type type, @NonNull Declaration.Component component) implements Rule {
+  record AsksForHandedComponents(@NonNull Declaration.Type type,
+      @NonNull Declaration.Component component) implements Rule {
 
     /**
      * What the walk hands over.
      */
     private static final Set<Class<?>> HANDED = Set.of(Declaration.class, Declaration.Type.class,
         Declaration.Element.class, Declaration.Method.class, Declaration.Use.class, Declaration.Component.class,
-        Layout.class, Metatabbie.Keeping.class, Class.class, Registry.class);
+        Layout.class, Metatabbie.Retained.class, Class.class, Registry.class);
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       String asked = component.type().qualified();
-      String at = String.format("%s.%s", type.display(), component.name());
+      String at = type.display(component);
       String shown = component.type().type().map(Declaration.Type::name).orElse(asked);
       Fix fix = new Fix.Help("""
-          Ask for the declared type, one place, its Layout or Keeping, or, at load, the loaded Class or the \
+          Ask for the declared type, one place, its Layout or Retained, or, at load, the loaded Class or the \
           Registry, each once.""");
       if (HANDED.stream().noneMatch(handed -> handed.getCanonicalName().equals(asked))) {
-        return Optional.of(Reason.Declaration.of(Injected.class, at, "%s asks for a %s, which isn't handed over.",
+        return Optional.of(Reason.Declaration.of(AsksForHandedComponents.class, at,
+            "%s asks for a %s, which isn't handed over.",
             shown).withFix(fix));
       }
       return type.components().stream().filter(each -> each.type().qualified().equals(asked)).count() > 1
-          ? Optional.of(Reason.Declaration.of(Injected.class, at, "%s asks for a %s twice.", shown).withFix(fix))
+          ? Optional.of(Reason.Declaration.of(AsksForHandedComponents.class, at, "%s asks for a %s twice.",
+              shown).withFix(fix))
           : Optional.empty();
+    }
+  }
+
+  /**
+   * A rule's {@link After @After} waits never lead back to it, so the walk can
+   * order it.
+   *
+   * @param type the declared type
+   */
+  record AfterWithoutCycle(@NonNull Declaration.Type type) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return cycle(type, List.of(type.display()), new HashSet<>())
+          .map(path -> Reason.Declaration.of(AfterWithoutCycle.class, type.display(),
+              "%s waits on itself through @Rule.After: %s.", path)
+              .withFix(new Fix.Help("Remove one of the waits.")));
+    }
+
+    /**
+     * Follows the waits from a rule, depth first, looking for the way back to
+     * the rule this checks.
+     *
+     * @param from the rule followed from
+     * @param path the rules followed so far, the checked one first
+     * @param seen the rules already followed, so none is twice
+     * @return the way back, as the rules' names, or empty when there is none
+     */
+    private Optional<String> cycle(Declaration.Type from, List<String> path, Set<String> seen) {
+      for (Declaration.Type waited : from.annotation(After.class).stream()
+          .flatMap(after -> after.types("value").stream())
+          .toList()) {
+        List<String> through = Stream.concat(path.stream(), Stream.of(waited.display())).toList();
+        if (waited.qualified().equals(type.qualified())) {
+          return Optional.of(String.join(", ", through));
+        }
+        if (seen.add(waited.qualified())) {
+          Optional<String> found = cycle(waited, through, seen);
+          if (found.isPresent()) {
+            return found;
+          }
+        }
+      }
+      return Optional.empty();
     }
   }
 
@@ -217,6 +256,9 @@ public interface Rule {
    *
    * @param rules the rules, as named
    * @return the rules, in the order they run
+   * @throws IllegalStateException when rules wait on each other, which
+   *                               {@link AfterWithoutCycle} refuses while the
+   *                               SDK compiles
    */
   private static List<Class<? extends Rule>> ordered(Set<Class<? extends Rule>> rules) {
     List<Class<? extends Rule>> pending = new ArrayList<>(rules);
@@ -225,7 +267,8 @@ public interface Rule {
       Class<? extends Rule> next = pending.stream()
           .filter(rule -> waited(rule).stream().noneMatch(pending::contains))
           .findFirst()
-          .orElse(pending.getFirst());
+          .orElseThrow(() -> new IllegalStateException(String.format("%s wait on each other through @Rule.After.",
+              pending.stream().map(Class::getName).collect(Collectors.joining(", ")))));
       pending.remove(next);
       ordered.add(next);
     }
@@ -270,14 +313,18 @@ public interface Rule {
   }
 
   /**
-   * Adds the rules an annotation or type names, following a name of another
-   * annotation or type to its rules.
+   * Adds the rules an annotation or type names, and inherits those of each
+   * annotation or type it names that carries {@code @Ruled}, where it names
+   * it. Inherited rules are the subject's own, so they judge what carries or
+   * extends it.
    *
    * @param naming  the annotation or type
    * @param subject the name of what the declaration carries or extends, which
    *                put it under these rules
    * @param rules   the rules found so far, which this adds to
    * @param seen    the annotations and types followed, so none is twice
+   * @throws IllegalStateException when a value is neither a rule nor carries
+   *                               {@code @Ruled}
    */
   private static void named(Declaration.Type naming, String subject, Map<Class<? extends Rule>, Set<String>> rules,
       Set<String> seen) {
@@ -288,10 +335,12 @@ public interface Rule {
         .flatMap(ruled -> ruled.types("value").stream())
         .forEach(named -> {
           if (named.is(Rule.class)) {
-            loaded(named.qualified()).ifPresent(rule -> rules.computeIfAbsent(rule, _ -> new LinkedHashSet<>())
-                .add(subject));
-          } else {
+            rules.computeIfAbsent(load(named), _ -> new LinkedHashSet<>()).add(subject);
+          } else if (named.has(Ruled.class)) {
             named(named, subject, rules, seen);
+          } else {
+            throw new IllegalStateException(String.format("%s names %s in @Ruled, which is neither a rule nor ruled.",
+                naming.qualified(), named.qualified()));
           }
         });
   }
@@ -403,7 +452,7 @@ public interface Rule {
    * @param rule   the rule's record
    * @param type   the declared type
    * @param shared what every rule on the declaration shares, which this adds
-   *               to as it works out a layout or keeping
+   *               to as it works out a layout or what it retains
    * @param handed what the place hands over
    * @return the rule
    * @throws IllegalStateException when a component asks for what isn't
@@ -419,8 +468,8 @@ public interface Rule {
         if (each == Layout.class) {
           return Layout.of(type);
         }
-        if (each == Metatabbie.Keeping.class) {
-          return Metatabbie.Keeping.of(type);
+        if (each == Metatabbie.Retained.class) {
+          return Metatabbie.Retained.of(type);
         }
         throw new IllegalStateException(String.format("%s asks for a %s, which isn't handed over.",
             rule.getName(), each.getSimpleName()));
@@ -440,40 +489,19 @@ public interface Rule {
   }
 
   /**
-   * Loads a rule's class, once.
+   * Loads a rule's class by its binary name.
    *
-   * @param name the rule's canonical class name
-   * @return the class, or empty when it can't be loaded here
+   * @param rule the rule, as a reader sees it
+   * @return the class
+   * @throws IllegalStateException when it can't be loaded, which every one of
+   *                               the SDK's rules can
    */
-  private static Optional<Class<? extends Rule>> loaded(String name) {
-    return LOADED.computeIfAbsent(name, Rule::load);
-  }
-
-  /**
-   * Loads a rule's class.
-   *
-   * <p>
-   * The readers give a canonical name, which writes a nested rule, such as
-   * {@code Shaped.Unmarked}, with a dot where the class loader wants a
-   * {@code $}, so each dot from the right is tried as one in turn.
-   *
-   * @param name the rule's canonical class name
-   * @return the class, or empty when it can't be loaded here
-   */
-  private static Optional<Class<? extends Rule>> load(String name) {
-    String binary = name;
-    while (true) {
-      try {
-        return Optional.of(Class.forName(binary, true, Rule.class.getClassLoader()).asSubclass(Rule.class));
-      } catch (ClassNotFoundException exception) {
-        int dot = binary.lastIndexOf('.');
-        if (dot < 0) {
-          return Optional.empty();
-        }
-        binary = String.format("%s$%s", binary.substring(0, dot), binary.substring(dot + 1));
-      } catch (ClassCastException | LinkageError exception) {
-        return Optional.empty();
-      }
+  private static Class<? extends Rule> load(Declaration.Type rule) {
+    try {
+      return Class.forName(rule.binary(), true, Rule.class.getClassLoader()).asSubclass(Rule.class);
+    } catch (ClassNotFoundException | LinkageError exception) {
+      throw new IllegalStateException(String.format("%s can't be loaded as one of the SDK's rules.",
+          rule.qualified()), exception);
     }
   }
 }

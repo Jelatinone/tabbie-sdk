@@ -25,13 +25,22 @@ public @interface Stop {
 
   /**
    * Marks a hook run live after any end of the Cat's game, a crash included,
-   * the last started first, on a distribution, a shape, a Collar kind or a
-   * value, such as a port releasing itself. It is void.
+   * on a distribution, a shape, a Collar kind or a value, such as a port
+   * releasing itself. It is void. One that must run after another says a
+   * higher order.
    */
   @Documented
   @Hook
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
   @interface After {
+
+    /**
+     * Returns the hook's order among its moment's hooks: lower runs first,
+     * and hooks at the same order may run at the same time.
+     *
+     * @return the order, 1 by default
+     */
+    int order() default 1;
   }
 }

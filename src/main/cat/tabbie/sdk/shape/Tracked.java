@@ -23,7 +23,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Tracked.Torn.class, Tracked.Idle.class})
+@Ruled({Tracked.NotAlsoUntracked.class, Tracked.ChangesSomething.class})
 public @interface Tracked {
 
   /**
@@ -31,12 +31,13 @@ public @interface Tracked {
    *
    * @param type the declared type
    */
-  record Torn(@NonNull Declaration.Type type) implements Rule {
+  record NotAlsoUntracked(@NonNull Declaration.Type type) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return type.has(Tracked.class) && type.has(Untracked.class)
-          ? Optional.of(Reason.Declaration.torn(Torn.class, type.display(), "Tracked", "Untracked"))
+          ? Optional.of(Reason.Declaration.contradicting(NotAlsoUntracked.class, type.display(), "Tracked",
+              "Untracked"))
           : Optional.empty();
     }
   }
@@ -46,23 +47,24 @@ public @interface Tracked {
    * on a record Tabbie keeps, and not where what is around it decides the
    * same already.
    *
-   * @param type    the declared type
-   * @param layout  its layout
-   * @param keeping what it keeps
+   * @param type     the declared type
+   * @param layout   its layout
+   * @param retained what it keeps
    */
-  @Rule.After(Torn.class)
-  record Idle(@NonNull Declaration.Type type, @NonNull Layout layout, @NonNull Metatabbie.Keeping keeping)
+  @Rule.After(NotAlsoUntracked.class)
+  record ChangesSomething(@NonNull Declaration.Type type, @NonNull Layout layout, @NonNull Metatabbie.Retained retained)
       implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       boolean tracked = type.has(Tracked.class);
-      if (!tracked && !type.has(Untracked.class) || keeping.metatabbie()) {
+      if (!tracked && !type.has(Untracked.class) || retained.metatabbie()) {
         return Optional.empty();
       }
       return Optional.of(layout.kept())
           .filter(kept -> kept.kept() == tracked)
-          .map(kept -> Reason.Declaration.idle(Idle.class, type.display(), tracked ? "Tracked" : "Untracked",
+          .map(kept -> Reason.Declaration.redundant(ChangesSomething.class, type.display(),
+              tracked ? "Tracked" : "Untracked",
               kept.why()));
     }
   }

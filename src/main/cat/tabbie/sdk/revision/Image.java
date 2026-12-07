@@ -360,7 +360,7 @@ public sealed interface Image<Side extends Image.Alteration> extends Intermediat
      */
     public Installation {
       if (address.isRoot()) {
-        throw new Violation(new Reason.Change.Root(address));
+        throw new Violation(new Reason.Change.Root());
       }
       if (before instanceof File.Absent && after instanceof File.Absent) {
         throw new Violation(new Reason.Change.Unchanged(address));
@@ -425,7 +425,7 @@ public sealed interface Image<Side extends Image.Alteration> extends Intermediat
      */
     public Configuration {
       if (address.isRoot()) {
-        throw new Violation(new Reason.Change.Root(address));
+        throw new Violation(new Reason.Change.Root());
       }
     }
 

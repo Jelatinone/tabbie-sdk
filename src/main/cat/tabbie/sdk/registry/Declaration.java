@@ -25,7 +25,7 @@ import lombok.NonNull;
  * <p>
  * What a declaration says is read beside what it is about: how a shape is
  * laid out is {@link Layout}'s, what a type keeps is
- * {@link cat.tabbie.sdk.metatabbie.Metatabbie.Keeping Keeping}'s, and the
+ * {@link cat.tabbie.sdk.metatabbie.Metatabbie.Retained Retained}'s, and the
  * parameters it declares are
  * {@link cat.tabbie.sdk.metatabbie.Parameter.Declared Declared}'s.
  *
@@ -134,6 +134,17 @@ public record Declaration(@NonNull Type type) {
     String display();
 
     /**
+     * Names one of its members as a refusal names it: after its own name and
+     * a dot, such as {@code Java.operators}.
+     *
+     * @param member the method, component or nested type
+     * @return the member's name within the types enclosing it
+     */
+    default String display(@NonNull Element member) {
+      return String.format("%s.%s", display(), member.name());
+    }
+
+    /**
      * Returns its canonical name.
      *
      * @return the name, such as
@@ -141,6 +152,15 @@ public record Declaration(@NonNull Type type) {
      */
     @NonNull
     String qualified();
+
+    /**
+     * Returns its binary name, the one a class loader loads it by.
+     *
+     * @return the name, such as
+     *         {@code acme.content.Addon$Addons$Archives}
+     */
+    @NonNull
+    String binary();
 
     /**
      * Returns the type it is written in.
@@ -212,6 +232,13 @@ public record Declaration(@NonNull Type type) {
      * @return true when it is
      */
     boolean record();
+
+    /**
+     * Whether it is an interface, an annotation's included.
+     *
+     * @return true when it is
+     */
+    boolean interfaced();
 
     /**
      * Whether it declares no methods, fields or nested types.
@@ -330,16 +357,6 @@ public record Declaration(@NonNull Type type) {
      * @return true when it is
      */
     boolean instance();
-
-    /**
-     * Returns its Javadoc's description, as one line: what a guard says when
-     * it refuses. The processor reads it from the source, and the registry
-     * from the module's statements, which the processor writes.
-     *
-     * @return the description, or empty when it has none
-     */
-    @NonNull
-    Optional<String> statement();
   }
 
   /**

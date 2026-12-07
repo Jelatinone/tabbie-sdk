@@ -32,8 +32,9 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.ANNOTATION_TYPE)
-@Ruled({Verb.Displaced.class, Verb.Unfit.class, Hook.Unbound.class, Hook.Snoop.class, Verb.Rival.class,
-    Verb.Unresumed.class, Hook.Imitated.class})
+@Ruled({Verb.OnDistribution.class, Verb.ReturnsWhatVerbNames.class, Hook.ArgumentsHandedOver.class,
+    Hook.ReadsOwnShapesAndRecords.class, Verb.OncePerDistribution.class, Verb.HoldPairsWithResume.class,
+    Hook.OnlySdkMoments.class})
 public @interface Verb {
 
   /**
@@ -50,7 +51,7 @@ public @interface Verb {
    * @param method the verb's method
    * @param layout the type's layout
    */
-  record Displaced(@NonNull Declaration.Type type, @NonNull Declaration.Method method, @NonNull Layout layout)
+  record OnDistribution(@NonNull Declaration.Type type, @NonNull Declaration.Method method, @NonNull Layout layout)
       implements Rule {
 
     @Override
@@ -59,8 +60,8 @@ public @interface Verb {
       return method.marked(Verb.class).stream()
           .filter(verb -> !distribution)
           .findFirst()
-          .map(verb -> Reason.Declaration.displaced(Displaced.class, String.format("%s.%s", type.display(),
-              method.name()), verb.display(), "a distribution"));
+          .map(verb -> Reason.Declaration.displaced(OnDistribution.class, type.display(method), verb.display(),
+              "a distribution"));
     }
   }
 
@@ -71,8 +72,8 @@ public @interface Verb {
    * @param type   the declared type
    * @param method the verb's method
    */
-  @Rule.After(Displaced.class)
-  record Unfit(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OnDistribution.class)
+  record ReturnsWhatVerbNames(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -80,8 +81,8 @@ public @interface Verb {
         Declaration.Values marks = verb.annotation(Verb.class).orElseThrow();
         String returns = marks.string("returns").orElse("void");
         if (!method.defaulted() || !method.returns().qualified().equals(returns)) {
-          return Optional.of(Reason.Declaration.unfit(Unfit.class, String.format("%s.%s", type.display(),
-              method.name()), verb.display(), String.format("is a default method of the distribution returning %s",
+          return Optional.of(Reason.Declaration.unfit(ReturnsWhatVerbNames.class, type.display(method), verb.display(),
+              String.format("is a default method of the distribution returning %s",
                   returns.equals("void") ? "nothing" : marks.types("returns").getFirst().display())));
         }
       }
@@ -95,7 +96,7 @@ public @interface Verb {
    * @param type   the declared type
    * @param layout its layout
    */
-  record Rival(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record OncePerDistribution(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -108,7 +109,8 @@ public @interface Verb {
       return verbs.entrySet().stream()
           .filter(entry -> entry.getValue().size() > 1)
           .findFirst()
-          .map(entry -> Reason.Declaration.of(Rival.class, type.display(), "%s declares @%s twice, %s and %s.",
+          .map(entry -> Reason.Declaration.of(OncePerDistribution.class, type.display(),
+              "%s declares @%s twice, %s and %s.",
               entry.getKey(), entry.getValue().get(0), entry.getValue().get(1))
               .withFix(new Fix.Help("Keep one, and let an if inside it decide how.")));
     }
@@ -121,13 +123,13 @@ public @interface Verb {
    * @param type   the declared type
    * @param layout its layout
    */
-  record Unresumed(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record HoldPairsWithResume(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       boolean holds = type.methods().stream().anyMatch(method -> method.has(Hold.class));
       return layout.kind().isEmpty() && type.is(Distribution.class) && holds && !resumes(type)
-          ? Optional.of(Reason.Declaration.of(Unresumed.class, type.display(),
+          ? Optional.of(Reason.Declaration.of(HoldPairsWithResume.class, type.display(),
               "%s holds its saving with @Hold, but neither it nor what it extends declares @Resume.")
               .withFix(new Fix.Help("Add one that resumes it.")))
           : Optional.empty();

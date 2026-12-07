@@ -46,7 +46,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Catalog.Idle.class, Catalog.Unordered.class})
+@Ruled({Catalog.OnDistributionOrBound.class, Catalog.NamesOrderedVersion.class})
 public @interface Catalog {
 
   /**
@@ -63,12 +63,12 @@ public @interface Catalog {
    *
    * @param type the declared type
    */
-  record Idle(@NonNull Declaration.Type type) implements Rule {
+  record OnDistributionOrBound(@NonNull Declaration.Type type) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return type.has(Catalog.class) && !type.is(Distribution.class) && !boundedWithin(type)
-          ? Optional.of(Reason.Declaration.idle(Idle.class, type.display(), "Catalog",
+          ? Optional.of(Reason.Declaration.redundant(OnDistributionOrBound.class, type.display(), "Catalog",
               "it isn't a distribution, and nothing within it bounds versions"))
           : Optional.empty();
     }
@@ -86,7 +86,7 @@ public @interface Catalog {
               .anyMatch(written -> Stream.of("since", "before")
                   .flatMap(key -> written.string(key).stream())
                   .anyMatch(bound -> !bound.equals(Applies.ANY))))
-          || type.nested().stream().anyMatch(Idle::boundedWithin);
+          || type.nested().stream().anyMatch(OnDistributionOrBound::boundedWithin);
     }
   }
 
@@ -98,7 +98,7 @@ public @interface Catalog {
    * @param type   the declared type
    * @param loaded the type, as loaded
    */
-  record Unordered(@NonNull Declaration.Type type, @NonNull Class<?> loaded) implements Rule {
+  record NamesOrderedVersion(@NonNull Declaration.Type type, @NonNull Class<?> loaded) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -125,7 +125,7 @@ public @interface Catalog {
      * @return the refusal
      */
     public static Reason.Declaration refuse(@NonNull String declaration, @NonNull String line) {
-      return Reason.Declaration.of(Unordered.class, declaration,
+      return Reason.Declaration.of(NamesOrderedVersion.class, declaration,
           "%s's @Catalog names %s, which can't read and order versions.", line)
           .withFix(new Fix.Help(String.format(
               "Make it implement Version<%s>, with a public constructor taking the version's id.", line)));

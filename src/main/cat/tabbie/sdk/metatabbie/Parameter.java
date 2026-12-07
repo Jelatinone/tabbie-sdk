@@ -59,10 +59,11 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.METHOD, ElementType.RECORD_COMPONENT})
-@Ruled({Parameter.Displaced.class, Parameter.Keyless.class, Parameter.Aside.class, Parameter.Ownerless.class,
-    Parameter.Restated.class, Parameter.Defaultless.class, Parameter.Unfit.class, Parameter.Unworded.class,
-    Parameter.Unmeasured.class, Parameter.Reversed.class, Parameter.Unset.class, Parameter.Moot.class,
-    Parameter.Repeated.class, Parameter.Paired.class, Parameter.Outbound.class})
+@Ruled({Parameter.OnKeyedShapeDistributionOrCollar.class, Parameter.FileKeepsKeys.class, Parameter.NotUntracked.class,
+    Parameter.HasRegisteredOwner.class, Parameter.OverrideNotRestated.class, Parameter.HasDefault.class,
+    Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.OnlyNumbersBounded.class,
+    Parameter.BoundsInOrder.class, Parameter.RecordMarksFields.class, Parameter.LoneFieldNamesNoKey.class,
+    Parameter.KeysUnique.class, Parameter.CommandRecordsUnique.class, Parameter.DefaultsWithinBounds.class})
 public @interface Parameter {
 
   /**
@@ -238,14 +239,15 @@ public @interface Parameter {
    * @param type   the declared type
    * @param layout its layout
    */
-  record Displaced(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record OnKeyedShapeDistributionOrCollar(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return Declared.declaredOn(type).isEmpty() || layout.kind().filter(Layout.Kind.FILE::equals).isPresent()
           || type.is(Distribution.class) || type.is(Collar.class)
               ? Optional.empty()
-              : Optional.of(Reason.Declaration.displaced(Displaced.class, type.display(), "Parameter",
+              : Optional.of(Reason.Declaration.displaced(OnKeyedShapeDistributionOrCollar.class, type.display(),
+                  "Parameter",
                   "a shape whose file keeps keys, a distribution or a Collar kind"));
     }
   }
@@ -257,8 +259,8 @@ public @interface Parameter {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(Displaced.class)
-  record Keyless(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(OnKeyedShapeDistributionOrCollar.class)
+  record FileKeepsKeys(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -268,10 +270,10 @@ public @interface Parameter {
         return Optional.empty();
       }
       return Optional.of(form
-          .map(reads -> Reason.Declaration.of(Keyless.class, type.display(),
+          .map(reads -> Reason.Declaration.of(FileKeepsKeys.class, type.display(),
               "%s declares parameters, but its form, %s, keeps no keys.", reads.name())
               .withFix(new Fix.Help("Read the file as Properties.")))
-          .orElseGet(() -> Reason.Declaration.of(Keyless.class, type.display(),
+          .orElseGet(() -> Reason.Declaration.of(FileKeepsKeys.class, type.display(),
               "%s declares parameters, but reads no form.")
               .withFix(new Fix.Help("Make it a Shaped.File.Of<Properties>."))));
     }
@@ -283,13 +285,13 @@ public @interface Parameter {
    *
    * @param type the declared type
    */
-  @Rule.After({Displaced.class, Keyless.class})
-  record Aside(@NonNull Declaration.Type type) implements Rule {
+  @Rule.After(FileKeepsKeys.class)
+  record NotUntracked(@NonNull Declaration.Type type) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return !Declared.declaredOn(type).isEmpty() && type.has(Untracked.class)
-          ? Optional.of(Reason.Declaration.of(Aside.class, type.display(), """
+          ? Optional.of(Reason.Declaration.of(NotUntracked.class, type.display(), """
               %s declares parameters, so it can't be @Untracked: a Cat's parameters travel with it, not with its \
               Bed.""").withFix(new Fix.Remove("@Untracked")))
           : Optional.empty();
@@ -299,16 +301,16 @@ public @interface Parameter {
   /**
    * A type declaring parameters is kept under a registered owner.
    *
-   * @param type    the declared type
-   * @param keeping what it keeps
+   * @param type     the declared type
+   * @param retained what it keeps
    */
-  @Rule.After({Displaced.class, Keyless.class})
-  record Ownerless(@NonNull Declaration.Type type, @NonNull Metatabbie.Keeping keeping) implements Rule {
+  @Rule.After(FileKeepsKeys.class)
+  record HasRegisteredOwner(@NonNull Declaration.Type type, @NonNull Metatabbie.Retained retained) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return !Declared.declaredOn(type).isEmpty() && keeping.key().isEmpty()
-          ? Optional.of(Reason.Declaration.ownerless(Ownerless.class, type.display()))
+      return !Declared.declaredOn(type).isEmpty() && retained.key().isEmpty()
+          ? Optional.of(Reason.Declaration.ownerless(HasRegisteredOwner.class, type.display()))
           : Optional.empty();
     }
   }
@@ -320,8 +322,8 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({Displaced.class, Keyless.class})
-  record Restated(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After({OnKeyedShapeDistributionOrCollar.class, FileKeepsKeys.class})
+  record OverrideNotRestated(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -331,8 +333,8 @@ public @interface Parameter {
       return Declared.inheritedBy(type).stream()
           .filter(inherited -> inherited.name().equals(method.name()))
           .findFirst()
-          .map(inherited -> Reason.Declaration.of(Restated.class, String.format("%s.%s", type.display(),
-              method.name()), "%s overrides the parameter %s, so it takes its key and bounds from there.",
+          .map(inherited -> Reason.Declaration.of(OverrideNotRestated.class, type.display(method),
+              "%s overrides the parameter %s, so it takes its key and bounds from there.",
               inherited.key())
               .withFix(new Fix.Help("Remove @Parameter, and change only the default.")));
     }
@@ -344,14 +346,14 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({Displaced.class, Keyless.class, Restated.class})
-  record Defaultless(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OverrideNotRestated.class)
+  record HasDefault(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return !type.record() && !method.has(Change.After.class) && method.abstracted()
-          ? Optional.of(Reason.Declaration.of(Defaultless.class, String.format("%s.%s", type.display(),
-              method.name()), "%s is a parameter with no default.")
+          ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(method),
+              "%s is a parameter with no default.")
               .withFix(new Fix.Help("Make it a default method whose body returns the default.")))
           : Optional.empty();
     }
@@ -363,15 +365,16 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({Displaced.class, Keyless.class, Restated.class})
-  record Unfit(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OverrideNotRestated.class)
+  record DefaultMethodTakingNothing(@NonNull Declaration.Type type,
+      @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return !type.record() && !method.has(Change.After.class) && !method.abstracted()
           && (!method.defaulted() || !method.arguments().isEmpty())
-              ? Optional.of(Reason.Declaration.unfit(Unfit.class, String.format("%s.%s", type.display(),
-                  method.name()), "Parameter",
+              ? Optional.of(Reason.Declaration.unfit(DefaultMethodTakingNothing.class, type.display(method),
+                  "Parameter",
                   "is a default method of an interface that takes nothing, whose body gives the default"))
               : Optional.empty();
     }
@@ -385,8 +388,8 @@ public @interface Parameter {
    * @param method the parameter's method
    * @param layout the type's layout
    */
-  @Rule.After({Displaced.class, Keyless.class, Restated.class})
-  record Unworded(@NonNull Declaration.Type type, @NonNull Declaration.Method method, @NonNull Layout layout)
+  @Rule.After(OverrideNotRestated.class)
+  record TypeAllowed(@NonNull Declaration.Type type, @NonNull Declaration.Method method, @NonNull Layout layout)
       implements Rule {
 
     @Override
@@ -397,12 +400,14 @@ public @interface Parameter {
       boolean file = layout.kind().filter(Layout.Kind.FILE::equals).isPresent();
       List<Map.Entry<String, Declared>> parts = List.copyOf(Declared.of(method.name(), method.returns(),
           method.annotation(Parameter.class).orElseThrow())
-          .parts(String.format("%s.%s", type.display(), method.name())).entrySet());
+          .parts(type.display(method)).entrySet());
       for (int index = 0; index < parts.size(); index++) {
         Declaration.Use use = parts.get(index).getValue().type();
         if (!use.worded(file, index > 0)) {
-          return Optional.of(Reason.Declaration.unworded(Unworded.class, parts.get(index).getKey(),
-              use.type().map(Declaration.Type::name).orElse(use.qualified()), file));
+          String shown = use.type().map(Declaration.Type::name).orElse(use.qualified());
+          return Optional.of(file
+              ? Reason.Declaration.unkeepableInFile(TypeAllowed.class, parts.get(index).getKey(), shown)
+              : Reason.Declaration.unkeepable(TypeAllowed.class, parts.get(index).getKey(), shown));
         }
       }
       return Optional.empty();
@@ -415,8 +420,8 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({Displaced.class, Keyless.class, Restated.class})
-  record Unmeasured(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OverrideNotRestated.class)
+  record OnlyNumbersBounded(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -424,10 +429,10 @@ public @interface Parameter {
         return Optional.empty();
       }
       return Declared.of(method.name(), method.returns(), method.annotation(Parameter.class).orElseThrow())
-          .parts(String.format("%s.%s", type.display(), method.name())).entrySet().stream()
+          .parts(type.display(method)).entrySet().stream()
           .filter(part -> part.getValue().bounded() && !part.getValue().type().numeric())
           .findFirst()
-          .map(part -> Reason.Declaration.of(Unmeasured.class, part.getKey(),
+          .map(part -> Reason.Declaration.of(OnlyNumbersBounded.class, part.getKey(),
               "%s names a min or a max, but its type, %s, isn't a number.", part.getValue().type().type()
                   .map(Declaration.Type::name).orElse(part.getValue().type().qualified()))
               .withFix(new Fix.Help("Bound only numbers, or remove the bounds.")));
@@ -440,8 +445,8 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({Displaced.class, Keyless.class, Restated.class, Unmeasured.class})
-  record Reversed(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OnlyNumbersBounded.class)
+  record BoundsInOrder(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -449,10 +454,10 @@ public @interface Parameter {
         return Optional.empty();
       }
       return Declared.of(method.name(), method.returns(), method.annotation(Parameter.class).orElseThrow())
-          .parts(String.format("%s.%s", type.display(), method.name())).entrySet().stream()
+          .parts(type.display(method)).entrySet().stream()
           .filter(part -> part.getValue().min() > part.getValue().max())
           .findFirst()
-          .map(part -> Reason.Declaration.of(Reversed.class, part.getKey(), "%s's bounds, %s, run backwards.",
+          .map(part -> Reason.Declaration.of(BoundsInOrder.class, part.getKey(), "%s's bounds, %s, run backwards.",
               part.getValue().bounds())
               .withFix(new Fix.Help("Swap its min and max.")));
     }
@@ -464,8 +469,8 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({Displaced.class, Keyless.class, Restated.class})
-  record Unset(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OverrideNotRestated.class)
+  record RecordMarksFields(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -474,7 +479,7 @@ public @interface Parameter {
       }
       return method.returns().type()
           .filter(record -> record.record() && record.fields().isEmpty())
-          .map(record -> Reason.Declaration.of(Unset.class, String.format("%s.%s", type.display(), method.name()),
+          .map(record -> Reason.Declaration.of(RecordMarksFields.class, type.display(method),
               "%1$s is a %2$s, but none of %2$s's fields carries @Parameter, so users set nothing in it.",
               record.name())
               .withFix(new Fix.Help("Mark the fields users set with @Parameter.")));
@@ -488,8 +493,8 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({Displaced.class, Keyless.class, Restated.class})
-  record Moot(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  @Rule.After(OverrideNotRestated.class)
+  record LoneFieldNamesNoKey(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -502,7 +507,8 @@ public @interface Parameter {
             Declaration.Component lone = record.fields().getFirst();
             return lone.annotation(Parameter.class)
                 .flatMap(written -> written.string("value"))
-                .map(key -> Reason.Declaration.of(Moot.class, String.format("%s.%s", record.display(), lone.name()),
+                .map(key -> Reason.Declaration.of(LoneFieldNamesNoKey.class, String.format("%s.%s", record.display(),
+                    lone.name()),
                     """
                     %1$s names the key %2$s, but it's its record's only field users set, so it's kept under its \
                     parameter's key and %2$s is never used.""", key)
@@ -518,8 +524,8 @@ public @interface Parameter {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({Displaced.class, Keyless.class})
-  record Repeated(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(FileKeepsKeys.class)
+  record KeysUnique(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -565,7 +571,7 @@ public @interface Parameter {
       return keys.entrySet().stream()
           .filter(entry -> !entry.getKey().isEmpty() && entry.getValue().size() > 1)
           .findFirst()
-          .map(entry -> Reason.Declaration.of(Repeated.class, name, "%1$s keeps %3$s and %4$s under one key, %2$s.",
+          .map(entry -> Reason.Declaration.of(KeysUnique.class, name, "%1$s keeps %3$s and %4$s under one key, %2$s.",
               entry.getKey(), entry.getValue().get(0), entry.getValue().get(1))
               .withFix(new Fix.Help("Give each its own key.")));
     }
@@ -577,8 +583,8 @@ public @interface Parameter {
    *
    * @param type the declared type
    */
-  @Rule.After({Displaced.class, Keyless.class})
-  record Paired(@NonNull Declaration.Type type) implements Rule {
+  @Rule.After(FileKeepsKeys.class)
+  record CommandRecordsUnique(@NonNull Declaration.Type type) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -599,7 +605,7 @@ public @interface Parameter {
       return bundles.entrySet().stream()
           .filter(entry -> entry.getValue().size() > 1)
           .findFirst()
-          .map(entry -> Reason.Declaration.of(Paired.class, type.display(), """
+          .map(entry -> Reason.Declaration.of(CommandRecordsUnique.class, type.display(), """
               %1$s declares two parameters of %2$s, %3$s and %4$s, so a command on %2$s couldn't tell which it \
               changes.""", entry.getKey().substring(entry.getKey().lastIndexOf('.') + 1), entry.getValue().get(0),
               entry.getValue().get(1))
@@ -615,7 +621,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param loaded the type, as loaded
    */
-  record Outbound(@NonNull Declaration.Type type, @NonNull Class<?> loaded) implements Rule {
+  record DefaultsWithinBounds(@NonNull Declaration.Type type, @NonNull Class<?> loaded) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -694,7 +700,8 @@ public @interface Parameter {
     private static Optional<Reason.Declaration> within(String name, Declared parameter, Object value) {
       return value instanceof Number number
           && (number.doubleValue() < parameter.min() || number.doubleValue() > parameter.max())
-              ? Optional.of(Reason.Declaration.of(Outbound.class, name, "%s defaults to %s, outside its bounds, %s.",
+              ? Optional.of(Reason.Declaration.of(DefaultsWithinBounds.class, name,
+                  "%s defaults to %s, outside its bounds, %s.",
                   String.valueOf(value), parameter.bounds())
                   .withFix(new Fix.Help("Give it a default within them.")))
               : Optional.empty();

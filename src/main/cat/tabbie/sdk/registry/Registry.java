@@ -1,12 +1,15 @@
 package cat.tabbie.sdk.registry;
 
 import java.io.IOException;
+import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -59,14 +62,24 @@ import lombok.experimental.FieldDefaults;
  * <p>
  * Each registered type, and every type nested in it, is read as a
  * {@link Declaration} and checked by the SDK's {@link Rule rules}, as the
- * processor checks it while the module compiles, so a module compiled without
- * the processor meets the same rules. The shapes say where each family's
- * content goes, so the registry answers which families
- * {@link #supports(Identity, Environment, Class) install} where, and
- * {@link #check(Product.Build) checks} a release has a shape taking what it
- * holds.
+ * processor checks it while the module compiles. The processor writes the
+ * index a module is found by, so every module met them once; they run again
+ * because the SDK a module runs against may not be the one it compiled
+ * against. The shapes say where each family's content goes, so the registry
+ * answers which families {@link #supports(Identity, Environment, Class)
+ * install} where, and {@link #check(Product.Build) checks} a release has a
+ * shape taking what it holds.
  *
- * @param registrations registrations, in the order they were found
+ * <p>
+ * A module is read whole or not at all. One whose index can't be read, whose
+ * types break a rule, or that claims a type, an identifier or a record's key
+ * another module claims too, is {@link #refused() refused} with every reason,
+ * every claimant of a name alike, and the others load without it. Leaving one
+ * out can leave another naming a distribution no loaded module registers,
+ * which refuses that one too, until none is.
+ *
+ * @param registrations registrations, in the order they were found, those
+ *                      refused left out
  * @param distributions every registered distribution type, the types others
  *                      extend included, by identifier
  * @param collars       every registered Collar kind, by identifier
@@ -76,6 +89,8 @@ import lombok.experimental.FieldDefaults;
  * @param declarations  every registered type and every type nested in it,
  *                      as read, by type
  * @param records       every record Tabbie keeps, by its key
+ * @param refused       each module refused, by its origin, with every reason
+ *                      it was refused for
  */
 public record Registry(
     @NonNull List<Registration> registrations,
@@ -84,7 +99,8 @@ public record Registry(
     @NonNull Map<Class<?>, Class<? extends Version<?>>> lines,
     @NonNull Set<Class<? extends Artifact>> families,
     @NonNull Map<Class<?>, Declaration> declarations,
-    @NonNull Map<String, Declaration> records) {
+    @NonNull Map<String, Declaration> records,
+    @NonNull Map<String, List<Reason>> refused) {
 
   /**
    * The kinds a registered type is a type of.
@@ -93,7 +109,7 @@ public record Registry(
 
   /**
    * Copies the registrations, the distributions, the Collar kinds, the
-   * lines, the families, the declarations and the records.
+   * lines, the families, the declarations, the records and the refusals.
    */
   public Registry {
     registrations = List.copyOf(registrations);
@@ -103,38 +119,45 @@ public record Registry(
     families = Set.copyOf(families);
     declarations = Map.copyOf(declarations);
     records = Map.copyOf(records);
+    refused = Map.copyOf(refused);
   }
 
   /**
    * Reads registrations into a registry: what each listed type is, from its
    * {@link Registered} annotation and the kind it is a type of, every
-   * distribution's line, and every registered type's declarations.
+   * distribution's line, and every registered type's declarations. A module
+   * that can't be read is refused, and the rest are read without it.
    *
    * @param registrations registrations, in the order they were found
-   * @return the registry
-   * @throws Violation with a {@link Reason.Declaration} when a type the
-   *                   registry reads breaks one of the SDK's
-   *                   {@link Rule rules}, or names in {@code @Applies(to)} a
-   *                   distribution no module registers, or a parameter's
-   *                   default lies outside its bounds, or a {@code @Catalog}
-   *                   names a type that can't read and order versions, or a
-   *                   bound is one its line can't read, or bounds run
-   *                   backwards, or a region bounds versions in a line a
-   *                   distribution it names doesn't read; with
-   *                   {@link Reason.Registry.Duplicate} when a
-   *                   type is registered twice, two distributions share an
-   *                   identifier, two catalogs are equally near a distribution,
-   *                   or two records share a key; with
-   *                   {@link Reason.Registry.Unregistered} when a registered
-   *                   type is of neither kind, a distribution is not an
-   *                   interface, or its identifier is not one; with
-   *                   {@link Reason.Registry.Unreachable} when a parameter's
-   *                   default cannot be called
+   * @return the registry, with the modules it refused and why
    */
   public static Registry of(@NonNull List<Registration> registrations) {
+    return of(registrations, Map.of());
+  }
+
+  /**
+   * Reads registrations into a registry, refusing more modules until every
+   * one left reads.
+   *
+   * @param registrations the registrations left to read
+   * @param refused       the modules refused so far, by origin
+   * @return the registry
+   */
+  private static Registry of(List<Registration> registrations, Map<String, List<Reason>> refused) {
     Reading reading = new Reading();
-    registrations.forEach(registration -> registration.types().forEach(reading::read));
-    return reading.registry(registrations);
+    registrations.forEach(reading::read);
+    Map<String, List<Reason>> settled = reading.settle();
+    Map<String, List<Reason>> found = settled;
+    if (settled.isEmpty()) {
+      Registry registry = reading.registry(registrations, refused);
+      found = reading.judge(registry);
+      if (found.isEmpty()) {
+        return registry;
+      }
+    }
+    Map<String, List<Reason>> more = new LinkedHashMap<>(refused);
+    more.putAll(found);
+    return of(registrations.stream().filter(each -> !more.containsKey(each.origin())).toList(), more);
   }
 
   /**
@@ -142,28 +165,47 @@ public record Registry(
    * modules and the class path beside the SDK, which registers nothing
    * itself.
    *
-   * @return the registry
-   * @throws IOException when an index cannot be read
-   * @throws Violation   as {@link Registration#of(ClassLoader)} and
-   *                     {@link #of(List)} do
+   * @return the registry, with the modules it refused and why
+   * @throws IOException when the loader can't list the indexes
    */
   public static Registry load() throws IOException {
-    return of(Registration.of(Registry.class.getClassLoader()));
+    return load(Registry.class.getClassLoader());
+  }
+
+  /**
+   * Loads every registration a class loader finds: those of the modules it
+   * defines, and those on its class path, each index on its own, so one that
+   * can't be read refuses only its module.
+   *
+   * @param loader class loader to read through
+   * @return the registry, with the modules it refused and why
+   * @throws IOException when the loader can't list the indexes
+   */
+  public static Registry load(@NonNull ClassLoader loader) throws IOException {
+    List<Registration> registrations = new ArrayList<>();
+    Map<String, List<Reason>> refused = new LinkedHashMap<>();
+    for (URL found : Collections.list(loader.getResources(Registration.INDEX))) {
+      try {
+        registrations.add(Registration.of(found, loader));
+      } catch (IOException exception) {
+        refused.put(found.toString(), List.of(new Reason.Registry.Unreachable(found.toString())));
+      } catch (Violation violation) {
+        refused.put(found.toString(), List.of(violation.reason()));
+      }
+    }
+    return of(registrations, refused);
   }
 
   /**
    * Loads every registration in a module layer and the layers it builds on,
    * as core does for the extensions it loads into layers of their own: the
    * layer's modules first, then each layer beneath, each module by name
-   * within its layer.
+   * within its layer. A module whose index can't be read is refused alone.
    *
    * @param layer layer to load from
-   * @return the registry
-   * @throws IOException when an index cannot be read
-   * @throws Violation   as {@link Registration#of(Module)} and
-   *                     {@link #of(List)} do
+   * @return the registry, with the modules it refused and why
    */
-  public static Registry load(@NonNull ModuleLayer layer) throws IOException {
+  public static Registry load(@NonNull ModuleLayer layer) {
     Set<ModuleLayer> layers = new LinkedHashSet<>();
     Deque<ModuleLayer> pending = new ArrayDeque<>(List.of(layer));
     while (!pending.isEmpty()) {
@@ -173,12 +215,19 @@ public record Registry(
       }
     }
     List<Registration> registrations = new ArrayList<>();
+    Map<String, List<Reason>> refused = new LinkedHashMap<>();
     for (ModuleLayer loaded : layers) {
       for (Module module : loaded.modules().stream().sorted(Comparator.comparing(Module::getName)).toList()) {
-        Registration.of(module).ifPresent(registrations::add);
+        try {
+          Registration.of(module).ifPresent(registrations::add);
+        } catch (IOException exception) {
+          refused.put(module.getName(), List.of(new Reason.Registry.Unreachable(module.getName())));
+        } catch (Violation violation) {
+          refused.put(module.getName(), List.of(violation.reason()));
+        }
       }
     }
-    return of(registrations);
+    return of(registrations, refused);
   }
 
   /**
@@ -489,7 +538,8 @@ public record Registry(
 
   /**
    * One reading of registrations: what each type registers and declares,
-   * gathered as the types are read, then checked together.
+   * gathered as the types are read, then settled together, with every
+   * refusal kept by the module it refuses rather than thrown.
    */
   @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
   private static final class Reading {
@@ -502,109 +552,170 @@ public record Registry(
 
     Map<Class<?>, Declaration> declarations = new LinkedHashMap<>();
 
+    Map<Class<?>, String> origins = new HashMap<>();
+
+    Map<Class<?>, Class<? extends Version<?>>> lines = new LinkedHashMap<>();
+
+    Map<String, Declaration> records = new LinkedHashMap<>();
+
+    Map<String, List<String>> claimedTypes = new LinkedHashMap<>();
+
+    Map<String, List<String>> claimedIdentifiers = new LinkedHashMap<>();
+
+    Map<String, List<String>> claimedKeys = new LinkedHashMap<>();
+
+    Map<String, List<Reason>> refused = new LinkedHashMap<>();
+
     /**
-     * Reads one listed type: its registration, and its declaration and those
-     * of the types nested in it.
+     * Reads one module's listed types: each one's declaration and those of
+     * the types nested in it, then its registration, if the rules let it.
      *
-     * @param type the listed type
+     * @param registration the module's registration
      */
-    void read(Class<?> type) {
-      Optional.ofNullable(type.getAnnotation(Registered.class)).ifPresent(registered -> register(type,
-          registered.value()));
-      declare(type);
+    void read(Registration registration) {
+      for (Class<?> type : registration.types()) {
+        if (declare(type, registration.origin())) {
+          Optional.ofNullable(type.getAnnotation(Registered.class)).ifPresent(registered -> register(type,
+              registered.value(), registration.origin()));
+        }
+      }
     }
 
     /**
-     * Checks what was read together, and makes the registry.
+     * Settles what was read together: each distribution's line and each
+     * record's key, and every name claimed twice, which refuses each module
+     * claiming it.
+     *
+     * @return the modules refused, by origin, empty when none is
+     */
+    Map<String, List<Reason>> settle() {
+      for (Class<? extends Distribution> type : distributions.values()) {
+        try {
+          catalogued(type).ifPresent(declarer -> lines.computeIfAbsent(declarer,
+              each -> each.getAnnotation(Catalog.class).value()));
+        } catch (Violation violation) {
+          refuse(origins.get(type), violation.reason());
+        }
+      }
+      declarations.forEach((type, declaration) -> {
+        Metatabbie.Retained retained = Metatabbie.Retained.of(declaration.type());
+        if (!retained.shared()) {
+          retained.key().ifPresent(key -> {
+            records.putIfAbsent(key, declaration);
+            claim(claimedKeys, key, origins.get(type));
+          });
+        }
+      });
+      Stream.of(claimedTypes, claimedIdentifiers, claimedKeys).forEach(claims -> claims.forEach((name, claiming) -> {
+        if (claiming.size() > 1) {
+          claiming.stream().distinct().forEach(origin -> refuse(origin, new Reason.Registry.Duplicate(name)));
+        }
+      }));
+      return refused;
+    }
+
+    /**
+     * Makes the registry of what was read, once it is settled with nothing
+     * refused.
      *
      * @param registrations the registrations read
+     * @param refused       the modules refused before
      * @return the registry
      */
-    Registry registry(List<Registration> registrations) {
-      Map<Class<?>, Class<? extends Version<?>>> lines = new LinkedHashMap<>();
-      for (Class<? extends Distribution> type : distributions.values()) {
-        catalogued(type).ifPresent(declarer -> lines.computeIfAbsent(declarer,
-            each -> each.getAnnotation(Catalog.class).value()));
-      }
+    Registry registry(List<Registration> registrations, Map<String, List<Reason>> refused) {
       Set<Class<? extends Artifact>> families = types.getOrDefault(Artifact.class, Set.of()).stream()
           .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
           .collect(Collectors.toCollection(LinkedHashSet::new));
-      Map<String, Declaration> records = new LinkedHashMap<>();
-      for (Declaration declaration : declarations.values()) {
-        Metatabbie.Keeping keeping = Metatabbie.Keeping.of(declaration.type());
-        if (!keeping.shared()) {
-          keeping.key().ifPresent(key -> {
-            if (records.putIfAbsent(key, declaration) != null) {
-              throw new Violation(new Reason.Registry.Duplicate(key));
-            }
-          });
+      return new Registry(registrations, distributions, collars, lines, families, declarations, records, refused);
+    }
+
+    /**
+     * Judges every declaration by the rules that need the registry, the
+     * loaded class and the registry itself in hand.
+     *
+     * @param registry the registry of what was read
+     * @return the modules refused, by origin, empty when none is
+     */
+    Map<String, List<Reason>> judge(Registry registry) {
+      declarations.forEach((type, declaration) -> {
+        try {
+          Rule.loadAll(type, declaration, registry).forEach(reason -> refuse(origins.get(type), reason));
+        } catch (Violation violation) {
+          refuse(origins.get(type), violation.reason());
         }
-      }
-      Registry registry = new Registry(registrations, distributions, collars, lines, families, declarations,
-          records);
-      declarations.forEach((type, declaration) -> Rule.loadAll(type, declaration, registry).stream()
-          .findFirst()
-          .ifPresent(reason -> {
-            throw new Violation(reason);
-          }));
-      return registry;
+      });
+      return refused;
     }
 
     /**
      * Registers one type as a type of its kind, and a distribution or a Collar
-     * kind by its identifier too.
+     * kind by its identifier too, claiming each name for its module. The type
+     * has passed {@link Registered}'s rules, so it is of a kind and, unless a
+     * family, an interface naming its identifier.
      *
-     * @param type the registered type
-     * @param id   the identifier its {@code @Registered} names
+     * @param type   the registered type
+     * @param id     the identifier its {@code @Registered} names
+     * @param origin the module registering it
      */
-    private void register(Class<?> type, String id) {
-      Class<?> kind = kind(type).orElseThrow(() -> new Violation(new Reason.Registry.Unregistered(type.getName())));
-      if (!types.computeIfAbsent(kind, _ -> new LinkedHashSet<>()).add(type)) {
-        throw new Violation(new Reason.Registry.Duplicate(type.getName()));
-      }
+    private void register(Class<?> type, String id, String origin) {
+      Class<?> kind = kind(type).orElseThrow();
+      claim(claimedTypes, type.getName(), origin);
+      types.computeIfAbsent(kind, _ -> new LinkedHashSet<>()).add(type);
       if (kind == Artifact.class) {
         return;
       }
-      String noun = kind == Distribution.class ? "distribution" : "Collar kind";
-      if (!type.isInterface()) {
-        throw new Violation(new Reason.Registry.Unregistered(String.format(
-            "%s, a %s that is not an interface", type.getName(), noun)));
-      }
-      Identity<?> parsed;
-      try {
-        parsed = Identity.parse(id);
-      } catch (IllegalArgumentException exception) {
-        throw new Violation(new Reason.Registry.Unregistered(String.format("%s, registered as \"%s\"",
-            type.getName(), id)));
-      }
-      boolean taken = kind == Distribution.class
-          ? distributions.putIfAbsent(Identity.parse(id), type.asSubclass(Distribution.class)) != null
-              || collars.containsKey(Identity.<Collar>parse(id))
-          : collars.putIfAbsent(Identity.parse(id), type.asSubclass(Collar.class)) != null
-              || distributions.containsKey(Identity.<Distribution>parse(id));
-      if (taken) {
-        throw new Violation(new Reason.Registry.Duplicate(parsed.toString()));
+      claim(claimedIdentifiers, Identity.parse(id).toString(), origin);
+      if (kind == Distribution.class) {
+        distributions.putIfAbsent(Identity.parse(id), type.asSubclass(Distribution.class));
+      } else {
+        collars.putIfAbsent(Identity.parse(id), type.asSubclass(Collar.class));
       }
     }
 
     /**
      * Reads a type, and every type nested in it, as declarations, checking
-     * each by the SDK's rules.
+     * each by the SDK's rules, and refusing its module for each refusal.
      *
-     * @param type the type
+     * @param type   the type
+     * @param origin the module it is read from
+     * @return true when the type itself breaks no rule
      */
-    private void declare(Class<?> type) {
+    private boolean declare(Class<?> type, String origin) {
       if (declarations.containsKey(type)) {
-        return;
+        return true;
       }
       Declaration declaration = new Declaration(new Loaded(type));
-      Rule.checkAll(declaration).stream().findFirst().ifPresent(reason -> {
-        throw new Violation(reason);
-      });
+      List<Reason.Declaration> found = Rule.checkAll(declaration);
+      found.forEach(reason -> refuse(origin, reason));
       declarations.put(type, declaration);
+      origins.put(type, origin);
       for (Class<?> nested : type.getDeclaredClasses()) {
-        declare(nested);
+        declare(nested, origin);
       }
+      return found.isEmpty();
+    }
+
+    /**
+     * Claims a name for a module: a type, an identifier or a record's key,
+     * each among the names of its sort.
+     *
+     * @param claims the names of its sort claimed so far, by the modules
+     *               claiming each
+     * @param name   the name
+     * @param origin the module claiming it
+     */
+    private static void claim(Map<String, List<String>> claims, String name, String origin) {
+      claims.computeIfAbsent(name, _ -> new ArrayList<>()).add(origin);
+    }
+
+    /**
+     * Refuses a module for a reason, beside any it was refused for already.
+     *
+     * @param origin the module
+     * @param reason why
+     */
+    private void refuse(String origin, Reason reason) {
+      refused.computeIfAbsent(origin, _ -> new ArrayList<>()).add(reason);
     }
   }
 }

@@ -5,6 +5,16 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+import cat.tabbie.sdk.catalog.Identity;
+import cat.tabbie.sdk.content.Artifact;
+import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
+import cat.tabbie.sdk.metatabbie.Collar;
+import lombok.NonNull;
 
 
 /**
@@ -36,6 +46,8 @@ import java.lang.annotation.Target;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
+@Ruled({Registered.ExtendsAKind.class, Registered.FamilyNamesNoIdentifier.class, Registered.KindIsInterface.class,
+    Registered.NamesIdentifier.class})
 public @interface Registered {
 
   /**
@@ -56,4 +68,123 @@ public @interface Registered {
    *         capitals
    */
   String[] shown() default {};
+
+  /**
+   * A registered type is a distribution, a Collar kind or a content family.
+   *
+   * @param type the declared type
+   */
+  record ExtendsAKind(@NonNull Declaration.Type type) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return type.has(Registered.class) && kind(type).isEmpty()
+          ? Optional.of(Reason.Declaration.of(ExtendsAKind.class, type.display(),
+              "%s is registered, but is neither a distribution, a Collar kind nor a content family.")
+              .withFix(new Fix.Help("Extend Distribution, Collar or Artifact.")))
+          : Optional.empty();
+    }
+
+    /**
+     * Finds the kind a type is a type of: the first of the kinds it extends.
+     *
+     * @param type the type, as a reader sees it
+     * @return the kind, or empty when it extends none
+     */
+    static Optional<Class<?>> kind(@NonNull Declaration.Type type) {
+      return Stream.<Class<?>>of(Distribution.class, Collar.class, Artifact.class)
+          .filter(type::is)
+          .findFirst();
+    }
+
+    /**
+     * Names a kind as a message does.
+     *
+     * @param kind the kind
+     * @return {@code distribution}, {@code Collar kind} or
+     *         {@code content family}
+     */
+    static String noun(@NonNull Class<?> kind) {
+      if (kind == Distribution.class) {
+        return "distribution";
+      }
+      return kind == Collar.class ? "Collar kind" : "content family";
+    }
+  }
+
+  /**
+   * A content family registers itself, so it names no identifier.
+   *
+   * @param type the declared type
+   */
+  @Rule.After(ExtendsAKind.class)
+  record FamilyNamesNoIdentifier(@NonNull Declaration.Type type) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return type.annotation(Registered.class)
+          .filter(registered -> ExtendsAKind.kind(type).filter(Artifact.class::equals).isPresent())
+          .flatMap(registered -> registered.string("value"))
+          .map(id -> Reason.Declaration.of(FamilyNamesNoIdentifier.class, type.display(),
+              "%s registers itself, so it names no identifier; only a distribution or a Collar kind does.")
+              .withFix(new Fix.Write("@Registered")));
+    }
+  }
+
+  /**
+   * A distribution or a Collar kind is an interface, never instantiated.
+   *
+   * @param type the declared type
+   */
+  @Rule.After(ExtendsAKind.class)
+  record KindIsInterface(@NonNull Declaration.Type type) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return type.annotation(Registered.class)
+          .flatMap(registered -> ExtendsAKind.kind(type))
+          .filter(kind -> kind != Artifact.class && !type.interfaced())
+          .map(kind -> Reason.Declaration.of(KindIsInterface.class, type.display(),
+              "%s is a %s, so it is an interface, never instantiated.", ExtendsAKind.noun(kind))
+              .withFix(new Fix.Help("Make it an interface.")));
+    }
+  }
+
+  /**
+   * A distribution or a Collar kind names its identifier, such as
+   * {@code acme:modded}.
+   *
+   * @param type the declared type
+   */
+  @Rule.After(KindIsInterface.class)
+  record NamesIdentifier(@NonNull Declaration.Type type) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return type.annotation(Registered.class)
+          .flatMap(registered -> ExtendsAKind.kind(type)
+              .filter(kind -> kind != Artifact.class)
+              .filter(kind -> !parses(registered.strings("value").stream().findFirst().orElse("")))
+              .map(kind -> Reason.Declaration.of(NamesIdentifier.class, type.display(),
+                  "%s is a %s, so it names its identifier rather than \"%s\".", ExtendsAKind.noun(kind),
+                  registered.strings("value").stream().findFirst().orElse(""))
+                  .withFix(new Fix.Write(String.format("@Registered(\"%s\")",
+                      kind == Distribution.class ? "acme:modded" : "acme:world")))));
+    }
+
+    /**
+     * Whether an identifier reads as one.
+     *
+     * @param id the identifier, as written
+     * @return true when {@link Identity#parse(String)} reads it
+     */
+    private static boolean parses(String id) {
+      try {
+        Identity.parse(id);
+        return true;
+      } catch (IllegalArgumentException exception) {
+        return false;
+      }
+    }
+  }
 }

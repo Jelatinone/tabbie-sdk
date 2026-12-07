@@ -25,7 +25,7 @@ import lombok.NonNull;
  * and marked {@link Home @Home}, in Home, once for every Cat. Code reads and
  * writes one through a {@link Document}.
  */
-@Ruled(Metatabbie.Ownerless.class)
+@Ruled(Metatabbie.HasKey.class)
 public interface Metatabbie {
 
   /**
@@ -73,7 +73,7 @@ public interface Metatabbie {
    * @param shared     whether its parameters are kept in the record of a type
    *                   it redefines, rather than in one of its own
    */
-  record Keeping(boolean metatabbie, @NonNull Optional<String> key, @NonNull Optional<Place> place, boolean shared) {
+  record Retained(boolean metatabbie, @NonNull Optional<String> key, @NonNull Optional<Place> place, boolean shared) {
 
     /**
      * Where a record Tabbie keeps is kept, or a type's parameters.
@@ -115,22 +115,22 @@ public interface Metatabbie {
      * @param type the type, as a reader sees it
      * @return what it keeps
      */
-    public static Keeping of(@NonNull Declaration.Type type) {
+    public static Retained of(@NonNull Declaration.Type type) {
       boolean metatabbie = type.record() && type.is(Metatabbie.class);
       if (!metatabbie && Parameter.Declared.declaredOn(type).isEmpty()) {
-        return new Keeping(false, Optional.empty(), Optional.empty(), false);
+        return new Retained(false, Optional.empty(), Optional.empty(), false);
       }
       if (metatabbie && type.has(Untracked.class)) {
-        return new Keeping(true, key(type), Optional.of(Place.BED), false);
+        return new Retained(true, key(type), Optional.of(Place.BED), false);
       }
       if (metatabbie && type.has(Home.class)) {
-        return new Keeping(true, key(type), Optional.of(Place.HOME), false);
+        return new Retained(true, key(type), Optional.of(Place.HOME), false);
       }
       Declaration.Type holder = metatabbie ? type : holder(type);
       boolean collar = holder.is(Collar.class) || holder.has(Collared.class) || Layout.of(holder).within()
           .filter(each -> each.type().is(Collar.class))
           .isPresent();
-      return new Keeping(metatabbie, key(holder), Optional.of(collar ? Place.COLLAR : Place.COAT),
+      return new Retained(metatabbie, key(holder), Optional.of(collar ? Place.COLLAR : Place.COAT),
           !metatabbie && !holder.qualified().equals(type.qualified()));
     }
 
@@ -181,7 +181,7 @@ public interface Metatabbie {
           .filter(each -> !Parameter.Declared.declaredOn(each).isEmpty()
               || !Parameter.Declared.inheritedBy(each).isEmpty())
           .findFirst()
-          .map(Keeping::holder)
+          .map(Retained::holder)
           .orElse(type);
     }
   }
@@ -189,15 +189,15 @@ public interface Metatabbie {
   /**
    * A record Tabbie keeps has a key: a registered type around it, or itself.
    *
-   * @param type    the declared type
-   * @param keeping what it keeps
+   * @param type     the declared type
+   * @param retained what it keeps
    */
-  record Ownerless(@NonNull Declaration.Type type, @NonNull Keeping keeping) implements Rule {
+  record HasKey(@NonNull Declaration.Type type, @NonNull Retained retained) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return keeping.metatabbie() && keeping.key().isEmpty()
-          ? Optional.of(Reason.Declaration.ownerless(Ownerless.class, type.display()))
+      return retained.metatabbie() && retained.key().isEmpty()
+          ? Optional.of(Reason.Declaration.ownerless(HasKey.class, type.display()))
           : Optional.empty();
     }
   }

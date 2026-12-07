@@ -9,6 +9,9 @@ import java.lang.annotation.Target;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
@@ -47,20 +50,28 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Shaped.Unmarked.class, Shaped.Stray.class, Shaped.Same.class, Shaped.Deep.class, Shaped.Escape.class,
-    Shaped.WildFormat.class, Shaped.Unsaid.class, Shaped.Unread.class, Shaped.Enclosed.class, Shaped.Herd.class,
-    Shaped.Nameless.class, Shaped.WildMany.class, Shaped.WildEarly.class, Shaped.Tame.class, Shaped.Doubled.class,
-    Shaped.Foreign.class, Shaped.Single.class, Shaped.Uncollared.class})
+@Ruled({Shaped.RedefinitionSaysShaped.class, Shaped.BareOnlyOnRedefinition.class, Shaped.DefinitionHasPath.class,
+    Shaped.RedefinitionChangesSomething.class, Shaped.PathNamesEachFolder.class, Shaped.PathStaysInside.class,
+    Shaped.PlaceholdersKnown.class, Shaped.CollarNamedOnlyWhenCollared.class, Shaped.MovedCollarPartSaysCollared.class,
+    Shaped.ReadsFormOrCollar.class, Shaped.CollaredNotNested.class, Shaped.CollaredListNamesCollarAndEach.class,
+    Shaped.CollaredNodeNamesCollar.class, Shaped.OnePlaceholderAtMost.class, Shaped.PlaceholderInLastPart.class,
+    Shaped.ManyNamesEach.class, Shaped.NameLeavesOutExtension.class, Shaped.ExtensionReadByForm.class,
+    Shaped.EachCollaredOnList.class, Shaped.CollarFolderSaysCollaring.class})
 public @interface Shaped {
 
   /**
    * Returns the path from where the shape is declared, one plain name per
    * part, never {@code .}, {@code ..} or {@code ...}. With a form, the last
-   * part leaves out the extension, which the form adds. A {@code %s} in the
-   * last part stands for any text: in a File or Folder, the one node it
-   * matches; in Files or Folders, each one, by what {@code %s} stands for. In
-   * an {@code @Install} shape it is the add-on's or build's file name. With
-   * {@link Collared @Collared}, the other {@code %s} is the Collar's name.
+   * part leaves out the extension, which the form adds. Two placeholders
+   * stand for names the path can't know:
+   * <ul>
+   * <li>{@value Shaped#NAME}, in the last part, is the node's own name: in a
+   * File or Folder, whatever the one node there is called; in Files or
+   * Folders, each one's, by which it is told apart; in an {@code @Install}
+   * shape, the add-on's or build's file name;</li>
+   * <li>{@value Shaped#COLLAR}, on a shape one per Collar, is the Collar's
+   * name.</li>
+   * </ul>
    *
    * @return the path, or empty on a redefinition keeping the path of the
    *         shape it redefines
@@ -83,6 +94,16 @@ public @interface Shaped {
    * @return the type, or {@code Shaped.class} for where it is declared
    */
   Class<?> in() default Shaped.class;
+
+  /**
+   * The placeholder for a node's own name.
+   */
+  String NAME = "{name}";
+
+  /**
+   * The placeholder for the Collar's name.
+   */
+  String COLLAR = "{collar}";
 
   /**
    * One file.
@@ -170,14 +191,14 @@ public @interface Shaped {
   }
 
   /**
-   * Every file its {@code %s} matches, by the name {@code %s} stands for.
+   * Every file its {@value Shaped#NAME} matches, by the name it stands for.
    */
   @Ruled(Shaped.class)
   interface Files {
 
     /**
-     * Returns every file there, by the name its {@code %s} stands for. The
-     * runner implements it.
+     * Returns every file there, by the name its {@value Shaped#NAME} stands
+     * for. The runner implements it.
      *
      * @return the files, empty when none is there
      */
@@ -188,14 +209,14 @@ public @interface Shaped {
      * Returns the file with a name, there or not yet. The runner implements
      * it.
      *
-     * @param name what {@code %s} stands for
+     * @param name what {@value Shaped#NAME} stands for
      * @return the file
      */
     @NonNull
     File file(@NonNull String name);
 
     /**
-     * Every file its {@code %s} matches, each read in a form.
+     * Every file its {@value Shaped#NAME} matches, each read in a form.
      *
      * @param <Interpreted> the form each is read in
      */
@@ -212,14 +233,14 @@ public @interface Shaped {
   }
 
   /**
-   * Every folder its {@code %s} matches, by the name {@code %s} stands for.
+   * Every folder its {@value Shaped#NAME} matches, by the name it stands for.
    */
   @Ruled(Shaped.class)
   interface Folders {
 
     /**
-     * Returns every folder there, by the name its {@code %s} stands for. The
-     * runner implements it.
+     * Returns every folder there, by the name its {@value Shaped#NAME}
+     * stands for. The runner implements it.
      *
      * @return the folders, empty when none is there
      */
@@ -230,15 +251,15 @@ public @interface Shaped {
      * Returns the folder with a name, there or not yet. The runner implements
      * it.
      *
-     * @param name what {@code %s} stands for
+     * @param name what {@value Shaped#NAME} stands for
      * @return the folder
      */
     @NonNull
     Folder folder(@NonNull String name);
 
     /**
-     * Every folder its {@code %s} matches, each read in a form, or each a
-     * Collar.
+     * Every folder its {@value Shaped#NAME} or {@value Shaped#COLLAR}
+     * matches, each read in a form, or each a Collar.
      *
      * @param <Interpreted> the form each is read in, or the Collar each is
      */
@@ -261,14 +282,14 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  record Unmarked(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record RedefinitionSaysShaped(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return layout.redefines().stream()
           .findFirst()
           .filter(redefined -> !type.has(Shaped.class))
-          .map(redefined -> Reason.Declaration.of(Unmarked.class, type.display(), "%s redefines %s.",
+          .map(redefined -> Reason.Declaration.of(RedefinitionSaysShaped.class, type.display(), "%s redefines %s.",
               redefined.type().display())
               .withFix(new Fix.Add("@Shaped",
                   "so readers can see it: bare where it stays, with a path where it moves")));
@@ -282,16 +303,37 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  record Stray(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record BareOnlyOnRedefinition(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return layout.redefines().isEmpty() && type.has(Shaped.class) && layout.written().isEmpty()
           && layout.kind().isPresent()
-              ? Optional.of(Reason.Declaration.of(Stray.class, type.display(),
+              ? Optional.of(Reason.Declaration.of(BareOnlyOnRedefinition.class, type.display(),
                   "%s has @Shaped without a path, which marks a redefinition, but it redefines no shape.")
                   .withFix(new Fix.Help("Give it a path.")))
               : Optional.empty();
+    }
+  }
+
+  /**
+   * A shape that redefines none writes its own path, so its name never
+   * follows the type's.
+   *
+   * @param type   the declared type
+   * @param layout its layout
+   */
+  @Rule.After(BareOnlyOnRedefinition.class)
+  record DefinitionHasPath(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return layout.kind()
+          .filter(kind -> layout.redefines().isEmpty() && layout.written().isEmpty()
+              && !Layout.Kind.declares(type.qualified()))
+          .map(kind -> Reason.Declaration.of(DefinitionHasPath.class, type.display(),
+              "%s is a %s shape that redefines none, so it needs a path of its own.", kind.noun())
+              .withFix(new Fix.Add("@Shaped", "with its path")));
     }
   }
 
@@ -301,7 +343,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  record Same(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record RedefinitionChangesSomething(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -309,7 +351,7 @@ public @interface Shaped {
           .findFirst()
           .filter(redefined -> type.has(Shaped.class) && layout.written().isEmpty()
               && type.annotations().size() == 1 && type.empty())
-          .map(redefined -> Reason.Declaration.of(Same.class, type.display(),
+          .map(redefined -> Reason.Declaration.of(RedefinitionChangesSomething.class, type.display(),
               "%s redefines %s but changes nothing about it, so it says nothing.", redefined.type().display())
               .withFix(new Fix.Help("Give it a path, tracking or an install, or remove it.")));
     }
@@ -321,13 +363,13 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  record Deep(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record PathNamesEachFolder(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return odd(layout.written())
           .filter("..."::equals)
-          .map(odd -> Reason.Declaration.of(Deep.class, type.display(),
+          .map(odd -> Reason.Declaration.of(PathNamesEachFolder.class, type.display(),
               "%s's path \"%s\" has \"...\" for folders in between, which 1.0 doesn't support.",
               String.join("/", layout.written()))
               .withFix(new Fix.Help("Declare each folder as a shape and nest them.")));
@@ -354,56 +396,86 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  record Escape(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record PathStaysInside(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return Deep.odd(layout.written())
+      return PathNamesEachFolder.odd(layout.written())
           .filter(odd -> !odd.equals("..."))
-          .map(odd -> Reason.Declaration.of(Escape.class, type.display(), "%s's path \"%s\" has \"%s\".",
+          .map(odd -> Reason.Declaration.of(PathStaysInside.class, type.display(), "%s's path \"%s\" has \"%s\".",
               String.join("/", layout.written()), odd)
               .withFix(new Fix.Help("A path stays inside where it's declared, so each part must be a plain name.")));
     }
   }
 
   /**
-   * A path has no {@code %} format but {@code %s}.
+   * A path's only placeholders are {@value Shaped#NAME} and
+   * {@value Shaped#COLLAR}.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({Deep.class, Escape.class})
-  record WildFormat(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After({PathNamesEachFolder.class, PathStaysInside.class})
+  record PlaceholdersKnown(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+
+    /**
+     * What looks like a placeholder: a format such as {@code %s}, or a word
+     * in braces, or a lone brace.
+     */
+    private static final Pattern PLACEHOLDER = Pattern.compile("%.?|\\{[^}/]*}?|}");
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       String joined = String.join("/", layout.written());
-      return joined.replace("%s", "").contains("%")
-          ? Optional.of(Reason.Declaration.of(WildFormat.class, type.display(),
-              "%s's path \"%s\" has a %% format other than %%s.", joined)
-              .withFix(new Fix.Help("Only %s is allowed.")))
+      Matcher unknown = PLACEHOLDER.matcher(joined.replace(NAME, "").replace(COLLAR, ""));
+      return unknown.find()
+          ? Optional.of(Reason.Declaration.of(PlaceholdersKnown.class, type.display(),
+              "%s's path \"%s\" has %s, which isn't a placeholder.", joined, unknown.group())
+              .withFix(new Fix.Help("Write {name} for the node's own name, or {collar} for the Collar's.")))
           : Optional.empty();
     }
   }
 
   /**
-   * A Collar's part given a path of its own says {@code @Collared}, so its
-   * {@code %s} reads as the Collar's name.
+   * Only a shape one per Collar names the Collar with {@value Shaped#COLLAR}.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({Deep.class, Escape.class, WildFormat.class})
-  record Unsaid(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(PlaceholdersKnown.class)
+  record CollarNamedOnlyWhenCollared(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      String joined = String.join("/", layout.written());
+      boolean collared = layout.collaring() == Layout.Collaring.NODE || layout.collaring() == Layout.Collaring.LIST
+          || layout.collaring() == Layout.Collaring.EACH;
+      return joined.contains(COLLAR) && !collared
+          ? Optional.of(Reason.Declaration.of(CollarNamedOnlyWhenCollared.class, type.display(),
+              "%s's path \"%s\" has {collar}, but it isn't one per Collar.", joined)
+              .withFix(new Fix.Help("Add @Collared, or remove {collar}.")))
+          : Optional.empty();
+    }
+  }
+
+  /**
+   * A Collar's part given a path of its own says {@code @Collared}, so it is
+   * still one per Collar, named by {@value Shaped#COLLAR}.
+   *
+   * @param type   the declared type
+   * @param layout its layout
+   */
+  @Rule.After(CollarNamedOnlyWhenCollared.class)
+  record MovedCollarPartSaysCollared(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return layout.redefines().stream()
           .findFirst()
           .filter(moved -> !layout.written().isEmpty() && !type.has(Collared.class) && layout.oneEach())
-          .map(moved -> Reason.Declaration.of(Unsaid.class, type.display(),
+          .map(moved -> Reason.Declaration.of(MovedCollarPartSaysCollared.class, type.display(),
               "%1$s gives %2$s a path of its own, and %2$s is part of each Collar.", moved.type().display())
-              .withFix(new Fix.Help("Add @Collared, so %s reads as the Collar's name.")));
+              .withFix(new Fix.Help("Add @Collared, and name the Collar with {collar}.")));
     }
   }
 
@@ -413,14 +485,14 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  record Unread(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record ReadsFormOrCollar(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return layout.reads()
           .flatMap(Declaration.Use::type)
           .filter(read -> !read.is(Form.class) && !read.is(Collar.class))
-          .map(read -> Reason.Declaration.of(Unread.class, type.display(),
+          .map(read -> Reason.Declaration.of(ReadsFormOrCollar.class, type.display(),
               "%s reads %s, which is neither a form nor a Collar.", read.display())
               .withFix(new Fix.Help("Read a type extending Form, or one extending Collar.")));
     }
@@ -433,8 +505,8 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({Deep.class, Escape.class, WildFormat.class, Unsaid.class, Unread.class})
-  record Enclosed(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After({MovedCollarPartSaysCollared.class, ReadsFormOrCollar.class})
+  record CollaredNotNested(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -442,7 +514,7 @@ public @interface Shaped {
           || layout.eachCollared() && layout.many();
       return layout.within()
           .filter(around -> collared)
-          .map(around -> Reason.Declaration.of(Enclosed.class, type.display(),
+          .map(around -> Reason.Declaration.of(CollaredNotNested.class, type.display(),
               "%s is inside %s, which is %s, so it's already part of each Collar.", around.type().display(),
               around.type().is(Collar.class) ? "a Collar" : "collared")
               .withFix(new Fix.Remove("@Collared")));
@@ -450,14 +522,15 @@ public @interface Shaped {
   }
 
   /**
-   * A collared list's path has two {@code %s}: the Collar's name in a folder
-   * before the last part, and each element's in the last.
+   * A collared list's path names the Collar with {@value Shaped#COLLAR} in a
+   * folder before the last part, and each element with
+   * {@value Shaped#NAME} in the last.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({Deep.class, Escape.class, WildFormat.class, Unsaid.class, Enclosed.class})
-  record Herd(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(CollaredNotNested.class)
+  record CollaredListNamesCollarAndEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -465,33 +538,30 @@ public @interface Shaped {
       if (written.isEmpty() || !type.has(Collared.class) || !layout.many()) {
         return Optional.empty();
       }
-      List<Layout.Segment> segments = layout.path().segments();
-      long collars = segments.stream()
-          .filter(each -> each.stands().filter(Layout.Stands.COLLAR::equals).isPresent())
-          .count();
-      long wildcards = segments.stream().mapToLong(Layout.Segment::wildcards).sum();
-      Layout.Segment last = segments.getLast();
-      if (collars == 1 && last.wildcards() == 1 && wildcards == 2) {
-        return Optional.empty();
-      }
-      List<String> example = written.size() > 1 ? written : List.of(last.text(), "%s");
-      return Optional.of(Reason.Declaration.of(Herd.class, type.display(), """
-          %s has @Collared on a list, so its path needs two %%s: the Collar's name in a folder before the last \
-          part, and each %s's in the last, such as {%s}.""", layout.kind().orElseThrow().noun(),
-          String.join(", ", example.stream().map(each -> String.format("\"%s\"", each)).toList())));
+      boolean named = written.getLast().contains(NAME)
+          && written.subList(0, written.size() - 1).stream().anyMatch(part -> part.contains(COLLAR));
+      String base = written.getFirst().replace(NAME, "").replace(COLLAR, "").replaceAll("^_+|_+$", "");
+      String example = String.format("\"%s_%s\", \"%s\"", COLLAR, base.isEmpty() ? "list" : base, NAME);
+      return named
+          ? Optional.empty()
+          : Optional.of(Reason.Declaration.of(CollaredListNamesCollarAndEach.class, type.display(), """
+              %s has @Collared on a list, so its path names the Collar with {collar} in a folder before the last \
+              part, and each %s with {name} in the last, such as {%s}.""", layout.kind().orElseThrow().noun(),
+              example));
     }
   }
 
   /**
-   * A collared node names itself with one {@code %s}, for the Collar's name.
+   * A collared node names itself with {@value Shaped#COLLAR}, for the
+   * Collar's name.
    *
-   * @param type    the declared type
-   * @param layout  its layout
-   * @param keeping what it keeps
+   * @param type     the declared type
+   * @param layout   its layout
+   * @param retained what it keeps
    */
-  @Rule.After({Deep.class, Escape.class, WildFormat.class, Unsaid.class, Enclosed.class})
-  record Nameless(@NonNull Declaration.Type type, @NonNull Layout layout, @NonNull Metatabbie.Keeping keeping)
-      implements Rule {
+  @Rule.After({CollaredNotNested.class, DefinitionHasPath.class})
+  record CollaredNodeNamesCollar(@NonNull Declaration.Type type, @NonNull Layout layout,
+      @NonNull Metatabbie.Retained retained) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -500,80 +570,84 @@ public @interface Shaped {
       }
       Optional<String> example;
       if (layout.written().isEmpty()) {
-        example = keeping.metatabbie() ? Optional.empty() : Optional.of("%s");
+        example = retained.metatabbie() ? Optional.empty() : Optional.of(COLLAR);
       } else {
-        List<Layout.Segment> segments = layout.path().segments();
-        long wildcards = segments.stream().mapToLong(Layout.Segment::wildcards).sum();
-        example = !layout.many() && wildcards != 1
-            ? Optional.of(String.format("%%s_%s", segments.getLast().text()))
+        example = !layout.many() && !String.join("/", layout.written()).contains(COLLAR)
+            ? Optional.of(String.format("%s_%s", COLLAR, layout.written().getLast().replace(NAME, "")))
             : Optional.empty();
       }
-      return example.map(each -> Reason.Declaration.of(Nameless.class, type.display(),
-          "%s has @Collared, so it needs its own @Shaped with one %%s for the Collar's name, such as \"%s\".",
+      return example.map(each -> Reason.Declaration.of(CollaredNodeNamesCollar.class, type.display(),
+          "%s has @Collared, so it needs its own @Shaped with {collar} for the Collar's name, such as \"%s\".",
           each));
     }
   }
 
   /**
-   * A path holds one {@code %s} at most.
+   * A path holds each placeholder once at most, and each part one at most.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({Deep.class, Escape.class, WildFormat.class, Unsaid.class})
-  record WildMany(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
-
-    @Override
-    public Optional<Reason.Declaration> refusal() {
-      long wildcards = layout.path().segments().stream().mapToLong(Layout.Segment::wildcards).sum();
-      return !type.has(Collared.class) && wildcards > 1
-          ? Optional.of(Reason.Declaration.of(WildMany.class, type.display(),
-              "%s's path \"%s\" has more than one %%s.", String.join("/", layout.written()))
-              .withFix(new Fix.Help("A shape takes one.")))
-          : Optional.empty();
-    }
-  }
-
-  /**
-   * Only a path's last part takes {@code %s}.
-   *
-   * @param type   the declared type
-   * @param layout its layout
-   */
-  @Rule.After({Deep.class, Escape.class, WildFormat.class, Unsaid.class})
-  record WildEarly(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(MovedCollarPartSaysCollared.class)
+  record OnePlaceholderAtMost(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       List<Layout.Segment> segments = layout.path().segments();
-      long wildcards = segments.stream().mapToLong(Layout.Segment::wildcards).sum();
-      return !type.has(Collared.class) && wildcards == 1 && segments.getLast().wildcards() == 0
-          ? Optional.of(Reason.Declaration.of(WildEarly.class, type.display(),
-              "%s has %%s before the last part of \"%s\".", String.join("/", layout.written()))
-              .withFix(new Fix.Help(
-                  "Only the last part takes %s, so declare that folder as a shape and nest this one in it.")))
+      boolean twice = Stream.of(NAME, COLLAR)
+          .anyMatch(placeholder -> segments.stream().mapToLong(each -> each.count(placeholder)).sum() > 1)
+          || segments.stream().anyMatch(each -> each.placeholders() > 1);
+      return twice
+          ? Optional.of(Reason.Declaration.of(OnePlaceholderAtMost.class, type.display(),
+              "%s's path \"%s\" has more than one placeholder where one goes.", String.join("/", layout.written()))
+              .withFix(new Fix.Help("Name each part with one placeholder at most, and each once.")))
           : Optional.empty();
     }
   }
 
   /**
-   * A shape holding many has a {@code %s} in its path's last part, to tell
-   * them apart.
+   * Only a path's last part takes {@value Shaped#NAME}.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({Deep.class, Escape.class, WildFormat.class, Unsaid.class})
-  record Tame(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(MovedCollarPartSaysCollared.class)
+  record PlaceholderInLastPart(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      long wildcards = layout.path().segments().stream().mapToLong(Layout.Segment::wildcards).sum();
-      return !layout.written().isEmpty() && !type.has(Collared.class) && layout.many() && wildcards == 0
-          ? Optional.of(Reason.Declaration.of(Tame.class, type.display(),
-              "%s extends %s, so its path needs %%s in the last part, such as \"%s/%%s\".",
-              layout.kind().orElseThrow().shown(), String.join("/", layout.written())))
+      List<String> written = layout.written();
+      return written.size() > 1 && written.subList(0, written.size() - 1).stream().anyMatch(part -> part.contains(NAME))
+          ? Optional.of(Reason.Declaration.of(PlaceholderInLastPart.class, type.display(),
+              "%s has {name} before the last part of \"%s\".", String.join("/", written))
+              .withFix(new Fix.Help(
+                  "Only the last part takes {name}, so declare that folder as a shape and nest this one in it.")))
           : Optional.empty();
+    }
+  }
+
+  /**
+   * A shape holding many names each in its path's last part, to tell them
+   * apart: with {@value Shaped#NAME}, or with {@value Shaped#COLLAR} when
+   * each is a Collar.
+   *
+   * @param type   the declared type
+   * @param layout its layout
+   */
+  @Rule.After(MovedCollarPartSaysCollared.class)
+  record ManyNamesEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      if (layout.written().isEmpty() || type.has(Collared.class) || !layout.many()) {
+        return Optional.empty();
+      }
+      String placeholder = layout.eachCollared() ? COLLAR : NAME;
+      return layout.written().getLast().contains(placeholder)
+          ? Optional.empty()
+          : Optional.of(Reason.Declaration.of(ManyNamesEach.class, type.display(),
+              "%s extends %s, so its path needs %s in the last part, such as \"%s/%s\".",
+              layout.kind().orElseThrow().shown(), placeholder, String.join("/", layout.written()), placeholder));
     }
   }
 
@@ -583,8 +657,8 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({Deep.class, Escape.class, WildFormat.class, Unsaid.class})
-  record Doubled(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(MovedCollarPartSaysCollared.class)
+  record NameLeavesOutExtension(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -601,7 +675,7 @@ public @interface Shaped {
             String fix = extension.equals(extensions.getFirst())
                 ? String.format("@Shaped(\"%s\")", stem)
                 : String.format("@Shaped(value = \"%s\", extension = \"%s\")", stem, extension);
-            return Reason.Declaration.of(Doubled.class, type.display(),
+            return Reason.Declaration.of(NameLeavesOutExtension.class, type.display(),
                 "%s names its file %s, but %s adds the extension itself.", last, layout.form().get().name())
                 .withFix(new Fix.Write(fix));
           });
@@ -614,8 +688,8 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({Deep.class, Escape.class, WildFormat.class, Unsaid.class})
-  record Foreign(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(MovedCollarPartSaysCollared.class)
+  record ExtensionReadByForm(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -626,7 +700,7 @@ public @interface Shaped {
       return type.annotation(Shaped.class)
           .flatMap(each -> each.string("extension"))
           .filter(strict -> !extensions.contains(strict))
-          .map(strict -> Reason.Declaration.of(Foreign.class, type.display(),
+          .map(strict -> Reason.Declaration.of(ExtensionReadByForm.class, type.display(),
               "%1$s asks for .%2$s, but its form, %3$s, reads %4$s.", strict, layout.form().get().name(),
               listed(extensions))
               .withFix(new Fix.Help(String.format("Use one of those, or a form that reads .%s.", strict))));
@@ -653,16 +727,17 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(Unread.class)
-  record Single(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(ReadsFormOrCollar.class)
+  record EachCollaredOnList(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return layout.kind()
           .filter(kind -> layout.eachCollared() && !layout.many())
-          .map(kind -> Reason.Declaration.of(Single.class, type.display(),
+          .map(kind -> Reason.Declaration.of(EachCollaredOnList.class, type.display(),
               "%s puts @Collared on the type it reads, but it's one %s.", kind.noun())
-              .withFix(new Fix.Help("Put @Collared on the shape itself, with %s in its path for the Collar's name.")));
+              .withFix(new Fix.Help(
+                  "Put @Collared on the shape itself, with {collar} in its path for the Collar's name.")));
     }
   }
 
@@ -672,8 +747,8 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(Unread.class)
-  record Uncollared(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(ReadsFormOrCollar.class)
+  record CollarFolderSaysCollaring(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -684,12 +759,12 @@ public @interface Shaped {
           .filter(form -> form.is(Collar.class) && layout.reads().isPresent() && !type.has(Collared.class)
               && layout.within().isEmpty())
           .map(form -> layout.many()
-              ? Reason.Declaration.of(Uncollared.class, type.display(),
+              ? Reason.Declaration.of(CollarFolderSaysCollaring.class, type.display(),
                   "%1$s holds folders read as %2$s, a Collar, so each one is a Collar.", form.name())
                   .withFix(new Fix.Write(String.format("Shaped.Folders.Of<@Collared %s>", form.name())))
-              : Reason.Declaration.of(Uncollared.class, type.display(),
+              : Reason.Declaration.of(CollarFolderSaysCollaring.class, type.display(),
                   "%s is a folder read as %s, a Collar, so it's a Collar's.", form.name())
-                  .withFix(new Fix.Help("Add @Collared, with %s in its path for the Collar's name.")));
+                  .withFix(new Fix.Help("Add @Collared, with {collar} in its path for the Collar's name.")));
     }
   }
 

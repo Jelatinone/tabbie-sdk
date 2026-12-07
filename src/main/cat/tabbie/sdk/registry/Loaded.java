@@ -48,6 +48,16 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
   }
 
   @Override
+  public String binary() {
+    return type.getName();
+  }
+
+  @Override
+  public boolean interfaced() {
+    return type.isInterface();
+  }
+
+  @Override
   public Optional<Declaration.Type> enclosing() {
     return Optional.ofNullable(type.getEnclosingClass()).map(Loaded::new);
   }
@@ -223,11 +233,6 @@ record Loaded(@NonNull Class<?> type) implements Declaration.Type {
     @Override
     public boolean instance() {
       return !Modifier.isStatic(method.getModifiers());
-    }
-
-    @Override
-    public Optional<String> statement() {
-      return Registration.statement(method.getDeclaringClass(), method.getName());
     }
   }
 

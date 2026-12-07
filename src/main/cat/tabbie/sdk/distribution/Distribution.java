@@ -33,6 +33,6 @@ import cat.tabbie.sdk.target.Applies;
  * none says. Its versions are read by the line the nearest {@link Catalog} up
  * what it extends names.
  */
-@Ruled(Coat.Outfit.Twinned.class)
+@Ruled(Coat.Outfit.OnePerSide.class)
 public interface Distribution {
 }

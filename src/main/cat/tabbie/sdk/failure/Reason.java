@@ -6,9 +6,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.form.Form;
+import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.tree.Address;
 import cat.tabbie.sdk.tree.Describe;
-import cat.tabbie.sdk.tree.Rule;
 import cat.tabbie.sdk.tree.Shape;
 import cat.tabbie.sdk.tree.State;
 import lombok.NonNull;
@@ -139,7 +139,8 @@ public sealed interface Reason {
      * @param address    address of the work
      * @param permission permission it needs
      */
-    record Denied(@NonNull Address address, @NonNull Rule.Permission permission) implements Place {
+    record Denied(@NonNull Address address, @NonNull cat.tabbie.sdk.tree.Rule.Permission permission)
+        implements Place {
 
       @Override
       public String message() {
@@ -214,9 +215,10 @@ public sealed interface Reason {
 
   /**
    * A declaration breaks one of the SDK's rules. The processor reports it
-   * while a module compiles, and the registry throws a {@link Violation}
-   * carrying it when it loads a module, so a module compiled without the
-   * processor meets the same rules and messages.
+   * while a module compiles, and the registry refuses the module declaring
+   * it with it when it loads modules, among the reasons
+   * {@link cat.tabbie.sdk.registry.Registry#refused()} lists, with the same
+   * message.
    *
    * <p>
    * A refusal says where, what is wrong, and how to put it right: the rule
@@ -231,11 +233,11 @@ public sealed interface Reason {
    *                    such as {@code Addon.Addons.Archives}
    * @param problem     what is wrong, as a template whose first {@code %s} is
    *                    the declaration
-   * @param arguments   what fills the template, the declaration first
+   * @param arguments   what fills the rest of the template, in order
    * @param fixes       how to put it right, in order
    */
   record Declaration(
-      @NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+      @NonNull Class<? extends Rule> rule,
       @NonNull String declaration,
       @NonNull String problem,
       @NonNull List<String> arguments,
@@ -260,10 +262,10 @@ public sealed interface Reason {
      * @param arguments   what fills the rest of the template, in order
      * @return the refusal
      */
-    public static Declaration of(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+    public static Declaration of(@NonNull Class<? extends Rule> rule,
         @NonNull String declaration, @NonNull String problem, @NonNull Object... arguments) {
-      return new Declaration(rule, declaration, problem,
-          Stream.concat(Stream.of(declaration), Stream.of(arguments).map(String::valueOf)).toList(), List.of());
+      return new Declaration(rule, declaration, problem, Stream.of(arguments).map(String::valueOf).toList(),
+          List.of());
     }
 
     /**
@@ -276,7 +278,7 @@ public sealed interface Reason {
      * @param second      the second marker, without its {@code @}
      * @return the refusal
      */
-    public static Declaration torn(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+    public static Declaration contradicting(@NonNull Class<? extends Rule> rule,
         @NonNull String declaration, @NonNull String first, @NonNull String second) {
       return of(rule, declaration, "%s has @%s and @%s.", first, second).withFix(new Fix.Help("Keep one."));
     }
@@ -290,7 +292,7 @@ public sealed interface Reason {
      * @param why         what decided it already, as a clause
      * @return the refusal
      */
-    public static Declaration idle(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+    public static Declaration redundant(@NonNull Class<? extends Rule> rule,
         @NonNull String declaration, @NonNull String marker, @NonNull String why) {
       return of(rule, declaration, "%s has @%s, but %s, so it says nothing.", marker, why)
           .withFix(new Fix.Remove(String.format("@%s", marker)));
@@ -303,16 +305,27 @@ public sealed interface Reason {
      * @param rule        the rule refusing it
      * @param declaration the method, field or argument, within its type
      * @param type        its type
-     * @param file        whether it is kept in a file, which keeps no lists
      * @return the refusal
      */
-    public static Declaration unworded(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
-        @NonNull String declaration, @NonNull String type, boolean file) {
-      return file
-          ? of(rule, declaration, "%s's type, %s, is one a file can't keep as text.", type).withFix(new Fix.Help(
-              "Use a string, a number, a boolean or an enum, or a record of those."))
-          : of(rule, declaration, "%s's type, %s, isn't one a parameter can be.", type).withFix(new Fix.Help(
-              "Use a string, a number, a boolean or an enum, a record of those, or a list of them."));
+    public static Declaration unkeepable(@NonNull Class<? extends Rule> rule,
+        @NonNull String declaration, @NonNull String type) {
+      return of(rule, declaration, "%s's type, %s, isn't one a parameter can be.", type).withFix(new Fix.Help(
+          "Use a string, a number, a boolean or an enum, a record of those, or a list of them."));
+    }
+
+    /**
+     * Refuses a parameter kept in a file, or a field of one, of a type a file
+     * can't keep as text, which keeps no lists.
+     *
+     * @param rule        the rule refusing it
+     * @param declaration the method or field, within its type
+     * @param type        its type
+     * @return the refusal
+     */
+    public static Declaration unkeepableInFile(@NonNull Class<? extends Rule> rule,
+        @NonNull String declaration, @NonNull String type) {
+      return of(rule, declaration, "%s's type, %s, is one a file can't keep as text.", type).withFix(new Fix.Help(
+          "Use a string, a number, a boolean or an enum, or a record of those."));
     }
 
     /**
@@ -323,7 +336,7 @@ public sealed interface Reason {
      * @param declaration the record or type
      * @return the refusal
      */
-    public static Declaration ownerless(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+    public static Declaration ownerless(@NonNull Class<? extends Rule> rule,
         @NonNull String declaration) {
       return of(rule, declaration, """
           %s is kept by Tabbie, but neither it nor any type around it is registered, so it has no key to be \
@@ -339,7 +352,7 @@ public sealed interface Reason {
      * @param fit         what it is to fit it, as a clause after "so it"
      * @return the refusal
      */
-    public static Declaration unfit(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+    public static Declaration unfit(@NonNull Class<? extends Rule> rule,
         @NonNull String declaration, @NonNull String annotation, @NonNull String fit) {
       return of(rule, declaration, "%s has @%s, so it %s.", annotation, fit);
     }
@@ -353,7 +366,7 @@ public sealed interface Reason {
      * @param belongs     where it belongs
      * @return the refusal
      */
-    public static Declaration displaced(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+    public static Declaration displaced(@NonNull Class<? extends Rule> rule,
         @NonNull String declaration, @NonNull String annotation, @NonNull String belongs) {
       return of(rule, declaration, "%s has @%s, which belongs on %s.", annotation, belongs)
           .withFix(new Fix.Move(belongs));
@@ -372,7 +385,8 @@ public sealed interface Reason {
 
     @Override
     public String message() {
-      return Stream.concat(Stream.of(String.format(problem, arguments.toArray())), fixes.stream().map(Fix::sentence))
+      String said = String.format(problem, Stream.concat(Stream.of(declaration), arguments.stream()).toArray());
+      return Stream.concat(Stream.of(said), fixes.stream().map(Fix::sentence))
           .collect(Collectors.joining(" "));
     }
 
@@ -472,16 +486,14 @@ public sealed interface Reason {
 
       @Override
       public String message() {
-        return String.format("A change of %s must change something.", address.canonical());
+        return String.format("A change of %s must change something.", address.shown());
       }
     }
 
     /**
      * The change names the root itself rather than a file beneath it.
-     *
-     * @param address the root's address the change named
      */
-    record Root(@NonNull Address address) implements Change {
+    record Root() implements Change {
 
       @Override
       public String message() {
@@ -499,7 +511,7 @@ public sealed interface Reason {
 
       @Override
       public String message() {
-        return String.format("Changes of %s must continue from one another.", address.canonical());
+        return String.format("Changes of %s must continue from one another.", address.shown());
       }
     }
 
@@ -514,7 +526,7 @@ public sealed interface Reason {
 
       @Override
       public String message() {
-        return String.format("Only changes of one file compose, not %s and %s.", first.canonical(), second.canonical());
+        return String.format("Only changes of one file compose, not %s and %s.", first.shown(), second.shown());
       }
     }
 
@@ -528,7 +540,7 @@ public sealed interface Reason {
 
       @Override
       public String message() {
-        return String.format("A set may change %s only once.", address.canonical());
+        return String.format("A set may change %s only once.", address.shown());
       }
     }
 
@@ -543,7 +555,7 @@ public sealed interface Reason {
 
       @Override
       public String message() {
-        return String.format("%s cannot be a file while %s lies beneath it.", directory.canonical(), file.canonical());
+        return String.format("%s cannot be a file while %s lies beneath it.", directory.shown(), file.shown());
       }
     }
   }
@@ -682,20 +694,6 @@ public sealed interface Reason {
       @Override
       public String message() {
         return String.format("%s is registered twice.", name);
-      }
-    }
-
-    /**
-     * Something is named that no kind or registration covers, such as a
-     * registered type that is neither a distribution nor a content family.
-     *
-     * @param name what is named
-     */
-    record Unregistered(@NonNull String name) implements Registry {
-
-      @Override
-      public String message() {
-        return String.format("No kind or registration covers %s.", name);
       }
     }
 

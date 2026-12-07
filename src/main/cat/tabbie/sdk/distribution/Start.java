@@ -34,23 +34,31 @@ public @interface Start {
   /**
    * Marks a hook worked out before each start, with the plan and before
    * anything applies, on a distribution, a shape or a Collar kind, as a
-   * default method. A void one acts, such as writing a file; one returning
-   * {@code boolean} is a guard, and when it returns false the start is
-   * refused, with the guard's Javadoc as the reason. A guard binds the types
-   * extending its own, so overriding one is refused.
+   * default method. A void one acts, such as writing a file; one returning a
+   * {@link Hook.Verdict} is a guard, and when it refuses, the start is
+   * refused with its reason. A guard binds the types extending its own, so
+   * overriding one is refused.
    */
   @Documented
   @Hook
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
   @interface Before {
+
+    /**
+     * Returns the hook's order among its moment's hooks: lower runs first,
+     * and hooks at the same order may run at the same time.
+     *
+     * @return the order, 1 by default
+     */
+    int order() default 1;
   }
 
   /**
    * Marks a hook run once the game is up, on a distribution, a shape or a
    * Collar kind, as a default method. A void one acts live, such as typing
-   * into the game; one returning {@code boolean} is a guard, a promise the
-   * build checks after every case that went ahead, which doesn't run on a
+   * into the game; one returning a {@link Hook.Verdict} is a guard, a promise
+   * the build checks after every case that went ahead, which doesn't run on a
    * real Cat.
    */
   @Documented
@@ -58,6 +66,14 @@ public @interface Start {
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
   @interface After {
+
+    /**
+     * Returns the hook's order among its moment's hooks: lower runs first,
+     * and hooks at the same order may run at the same time.
+     *
+     * @return the order, 1 by default
+     */
+    int order() default 1;
   }
 
   /**

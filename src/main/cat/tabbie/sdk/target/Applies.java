@@ -65,8 +65,8 @@ import lombok.NonNull;
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.METHOD, ElementType.TYPE})
 @Repeatable(Applies.List.class)
-@Ruled({Applies.Idle.class, Applies.Uncatalogued.class, Applies.Unknown.class, Applies.Unaligned.class,
-    Applies.Fuzzy.class, Applies.Hollow.class})
+@Ruled({Applies.SaysSomething.class, Applies.BoundsHaveCatalog.class, Applies.NamesRegisteredDistributions.class,
+    Applies.DistributionsReadBoundsLine.class, Applies.BoundsAreVersions.class, Applies.RangeNotEmpty.class})
 public @interface Applies {
 
   /**
@@ -459,7 +459,7 @@ public @interface Applies {
    * @param element the type, or a method of it, carrying {@code @Applies}
    * @param layout  the type's layout
    */
-  record Idle(@NonNull Declaration.Type type, @NonNull Declaration.Element element, @NonNull Layout layout)
+  record SaysSomething(@NonNull Declaration.Type type, @NonNull Declaration.Element element, @NonNull Layout layout)
       implements Rule {
 
     @Override
@@ -467,14 +467,14 @@ public @interface Applies {
       if (element instanceof Declaration.Type) {
         return type.applies().isEmpty() || type.is(Distribution.class) || layout.laid()
             ? Optional.empty()
-            : Optional.of(Reason.Declaration.idle(Idle.class, type.display(), "Applies",
+            : Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(), "Applies",
                 "nothing within it is a shape or an outfit"));
       }
       return element instanceof Declaration.Method method && !method.applies().isEmpty()
           && method.marked(Verb.class).isEmpty() && method.marked(Hook.class).isEmpty()
           && !method.has(Change.After.class)
-              ? Optional.of(Reason.Declaration.idle(Idle.class, String.format("%s.%s", type.display(),
-                  method.name()), "Applies", "it is no moment, such as @Start"))
+              ? Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(method), "Applies",
+                  "it is no moment, such as @Start"))
               : Optional.empty();
     }
   }
@@ -486,14 +486,14 @@ public @interface Applies {
    * @param type    the declared type
    * @param element the type, or a method of it, carrying {@code @Applies}
    */
-  record Uncatalogued(@NonNull Declaration.Type type, @NonNull Declaration.Element element) implements Rule {
+  record BoundsHaveCatalog(@NonNull Declaration.Type type, @NonNull Declaration.Element element) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return element.applies().stream().anyMatch(Uncatalogued::bounded) && !cataloguedAround(type)
-          ? Optional.of(Reason.Declaration.of(Uncatalogued.class, element instanceof Declaration.Type
+      return element.applies().stream().anyMatch(BoundsHaveCatalog::bounded) && !cataloguedAround(type)
+          ? Optional.of(Reason.Declaration.of(BoundsHaveCatalog.class, element instanceof Declaration.Type
               ? type.display()
-              : String.format("%s.%s", type.display(), element.name()),
+              : type.display(element),
               "%s's @Applies bounds versions, but nothing names the line they're read in.")
               .withFix(new Fix.Add("@Catalog", "with the line's version type to it, or to a type around it")))
           : Optional.empty();
@@ -518,7 +518,7 @@ public @interface Applies {
      * @return true when one does
      */
     private static boolean cataloguedAround(Declaration.Type type) {
-      return type.has(Catalog.class) || type.enclosing().filter(Uncatalogued::cataloguedAround).isPresent();
+      return type.has(Catalog.class) || type.enclosing().filter(BoundsHaveCatalog::cataloguedAround).isPresent();
     }
   }
 
@@ -529,8 +529,8 @@ public @interface Applies {
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
-  record Unknown(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
-      implements Rule {
+  record NamesRegisteredDistributions(@NonNull Declaration.Type type, @NonNull Class<?> loaded,
+      @NonNull Registry registry) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -541,8 +541,8 @@ public @interface Applies {
                 && !registry.distributions().containsKey(Identity.<Distribution>parse(distribution)))
             .findFirst();
         if (unknown.isPresent()) {
-          return Optional.of(Reason.Declaration.of(Unknown.class, Region.named(type, element),
-              "%s applies to %s, which no module registers.", unknown.get())
+          return Optional.of(Reason.Declaration.of(NamesRegisteredDistributions.class, Region.named(type, element),
+              "%s applies to %s, which no loaded module registers.", unknown.get())
               .withFix(new Fix.Help("Name a registered distribution, or register one by that identifier.")));
         }
       }
@@ -558,9 +558,9 @@ public @interface Applies {
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
-  @Rule.After(Unknown.class)
-  record Unaligned(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
-      implements Rule {
+  @Rule.After(NamesRegisteredDistributions.class)
+  record DistributionsReadBoundsLine(@NonNull Declaration.Type type, @NonNull Class<?> loaded,
+      @NonNull Registry registry) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
@@ -573,7 +573,7 @@ public @interface Applies {
                   .filter(distribution -> !registry.line(Identity.parse(distribution)).equals(line))
                   .collect(Collectors.toSet());
           if (!strangers.isEmpty()) {
-            return Optional.of(Reason.Declaration.of(Unaligned.class, Region.named(type, element),
+            return Optional.of(Reason.Declaration.of(DistributionsReadBoundsLine.class, Region.named(type, element),
                 "%s bounds versions in %s, but %s read theirs in another line.", line.get().getSimpleName(),
                 strangers.stream().sorted().collect(Collectors.joining(", ")))
                 .withFix(new Fix.Help("Give each line its own declaration.")));
@@ -591,8 +591,8 @@ public @interface Applies {
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
-  @Rule.After(Unaligned.class)
-  record Fuzzy(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
+  @Rule.After(DistributionsReadBoundsLine.class)
+  record BoundsAreVersions(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
       implements Rule {
 
     @Override
@@ -608,7 +608,7 @@ public @interface Applies {
             try {
               Version.read(line.get(), bound.getValue().get());
             } catch (IllegalArgumentException exception) {
-              return Optional.of(Reason.Declaration.of(Fuzzy.class, Region.named(type, element),
+              return Optional.of(Reason.Declaration.of(BoundsAreVersions.class, Region.named(type, element),
                   "%1$s's @Applies(%3$s = \"%2$s\") isn't a version %4$s reads: %5$s", bound.getValue().get(),
                   bound.getKey(), line.get().getSimpleName(), exception.getMessage()));
             }
@@ -627,8 +627,8 @@ public @interface Applies {
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
-  @Rule.After(Fuzzy.class)
-  record Hollow(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
+  @Rule.After(BoundsAreVersions.class)
+  record RangeNotEmpty(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
       implements Rule {
 
     @Override
@@ -640,7 +640,7 @@ public @interface Applies {
           Optional<String> before = region.bounds().before();
           if (since.isPresent() && before.isPresent()
               && Version.read(line.get(), since.get()).order(Version.read(line.get(), before.get())) >= 0) {
-            return Optional.of(Reason.Declaration.of(Hollow.class, Region.named(type, element),
+            return Optional.of(Reason.Declaration.of(RangeNotEmpty.class, Region.named(type, element),
                 """
                     %1$s's @Applies(since = "%2$s", before = "%3$s") applies to no version, since %2$s doesn't \
                     come before %3$s.""", since.get(), before.get())

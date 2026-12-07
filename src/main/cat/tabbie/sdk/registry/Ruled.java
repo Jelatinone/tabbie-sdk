@@ -15,8 +15,10 @@ import java.lang.annotation.Target;
  * hook, and those on a type every type extending it.
  *
  * <p>
- * A value naming another annotation or type carrying {@code @Ruled} stands for
- * that one's rules, so the kinds of shape share {@code @Shaped}'s.
+ * A value may name another annotation or type carrying {@code @Ruled}
+ * instead of a rule: its rules are inherited, added where it is named, as
+ * the kinds of shape inherit {@code @Shaped}'s with
+ * {@code @Ruled(Shaped.class)}. One list may name rules and inherit others.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -24,10 +26,11 @@ import java.lang.annotation.Target;
 public @interface Ruled {
 
   /**
-   * Returns the rules, in the order they run, or what shares its rules.
+   * Returns the rules, in the order they run, and what it inherits rules
+   * from.
    *
    * @return each rule's record, or an annotation or type carrying
-   *         {@code @Ruled} whose rules these share
+   *         {@code @Ruled} whose rules it inherits
    */
   Class<?>[] value();
 }

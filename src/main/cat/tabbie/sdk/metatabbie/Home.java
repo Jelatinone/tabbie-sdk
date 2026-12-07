@@ -27,21 +27,21 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Home.Displaced.class, Home.Torn.class})
+@Ruled({Home.OnKeptRecord.class, Home.NotCollaredOrUntracked.class})
 public @interface Home {
 
   /**
    * {@code @Home} sits only on a record the code keeps.
    *
-   * @param type    the declared type
-   * @param keeping what it keeps
+   * @param type     the declared type
+   * @param retained what it keeps
    */
-  record Displaced(@NonNull Declaration.Type type, @NonNull Metatabbie.Keeping keeping) implements Rule {
+  record OnKeptRecord(@NonNull Declaration.Type type, @NonNull Metatabbie.Retained retained) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return type.has(Home.class) && !keeping.metatabbie()
-          ? Optional.of(Reason.Declaration.displaced(Displaced.class, type.display(), "Home",
+      return type.has(Home.class) && !retained.metatabbie()
+          ? Optional.of(Reason.Declaration.displaced(OnKeptRecord.class, type.display(), "Home",
               "a record the code keeps"))
           : Optional.empty();
     }
@@ -53,15 +53,16 @@ public @interface Home {
    *
    * @param type the declared type
    */
-  @Rule.After(Displaced.class)
-  record Torn(@NonNull Declaration.Type type) implements Rule {
+  @Rule.After(OnKeptRecord.class)
+  record NotCollaredOrUntracked(@NonNull Declaration.Type type) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return Stream.<Class<? extends Annotation>>of(Collared.class, Untracked.class)
           .filter(other -> type.has(Home.class) && type.has(other))
           .findFirst()
-          .map(other -> Reason.Declaration.torn(Torn.class, type.display(), "Home", other.getSimpleName()));
+          .map(other -> Reason.Declaration.contradicting(NotCollaredOrUntracked.class, type.display(), "Home",
+              other.getSimpleName()));
     }
   }
 }

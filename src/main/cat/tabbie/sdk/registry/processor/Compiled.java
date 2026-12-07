@@ -5,7 +5,6 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.lang.model.AnnotatedConstruct;
 import javax.lang.model.element.AnnotationMirror;
@@ -55,6 +54,16 @@ record Compiled(@NonNull TypeElement type, @NonNull Model model) implements Decl
   @Override
   public String qualified() {
     return type.getQualifiedName().toString();
+  }
+
+  @Override
+  public String binary() {
+    return model.elements().getBinaryName(type).toString();
+  }
+
+  @Override
+  public boolean interfaced() {
+    return type.getKind().isInterface();
   }
 
   @Override
@@ -268,17 +277,6 @@ record Compiled(@NonNull TypeElement type, @NonNull Model model) implements Decl
     @Override
     public boolean instance() {
       return !method.getModifiers().contains(Modifier.STATIC);
-    }
-
-    @Override
-    public Optional<String> statement() {
-      return Optional.ofNullable(model.elements().getDocComment(method))
-          .map(comment -> comment.lines()
-              .map(String::strip)
-              .takeWhile(line -> !line.startsWith("@"))
-              .filter(line -> !line.isEmpty())
-              .collect(Collectors.joining(" ")))
-          .filter(description -> !description.isEmpty());
     }
   }
 

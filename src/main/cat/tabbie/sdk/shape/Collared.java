@@ -12,13 +12,15 @@ import cat.tabbie.sdk.registry.Ruled;
  * Makes a shape one per Collar, for the type written right after it, as Java
  * reads a type annotation:
  * <ul>
- * <li>on a File or Folder, one node per Collar, its path's {@code %s} the
- * Collar's name, in any part;</li>
- * <li>on a Files or Folders, one whole list per Collar: the Collar's
- * {@code %s} in a folder before the last part, and each element's in the
- * last, such as {@code {"inventories", "%s", "%s"}};</li>
+ * <li>on a File or Folder, one node per Collar, its path's
+ * {@value Shaped#COLLAR} the Collar's name, in any part;</li>
+ * <li>on a Files or Folders, one whole list per Collar:
+ * {@value Shaped#COLLAR} in a folder before the last part, and
+ * {@value Shaped#NAME} for each element in the last, such as
+ * <code>{"inventories", "{collar}", "{name}"}</code>;</li>
  * <li>in {@code Folders.Of<@Collared World>}, each element a different
- * Collar's, named by it, such as a client's {@code {"saves", "%s"}}.</li>
+ * Collar's, named by it, such as a client's
+ * <code>{"saves", "{collar}"}</code>.</li>
  * </ul>
  * Everything inside a Collar is one per Collar already, so it is never
  * written there.
