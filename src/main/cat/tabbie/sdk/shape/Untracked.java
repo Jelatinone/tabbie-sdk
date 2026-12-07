@@ -16,6 +16,6 @@ import cat.tabbie.sdk.registry.Ruled;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled(Tracked.Check.class)
+@Ruled(Tracked.class)
 public @interface Untracked {
 }

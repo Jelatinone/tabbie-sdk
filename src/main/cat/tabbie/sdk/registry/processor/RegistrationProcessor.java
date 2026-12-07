@@ -177,7 +177,7 @@ public final class RegistrationProcessor extends Processor {
                   && constructor.getParameters().size() == 1
                   && types.isSameType(constructor.getParameters().getFirst().asType(), string.asType()));
           if (!ordered || !reads) {
-            error(type, "%s", new Catalog.Refusal.Unordered(new Compiled.Model(elements).type(type).display(),
+            error(type, "%s", Catalog.Unordered.refuse(new Compiled.Model(elements).type(type).display(),
                 types.asElement(line).getSimpleName().toString()).message());
           }
         });

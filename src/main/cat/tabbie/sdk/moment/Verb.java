@@ -9,11 +9,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
+import java.util.Optional;
 
 import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.distribution.Hold;
 import cat.tabbie.sdk.distribution.Resume;
 import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
@@ -30,7 +32,8 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.ANNOTATION_TYPE)
-@Ruled(Verb.Check.class)
+@Ruled({Verb.Displaced.class, Verb.Unfit.class, Hook.Unbound.class, Hook.Snoop.class, Verb.Rival.class,
+    Verb.Unresumed.class, Hook.Imitated.class})
 public @interface Verb {
 
   /**
@@ -41,116 +44,104 @@ public @interface Verb {
   Class<?> returns() default void.class;
 
   /**
-   * The rules of a verb: a distribution's verbs, one of each, with its hold
-   * resumed; every argument one Tabbie hands over, from the verb's own scope;
-   * and only the SDK's own annotations marked as verbs.
+   * A verb sits on a distribution.
+   *
+   * @param type   the declared type
+   * @param method the verb's method
+   * @param layout the type's layout
    */
-  final class Check implements Rule {
-
-    /**
-     * Makes the rule, as {@link Rule} does, once, by this constructor.
-     */
-    public Check() {
-    }
+  record Displaced(@NonNull Declaration.Type type, @NonNull Declaration.Method method, @NonNull Layout layout)
+      implements Rule {
 
     @Override
-    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
-      return Stream.concat(verbs(declaration), Hook.Check.imitated(declaration, Verb.class));
+    public Optional<Reason.Declaration> refusal() {
+      boolean distribution = layout.kind().isEmpty() && type.is(Distribution.class);
+      return method.marked(Verb.class).stream()
+          .filter(verb -> !distribution)
+          .findFirst()
+          .map(verb -> Reason.Declaration.displaced(Displaced.class, String.format("%s.%s", type.display(),
+              method.name()), verb.display(), "a distribution"));
     }
+  }
 
-    /**
-     * A distribution's verbs, one of each, with its hold resumed, and every
-     * argument one Tabbie hands over.
-     *
-     * @param declaration the declaration
-     * @return every refusal, empty when it passes
-     */
-    private static Stream<Reason.Declaration> verbs(Declaration declaration) {
-      Declaration.Type type = declaration.type();
-      String name = type.display();
-      boolean distribution = new Layout(declaration).kind().isEmpty() && type.is(Distribution.class);
-      List<Reason.Declaration> refusals = new ArrayList<>();
-      Map<String, List<String>> verbs = new LinkedHashMap<>();
-      for (Declaration.Method method : type.methods()) {
-        String at = String.format("%s.%s", name, method.name());
-        for (Declaration.Type verb : method.marked(Verb.class)) {
-          if (!distribution) {
-            refusals.add(new Reason.Declaration.Displaced(at, verb.display(), "a distribution"));
-            continue;
-          }
-          verbs.computeIfAbsent(verb.display(), _ -> new ArrayList<>()).add(method.name());
-          Declaration.Values marks = verb.annotation(Verb.class).orElseThrow();
-          String returns = marks.string("returns").orElse("void");
-          if (!method.defaulted() || !method.returns().qualified().equals(returns)) {
-            refusals.add(new Reason.Declaration.Unfit(at, verb.display(), String.format(
-                "is a default method of the distribution returning %s", returns.equals("void")
-                    ? "nothing"
-                    : marks.types("returns").getFirst().display())));
-          }
-          refusals.addAll(Hook.Check.arguments(at, method, declaration));
+  /**
+   * A verb is a default method of the distribution returning what the verb
+   * names.
+   *
+   * @param type   the declared type
+   * @param method the verb's method
+   */
+  @Rule.After(Displaced.class)
+  record Unfit(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      for (Declaration.Type verb : method.marked(Verb.class)) {
+        Declaration.Values marks = verb.annotation(Verb.class).orElseThrow();
+        String returns = marks.string("returns").orElse("void");
+        if (!method.defaulted() || !method.returns().qualified().equals(returns)) {
+          return Optional.of(Reason.Declaration.unfit(Unfit.class, String.format("%s.%s", type.display(),
+              method.name()), verb.display(), String.format("is a default method of the distribution returning %s",
+                  returns.equals("void") ? "nothing" : marks.types("returns").getFirst().display())));
         }
       }
-      verbs.entrySet().stream()
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * A distribution declares each verb once.
+   *
+   * @param type   the declared type
+   * @param layout its layout
+   */
+  record Rival(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      if (!layout.kind().isEmpty() || !type.is(Distribution.class)) {
+        return Optional.empty();
+      }
+      Map<String, List<String>> verbs = new LinkedHashMap<>();
+      type.methods().forEach(method -> method.marked(Verb.class)
+          .forEach(verb -> verbs.computeIfAbsent(verb.display(), _ -> new ArrayList<>()).add(method.name())));
+      return verbs.entrySet().stream()
           .filter(entry -> entry.getValue().size() > 1)
           .findFirst()
-          .ifPresent(entry -> refusals.add(new Refusal.Rival(name, entry.getKey(), entry.getValue().get(0),
-              entry.getValue().get(1))));
-      if (distribution && verbs.containsKey("Hold") && !resumes(type)) {
-        refusals.add(new Refusal.Unresumed(name));
-      }
-      return refusals.stream();
+          .map(entry -> Reason.Declaration.of(Rival.class, type.display(), "%s declares @%s twice, %s and %s.",
+              entry.getKey(), entry.getValue().get(0), entry.getValue().get(1))
+              .withFix(new Fix.Help("Keep one, and let an if inside it decide how.")));
+    }
+  }
+
+  /**
+   * A distribution holding its saving with {@code @Hold} resumes it with
+   * {@code @Resume}, itself or through what it extends.
+   *
+   * @param type   the declared type
+   * @param layout its layout
+   */
+  record Unresumed(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      boolean holds = type.methods().stream().anyMatch(method -> method.has(Hold.class));
+      return layout.kind().isEmpty() && type.is(Distribution.class) && holds && !resumes(type)
+          ? Optional.of(Reason.Declaration.of(Unresumed.class, type.display(),
+              "%s holds its saving with @Hold, but neither it nor what it extends declares @Resume.")
+              .withFix(new Fix.Help("Add one that resumes it.")))
+          : Optional.empty();
     }
 
     /**
-     * Whether a type or one it extends declares a resume.
+     * Whether a type, or a type it extends, declares {@code @Resume}.
      *
      * @param type the type
      * @return true when one does
      */
     private static boolean resumes(Declaration.Type type) {
-      return type.methods().stream().anyMatch(method -> method.has(Resume.class))
-          || type.supertypes().stream().anyMatch(Check::resumes);
-    }
-  }
-
-  /**
-   * Why a declaration breaks these rules.
-   */
-  sealed interface Refusal extends Reason.Declaration {
-
-    /**
-     * One verb declared twice in one distribution, though a distribution has
-     * one way each to start, stop, hold and resume.
-     *
-     * @param declaration the distribution
-     * @param verb        the verb, without its {@code @}
-     * @param first       the first method declaring it
-     * @param second      the second method declaring it
-     */
-    record Rival(@NonNull String declaration, @NonNull String verb, @NonNull String first, @NonNull String second)
-        implements Refusal {
-
-      @Override
-      public String message() {
-        return String.format("""
-            %s declares @%s twice, %s and %s. Keep one, and let an if inside it decide how.""", declaration, verb,
-            first, second);
-      }
-    }
-
-    /**
-     * A distribution that holds its saving with nothing to resume it.
-     *
-     * @param declaration the distribution
-     */
-    record Unresumed(@NonNull String declaration) implements Refusal {
-
-      @Override
-      public String message() {
-        return String.format("""
-            %s holds its saving with @Hold, but neither it nor what it extends declares @Resume. Add one that \
-            resumes it.""", declaration);
-      }
+      return type.lineage().stream().anyMatch(each -> each.methods().stream().anyMatch(method -> method.has(
+          Resume.class)));
     }
   }
 

@@ -2,14 +2,13 @@ package cat.tabbie.sdk.target;
 
 import java.util.Locale;
 
-import cat.tabbie.sdk.platform.Host;
 import lombok.NonNull;
 
 /**
  * An operating system kernel and processor architecture. This is a pure
  * description: it says nothing about which package managers a particular
  * machine has, so it is equal across machines of the same kind and safe as a
- * map key. See {@link Host} for a detected machine.
+ * map key.
  *
  * @param kernel       operating system kernel
  * @param architecture processor architecture

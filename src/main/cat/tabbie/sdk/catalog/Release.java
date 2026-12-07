@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.Set;
 
-import cat.tabbie.sdk.platform.Package;
 import lombok.NonNull;
 
 /**
@@ -72,17 +71,6 @@ public interface Release<Content> {
    */
   @NonNull
   Set<Content> content();
-
-  /**
-   * Returns the system packages this release requires on the target machine,
-   * such as a Java runtime. Declaring them installs nothing.
-   *
-   * @return immutable packages, empty by default
-   */
-  @NonNull
-  default Set<Package> packages() {
-    return Set.of();
-  }
 
   /**
    * Returns the provider that published this release.

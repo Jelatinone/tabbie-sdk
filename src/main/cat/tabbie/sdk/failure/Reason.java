@@ -1,8 +1,9 @@
 package cat.tabbie.sdk.failure;
 
+import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.tree.Address;
@@ -215,126 +216,239 @@ public sealed interface Reason {
    * A declaration breaks one of the SDK's rules. The processor reports it
    * while a module compiles, and the registry throws a {@link Violation}
    * carrying it when it loads a module, so a module compiled without the
-   * processor meets the same rules and messages. Each message names the
-   * declaration within the types enclosing it, says what is wrong, then what
-   * to write.
+   * processor meets the same rules and messages.
+   *
+   * <p>
+   * A refusal says where, what is wrong, and how to put it right: the rule
+   * refusing it, the declaration it names, the problem as a template with what
+   * fills it, and its fixes, so a front end can show each part its own way.
+   * Its message is the problem, then each fix's sentence. The refusals several
+   * rules share are made by this type's factories, so they read alike.
+   *
+   * @param rule        the rule refusing it
+   * @param declaration where: the type, method, component or argument
+   *                    refused, by its name within the types enclosing it,
+   *                    such as {@code Addon.Addons.Archives}
+   * @param problem     what is wrong, as a template whose first {@code %s} is
+   *                    the declaration
+   * @param arguments   what fills the template, the declaration first
+   * @param fixes       how to put it right, in order
    */
-  non-sealed interface Declaration extends Reason {
+  record Declaration(
+      @NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+      @NonNull String declaration,
+      @NonNull String problem,
+      @NonNull List<String> arguments,
+      @NonNull List<Fix> fixes) implements Reason {
 
     /**
-     * Returns the declaration refused.
-     *
-     * @return its name within the types enclosing it, such as
-     *         {@code Addon.Addons.Archives}
+     * Copies what fills the problem and the fixes.
      */
-    @NonNull
-    String declaration();
+    public Declaration {
+      arguments = List.copyOf(arguments);
+      fixes = List.copyOf(fixes);
+    }
 
     /**
-     * Two markers together that say opposite things, such as {@code @Tracked}
-     * and {@code @Untracked}, or {@code @Home} and {@code @Collared}.
+     * Refuses a declaration, with no fix yet.
      *
+     * @param rule        the rule refusing it
+     * @param declaration the declaration, by its name within the types
+     *                    enclosing it
+     * @param problem     what is wrong, as a template whose first {@code %s}
+     *                    is the declaration
+     * @param arguments   what fills the rest of the template, in order
+     * @return the refusal
+     */
+    public static Declaration of(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+        @NonNull String declaration, @NonNull String problem, @NonNull Object... arguments) {
+      return new Declaration(rule, declaration, problem,
+          Stream.concat(Stream.of(declaration), Stream.of(arguments).map(String::valueOf)).toList(), List.of());
+    }
+
+    /**
+     * Refuses two markers together that say opposite things, such as
+     * {@code @Tracked} and {@code @Untracked}.
+     *
+     * @param rule        the rule refusing it
      * @param declaration the declaration carrying them
      * @param first       the first marker, without its {@code @}
      * @param second      the second marker, without its {@code @}
+     * @return the refusal
      */
-    record Torn(@NonNull String declaration, @NonNull String first, @NonNull String second) implements Declaration {
-
-      @Override
-      public String message() {
-        return String.format("%s has @%s and @%s. Keep one.", declaration, first, second);
-      }
+    public static Declaration torn(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+        @NonNull String declaration, @NonNull String first, @NonNull String second) {
+      return of(rule, declaration, "%s has @%s and @%s.", first, second).withFix(new Fix.Help("Keep one."));
     }
 
     /**
-     * {@code @Tracked} or {@code @Untracked} where it changes nothing.
+     * Refuses a marker where it changes nothing.
      *
-     * @param declaration the shape
-     * @param marker      the marker written, {@code Tracked} or
-     *                    {@code Untracked}
+     * @param rule        the rule refusing it
+     * @param declaration the declaration carrying it
+     * @param marker      the marker, without its {@code @}
      * @param why         what decided it already, as a clause
+     * @return the refusal
      */
-    record Idle(@NonNull String declaration, @NonNull String marker, @NonNull String why) implements Declaration {
-
-
-      @Override
-      public String message() {
-        return String.format("%s has @%s, but %s, so it says nothing. Remove @%s.", declaration, marker, why,
-            marker);
-      }
+    public static Declaration idle(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+        @NonNull String declaration, @NonNull String marker, @NonNull String why) {
+      return of(rule, declaration, "%s has @%s, but %s, so it says nothing.", marker, why)
+          .withFix(new Fix.Remove(String.format("@%s", marker)));
     }
 
     /**
-     * A parameter, or a record's field, of a type no parameter can be: a
-     * string, a number, a boolean or an enum, a record of those, or, outside
-     * a file, a list of them.
+     * Refuses a parameter, a record's field or a command's argument of a type
+     * no parameter can be.
      *
-     * @param declaration the method or field, within its type
+     * @param rule        the rule refusing it
+     * @param declaration the method, field or argument, within its type
      * @param type        its type
-     * @param filed       whether it is kept in a file, which keeps no lists
+     * @param file        whether it is kept in a file, which keeps no lists
+     * @return the refusal
      */
-    record Unworded(@NonNull String declaration, @NonNull String type, boolean filed) implements Declaration {
-
-      @Override
-      public String message() {
-        return filed
-            ? String.format("""
-                %s's type, %s, is one a file can't keep as text. Use a string, a number, a boolean or an enum, or a \
-                record of those.""", declaration, type)
-            : String.format("""
-                %s's type, %s, isn't one a parameter can be. Use a string, a number, a boolean or an enum, a \
-                record of those, or a list of them.""", declaration, type);
-      }
+    public static Declaration unworded(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+        @NonNull String declaration, @NonNull String type, boolean file) {
+      return file
+          ? of(rule, declaration, "%s's type, %s, is one a file can't keep as text.", type).withFix(new Fix.Help(
+              "Use a string, a number, a boolean or an enum, or a record of those."))
+          : of(rule, declaration, "%s's type, %s, isn't one a parameter can be.", type).withFix(new Fix.Help(
+              "Use a string, a number, a boolean or an enum, a record of those, or a list of them."));
     }
 
     /**
-     * A record Tabbie keeps, or a type declaring parameters, with no
-     * registered type around it, or itself registered, so it has no key to be
-     * kept under.
+     * Refuses a record Tabbie keeps, or a type declaring parameters, with no
+     * registered type around it, so it has no key to be kept under.
      *
+     * @param rule        the rule refusing it
      * @param declaration the record or type
+     * @return the refusal
      */
-    record Ownerless(@NonNull String declaration) implements Declaration {
-
-      @Override
-      public String message() {
-        return String.format("""
-            %s is kept by Tabbie, but neither it nor any type around it is registered, so it has no key to be \
-            kept under. Declare it in a distribution.""", declaration);
-      }
+    public static Declaration ownerless(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+        @NonNull String declaration) {
+      return of(rule, declaration, """
+          %s is kept by Tabbie, but neither it nor any type around it is registered, so it has no key to be \
+          kept under.""").withFix(new Fix.Help("Declare it in a distribution."));
     }
 
     /**
-     * A method carrying an annotation it doesn't fit, such as a parameter
-     * that takes something.
+     * Refuses a method carrying an annotation it doesn't fit.
      *
+     * @param rule        the rule refusing it
      * @param declaration the method, within its type
      * @param annotation  the annotation, without its {@code @}
      * @param fit         what it is to fit it, as a clause after "so it"
+     * @return the refusal
      */
-    record Unfit(@NonNull String declaration, @NonNull String annotation, @NonNull String fit)
-        implements Declaration {
-
-      @Override
-      public String message() {
-        return String.format("%s has @%s, so it %s.", declaration, annotation, fit);
-      }
+    public static Declaration unfit(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+        @NonNull String declaration, @NonNull String annotation, @NonNull String fit) {
+      return of(rule, declaration, "%s has @%s, so it %s.", annotation, fit);
     }
 
     /**
-     * An annotation where it doesn't belong, such as a parameter on a type
-     * that keeps none.
+     * Refuses an annotation where it doesn't belong.
      *
+     * @param rule        the rule refusing it
      * @param declaration the method or type carrying it
      * @param annotation  the annotation, without its {@code @}
      * @param belongs     where it belongs
+     * @return the refusal
      */
-    record Displaced(@NonNull String declaration, @NonNull String annotation, @NonNull String belongs)
-        implements Declaration {
+    public static Declaration displaced(@NonNull Class<? extends cat.tabbie.sdk.registry.Rule> rule,
+        @NonNull String declaration, @NonNull String annotation, @NonNull String belongs) {
+      return of(rule, declaration, "%s has @%s, which belongs on %s.", annotation, belongs)
+          .withFix(new Fix.Move(belongs));
+    }
 
-      @Override
-      public String message() {
-        return String.format("%s has @%s, which belongs on %s. Move it there.", declaration, annotation, belongs);
+    /**
+     * Returns this refusal with one more fix.
+     *
+     * @param fix the fix
+     * @return a copy with the fix after the others
+     */
+    public Declaration withFix(@NonNull Fix fix) {
+      return new Declaration(rule, declaration, problem, arguments,
+          Stream.concat(fixes.stream(), Stream.of(fix)).toList());
+    }
+
+    @Override
+    public String message() {
+      return Stream.concat(Stream.of(String.format(problem, arguments.toArray())), fixes.stream().map(Fix::sentence))
+          .collect(Collectors.joining(" "));
+    }
+
+    /**
+     * One way to put a refused declaration right, as data a front end can
+     * show, or one day apply.
+     */
+    public sealed interface Fix {
+
+      /**
+       * Says the fix as a sentence.
+       *
+       * @return the sentence
+       */
+      @NonNull
+      String sentence();
+
+      /**
+       * Writing an annotation on the declaration.
+       *
+       * @param annotation the annotation, as written, such as {@code @Shaped}
+       * @param why        why, as a clause after it, or empty
+       */
+      record Add(@NonNull String annotation, @NonNull String why) implements Fix {
+
+        @Override
+        public String sentence() {
+          return why.isEmpty() ? String.format("Add %s.", annotation) : String.format("Add %s %s.", annotation, why);
+        }
+      }
+
+      /**
+       * Removing an annotation from the declaration.
+       *
+       * @param annotation the annotation, as written, such as {@code @Collared}
+       */
+      record Remove(@NonNull String annotation) implements Fix {
+
+        @Override
+        public String sentence() {
+          return String.format("Remove %s.", annotation);
+        }
+      }
+
+      /**
+       * Writing something in place of what is refused.
+       *
+       * @param code what to write, such as {@code @Shaped("eula")}
+       */
+      record Write(@NonNull String code) implements Fix {
+
+        @Override
+        public String sentence() {
+          return String.format("Write %s.", code);
+        }
+      }
+
+      /**
+       * Moving the declaration where it belongs, which the problem names.
+       *
+       * @param where where it belongs
+       */
+      record Move(@NonNull String where) implements Fix {
+
+        @Override
+        public String sentence() {
+          return "Move it there.";
+        }
+      }
+
+      /**
+       * Any other way to put it right.
+       *
+       * @param sentence the way, as a sentence
+       */
+      record Help(@NonNull String sentence) implements Fix {
       }
     }
   }
@@ -613,34 +727,6 @@ public sealed interface Reason {
       @Override
       public String message() {
         return String.format("%s is incomplete: no @Install shape applying to it takes its %s.", release, type);
-      }
-    }
-
-    /**
-     * A region bounds versions in one line, but distributions it names read
-     * their versions in another, so its bounds can't be compared with theirs.
-     *
-     * @param region        the declaration the region belongs to
-     * @param line          the version type its bounds are read in, by simple
-     *                      name
-     * @param distributions the distributions it names reading another line, by
-     *                      identifier
-     */
-    record Unaligned(@NonNull String region, @NonNull String line, @NonNull Set<String> distributions)
-        implements Registry {
-
-      /**
-       * Copies the distributions.
-       */
-      public Unaligned {
-        distributions = Set.copyOf(distributions);
-      }
-
-      @Override
-      public String message() {
-        return String.format("""
-            %s bounds versions in %s, but %s read theirs in another line. Give each line its own \
-            declaration.""", region, line, distributions.stream().sorted().collect(Collectors.joining(", ")));
       }
     }
   }

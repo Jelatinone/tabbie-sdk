@@ -1,12 +1,21 @@
 package cat.tabbie.sdk.metatabbie;
 
+import java.lang.annotation.Annotation;
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.Optional;
+import java.util.stream.Stream;
 
+import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.shape.Collared;
+import cat.tabbie.sdk.shape.Untracked;
+import lombok.NonNull;
 
 /**
  * Keeps a record the code keeps in Home, once for every Cat on the machine,
@@ -18,6 +27,41 @@ import cat.tabbie.sdk.registry.Ruled;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled(Metatabbie.Check.class)
+@Ruled({Home.Displaced.class, Home.Torn.class})
 public @interface Home {
+
+  /**
+   * {@code @Home} sits only on a record the code keeps.
+   *
+   * @param type    the declared type
+   * @param keeping what it keeps
+   */
+  record Displaced(@NonNull Declaration.Type type, @NonNull Metatabbie.Keeping keeping) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return type.has(Home.class) && !keeping.metatabbie()
+          ? Optional.of(Reason.Declaration.displaced(Displaced.class, type.display(), "Home",
+              "a record the code keeps"))
+          : Optional.empty();
+    }
+  }
+
+  /**
+   * {@code @Home} never sits beside {@code @Collared} or {@code @Untracked},
+   * which keep a record elsewhere.
+   *
+   * @param type the declared type
+   */
+  @Rule.After(Displaced.class)
+  record Torn(@NonNull Declaration.Type type) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return Stream.<Class<? extends Annotation>>of(Collared.class, Untracked.class)
+          .filter(other -> type.has(Home.class) && type.has(other))
+          .findFirst()
+          .map(other -> Reason.Declaration.torn(Torn.class, type.display(), "Home", other.getSimpleName()));
+    }
+  }
 }

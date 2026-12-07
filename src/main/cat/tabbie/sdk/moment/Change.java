@@ -13,6 +13,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Rule;
@@ -117,7 +118,7 @@ public interface Change<Value> {
   @Documented
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
-  @Ruled(Change.Check.class)
+  @Ruled({Change.Displaced.class, Change.Unmatched.class, Change.Unfit.class})
   @interface After {
   }
 
@@ -132,83 +133,90 @@ public interface Change<Value> {
   }
 
   /**
-   * The rules of {@code @Change.After}: a change method names, with
-   * {@code @Parameter}, a parameter its type declares or inherits, and is a
-   * void default method taking one change of that parameter's type.
+   * A change method names, with {@code @Parameter}, the parameter it watches.
+   *
+   * @param type   the declared type
+   * @param method the change method
    */
-  final class Check implements Rule {
-
-    /**
-     * Makes the rule, as {@link Rule} does, once, by this constructor.
-     */
-    public Check() {
-    }
+  record Displaced(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
-    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
-      String name = declaration.type().display();
-      return declaration.type().methods().stream()
-          .filter(method -> method.has(Change.After.class))
-          .flatMap(method -> change(String.format("%s.%s", name, method.name()), method, declaration).stream());
-    }
-
-    /**
-     * A change method names, with {@code @Parameter}, a parameter its type
-     * declares or inherits, and is a void default method taking one change of
-     * that parameter's type.
-     *
-     * @param at          the method, as a refusal names it, such as
-     *                    {@code Vanilla.start}
-     * @param method      the change method
-     * @param declaration the declaration
-     * @return every refusal, empty when it passes
-     */
-    private static List<Reason.Declaration> change(String at, Declaration.Method method, Declaration declaration) {
-      Optional<String> key = method.annotation(Parameter.class).flatMap(written -> written.string("value"));
-      if (key.isEmpty()) {
-        return List.of(new Reason.Declaration.Displaced(at, "Change.After",
-            "a method carrying the @Parameter of the parameter it watches"));
-      }
-      Optional<Declaration.Parameter> watched = Stream.concat(declaration.parameters().stream(),
-          declaration.inherited().stream())
-          .filter(parameter -> parameter.key().equals(key.get()))
-          .findFirst();
-      if (watched.isEmpty()) {
-        return List.of(new Refusal.Unmatched(at, key.get()));
-      }
-      String value = watched.get().type().boxed();
-      List<Declaration.Use> arguments = method.arguments();
-      boolean fits = method.defaulted() && method.returns().is(void.class) && arguments.size() == 1
-          && arguments.getFirst().is(Change.class) && arguments.getFirst().arguments().size() == 1
-          && arguments.getFirst().arguments().getFirst().qualified().equals(value);
-      return fits
-          ? List.of()
-          : List.of(new Reason.Declaration.Unfit(at, "Change.After", String.format(
-              "is a void default method taking one Change<%s>", value.substring(value.lastIndexOf('.') + 1))));
+    public Optional<Reason.Declaration> refusal() {
+      return watches(method).isPresent()
+          ? Optional.empty()
+          : Optional.of(Reason.Declaration.displaced(Displaced.class, String.format("%s.%s", type.display(),
+              method.name()), "Change.After", "a method carrying the @Parameter of the parameter it watches"));
     }
   }
 
   /**
-   * Why a declaration breaks these rules.
+   * The parameter a change method watches is one its type declares or
+   * inherits.
+   *
+   * @param type   the declared type
+   * @param method the change method
    */
-  sealed interface Refusal extends Reason.Declaration {
+  @Rule.After(Displaced.class)
+  record Unmatched(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
-    /**
-     * A change method watching a key no parameter of its type, or of what it
-     * extends, has.
-     *
-     * @param declaration the change method, within its type
-     * @param key         the key it names
-     */
-    record Unmatched(@NonNull String declaration, @NonNull String key) implements Refusal {
-
-      @Override
-      public String message() {
-        return String.format("""
-            %s watches the parameter %s, but nothing here or in what it extends declares one by that key. Name a \
-            parameter's key.""", declaration, key);
-      }
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return watches(method)
+          .filter(key -> watched(type, key).isEmpty())
+          .map(key -> Reason.Declaration.of(Unmatched.class, String.format("%s.%s", type.display(), method.name()),
+              "%s watches the parameter %s, but nothing here or in what it extends declares one by that key.", key)
+              .withFix(new Fix.Help("Name a parameter's key.")));
     }
+  }
+
+  /**
+   * A change method is a void default method taking one change of its
+   * parameter's type.
+   *
+   * @param type   the declared type
+   * @param method the change method
+   */
+  @Rule.After(Unmatched.class)
+  record Unfit(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return watches(method).flatMap(key -> watched(type, key)).flatMap(watched -> {
+        String value = watched.type().boxed();
+        List<Declaration.Use> arguments = method.arguments();
+        boolean fits = method.defaulted() && method.returns().is(void.class) && arguments.size() == 1
+            && arguments.getFirst().is(Change.class) && arguments.getFirst().arguments().size() == 1
+            && arguments.getFirst().arguments().getFirst().qualified().equals(value);
+        return fits
+            ? Optional.empty()
+            : Optional.of(Reason.Declaration.unfit(Unfit.class, String.format("%s.%s", type.display(), method.name()),
+                "Change.After", String.format("is a void default method taking one Change<%s>",
+                    value.substring(value.lastIndexOf('.') + 1))));
+      });
+    }
+  }
+
+  /**
+   * Reads the key a change method's {@code @Parameter} names.
+   *
+   * @param method the change method
+   * @return the key, or empty when it names none
+   */
+  private static Optional<String> watches(Declaration.Method method) {
+    return method.annotation(Parameter.class).flatMap(written -> written.string("value"));
+  }
+
+  /**
+   * Finds the parameter a type declares or inherits under a key.
+   *
+   * @param type the type
+   * @param key  the key
+   * @return the parameter, or empty when none has that key
+   */
+  private static Optional<Parameter.Declared> watched(Declaration.Type type, String key) {
+    return Stream.concat(Parameter.Declared.declaredOn(type).stream(), Parameter.Declared.inheritedBy(type).stream())
+        .filter(parameter -> parameter.key().equals(key))
+        .findFirst();
   }
 
 }

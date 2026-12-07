@@ -3,73 +3,35 @@ package cat.tabbie.sdk.registry;
 import java.lang.annotation.Annotation;
 import java.lang.invoke.MethodType;
 import java.util.ArrayDeque;
-import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import cat.tabbie.sdk.metatabbie.Coat;
-import cat.tabbie.sdk.metatabbie.Collar;
-import cat.tabbie.sdk.metatabbie.Home;
-import cat.tabbie.sdk.metatabbie.Metatabbie;
-import cat.tabbie.sdk.moment.Change;
 import cat.tabbie.sdk.shape.Layout;
-import cat.tabbie.sdk.shape.Untracked;
 import cat.tabbie.sdk.target.Applies;
 import lombok.NonNull;
 
 /**
- * How one declared type is read, worked out once for both readers: the
- * processor while a module compiles, and the registry when it loads one. Each
- * reader adapts what it sees to a {@link Type}, and what every declaration may
- * say is written here: its parameters, the records it keeps and where, its
- * outfits, and when it applies. How a shape is laid out is {@link Layout}'s.
- * The {@link Rule rules} read declarations too, so both readers refuse the same
- * declarations with the same messages.
+ * One declared type as both readers see it alike: the processor while a
+ * module compiles, and the registry when it loads one. Each reader adapts
+ * what it sees to a {@link Type}, a plain mirror of what is written, and the
+ * {@link Rule rules} read declarations through it, so both readers refuse the
+ * same declarations with the same messages.
  *
  * <p>
- * A declaration is not a place in a Cat: a shape's path may hold
- * {@code %s}, so it has no address, and it holds no state. Binding a shape's
- * declaration to a Cat, with each {@code %s} filled in, gives its nodes.
+ * What a declaration says is read beside what it is about: how a shape is
+ * laid out is {@link Layout}'s, what a type keeps is
+ * {@link cat.tabbie.sdk.metatabbie.Metatabbie.Keeping Keeping}'s, and the
+ * parameters it declares are
+ * {@link cat.tabbie.sdk.metatabbie.Parameter.Declared Declared}'s.
  *
  * @param type the declared type, as a reader sees it
  */
 public record Declaration(@NonNull Type type) {
-
-  /**
-   * Where a record Tabbie keeps is kept, or a type's parameters.
-   */
-  public enum Place {
-
-    /**
-     * On the Coat: a record declared in a distribution, or the parameters of
-     * a distribution or of a shape of the Cat's.
-     */
-    COAT,
-
-    /**
-     * On each Collar: a record declared in a Collar kind, or marked
-     * {@code @Collared}, or the parameters of a Collar kind or of a shape in
-     * one.
-     */
-    COLLAR,
-
-    /**
-     * Aside, in the Bed: a record marked {@code @Untracked}.
-     */
-    BED,
-
-    /**
-     * In Home, once for every Cat: a record marked {@code @Home}.
-     */
-    HOME
-  }
 
   /**
    * Something annotations are written on, as a reader sees it: a type, a
@@ -259,13 +221,34 @@ public record Declaration(@NonNull Type type) {
     boolean empty();
 
     /**
+     * Returns its lineage: itself, then each type it extends, nearest first,
+     * each once, however many ways it is reached. A type's supertypes come in
+     * the order {@link #extended()} gives them, before any of theirs.
+     *
+     * @return the types, itself first
+     */
+    default List<Type> lineage() {
+      List<Type> found = new ArrayList<>();
+      Set<String> seen = new HashSet<>();
+      Deque<Type> pending = new ArrayDeque<>(List.of(this));
+      while (!pending.isEmpty()) {
+        Type next = pending.removeFirst();
+        if (seen.add(next.qualified())) {
+          found.add(next);
+          pending.addAll(next.supertypes());
+        }
+      }
+      return List.copyOf(found);
+    }
+
+    /**
      * Whether it is, or extends, a type the SDK or the JDK declares.
      *
      * @param type the type
      * @return true when it is the type or a subtype of it
      */
     default boolean is(@NonNull Class<?> type) {
-      return descends(type.getCanonicalName());
+      return lineage().stream().anyMatch(each -> each.isExactly(type));
     }
 
     /**
@@ -275,7 +258,7 @@ public record Declaration(@NonNull Type type) {
      * @return true when it is the other or a subtype of it
      */
     default boolean is(@NonNull Type other) {
-      return descends(other.qualified());
+      return lineage().stream().anyMatch(each -> each.qualified().equals(other.qualified()));
     }
 
     /**
@@ -295,28 +278,6 @@ public record Declaration(@NonNull Type type) {
      */
     default boolean isExactly(@NonNull Class<?> type) {
       return qualified().equals(type.getCanonicalName());
-    }
-
-    /**
-     * Whether it is, or extends, a type by its canonical name, walking what it
-     * extends.
-     *
-     * @param qualified the type's canonical name
-     * @return true when it is the type or a subtype of it
-     */
-    private boolean descends(String qualified) {
-      Deque<Type> pending = new ArrayDeque<>(List.of(this));
-      Set<String> seen = new HashSet<>();
-      while (!pending.isEmpty()) {
-        Type next = pending.removeFirst();
-        if (next.qualified().equals(qualified)) {
-          return true;
-        }
-        if (seen.add(next.qualified())) {
-          pending.addAll(next.supertypes());
-        }
-      }
-      return false;
     }
   }
 
@@ -396,96 +357,6 @@ public record Declaration(@NonNull Type type) {
      */
     public Component {
       annotations = List.copyOf(annotations);
-    }
-
-    /**
-     * Returns the key its {@code @Parameter} names, or its name when that
-     * names none.
-     *
-     * @return the key, or empty when it carries none
-     */
-    public Optional<String> key() {
-      return annotation(cat.tabbie.sdk.metatabbie.Parameter.class)
-          .map(written -> written.string("value").orElse(name));
-    }
-  }
-
-  /**
-   * A parameter as declared: the method or record field carrying
-   * {@code @Parameter}, with its key, type and bounds.
-   *
-   * @param name the method's or field's name
-   * @param key  the key it names, its name when it names none
-   * @param type its type, as written
-   * @param min  its lower bound, negative infinity for none
-   * @param max  its upper bound, positive infinity for none
-   */
-  public record Parameter(@NonNull String name, @NonNull String key, @NonNull Use type, double min, double max) {
-
-    /**
-     * Reads a {@code @Parameter} as written on a method or a record's field.
-     *
-     * @param name    the method's or field's name
-     * @param type    its type, as written
-     * @param written the annotation's values
-     * @return the parameter
-     */
-    public static Parameter of(@NonNull String name, @NonNull Use type, @NonNull Values written) {
-      return new Parameter(name, written.string("value").orElse(name), type,
-          written.strings("min").stream().findFirst().map(Double::parseDouble).orElse(Double.NEGATIVE_INFINITY),
-          written.strings("max").stream().findFirst().map(Double::parseDouble).orElse(Double.POSITIVE_INFINITY));
-    }
-
-    /**
-     * Returns the field standing for it, when its type is a record with one
-     * field users set: kept under this parameter's key, with its own bounds,
-     * such as a port's number from 1 to 65535.
-     *
-     * @return the field, or empty when its type is no such record
-     */
-    public Optional<Parameter> lone() {
-      return type.type()
-          .map(Type::fields)
-          .filter(fields -> fields.size() == 1)
-          .map(List::getFirst)
-          .map(field -> Parameter.of(field.name(), field.type(),
-              field.annotation(cat.tabbie.sdk.metatabbie.Parameter.class).orElseThrow()));
-    }
-
-    /**
-     * Whether it names a bound.
-     *
-     * @return true when its lower or upper bound is not open
-     */
-    public boolean bounded() {
-      return min != Double.NEGATIVE_INFINITY || max != Double.POSITIVE_INFINITY;
-    }
-
-    /**
-     * Describes its bounds as a message names them.
-     *
-     * @return such as {@code from 1 to 20}, {@code 1 or more},
-     *         {@code 20 or less} or {@code any value}
-     */
-    public String bounds() {
-      if (min != Double.NEGATIVE_INFINITY && max != Double.POSITIVE_INFINITY) {
-        return String.format("from %s to %s", shown(min), shown(max));
-      }
-      if (min != Double.NEGATIVE_INFINITY) {
-        return String.format("%s or more", shown(min));
-      }
-      return max != Double.POSITIVE_INFINITY ? String.format("%s or less", shown(max)) : "any value";
-    }
-
-    /**
-     * Writes a bound as a message shows it: a whole number without a
-     * fraction.
-     *
-     * @param bound the bound
-     * @return the bound as text
-     */
-    private static String shown(double bound) {
-      return bound == Math.rint(bound) && Math.abs(bound) < 1e15 ? String.valueOf((long) bound) : String.valueOf(bound);
     }
   }
 
@@ -645,164 +516,6 @@ public record Declaration(@NonNull Type type) {
   }
 
   /**
-   * Whether it is a record Tabbie keeps.
-   *
-   * @return true when it is a {@link Metatabbie} record
-   */
-  public boolean metatabbie() {
-    return type.record() && type.is(Metatabbie.class);
-  }
-
-  /**
-   * Returns the parameters it declares itself: each of its methods carrying
-   * {@code @Parameter}, but its change methods, which name the parameter they
-   * watch. A record declares none, since a record's fields are its
-   * components.
-   *
-   * @return the parameters, by method name, empty when it declares none
-   */
-  public List<Parameter> parameters() {
-    if (type.record()) {
-      return List.of();
-    }
-    return type.methods().stream()
-        .filter(method -> !method.has(Change.After.class))
-        .flatMap(method -> method.annotation(cat.tabbie.sdk.metatabbie.Parameter.class)
-            .map(written -> Parameter.of(method.name(), method.returns(), written))
-            .stream())
-        .toList();
-  }
-
-  /**
-   * Returns the parameters the types it extends declare, nearest first, each
-   * once by its method's name.
-   *
-   * @return the parameters, empty when what it extends declares none
-   */
-  public List<Parameter> inherited() {
-    Map<String, Parameter> found = new LinkedHashMap<>();
-    supertypes().forEach(each -> Stream.concat(each.parameters().stream(), each.inherited().stream())
-        .forEach(parameter -> found.putIfAbsent(parameter.name(), parameter)));
-    return List.copyOf(found.values());
-  }
-
-  /**
-   * Whether it keeps something on a Cat: it is a record Tabbie keeps, or it
-   * declares parameters.
-   *
-   * @return true when it does
-   */
-  public boolean keeps() {
-    return metatabbie() || !parameters().isEmpty();
-  }
-
-  /**
-   * Whether it is a distribution's outfit.
-   *
-   * @return true when it is a {@link Coat.Outfit}
-   */
-  public boolean outfit() {
-    return type.is(Coat.Outfit.class) && !type.isExactly(Coat.Outfit.class);
-  }
-
-  /**
-   * Returns the key what it keeps is kept under: its owner's registered
-   * identifier, then, unless it is its own owner, a slash and its simple name
-   * in kebab case. Its owner is the outermost registered type it is, or is
-   * written in. A redefinition's parameters are kept with those of the type
-   * it redefines, under that type's key.
-   *
-   * @return the key, such as {@code acme:base/settings},
-   *         or empty when it keeps nothing, or no registered type is around it
-   */
-  public Optional<String> key() {
-    if (!keeps()) {
-      return Optional.empty();
-    }
-    Declaration holder = metatabbie() ? this : holder();
-    Optional<Type> owner = Optional.empty();
-    for (Optional<Type> each = Optional.of(holder.type); each.isPresent(); each = each.get().enclosing()) {
-      if (each.get().annotation(Registered.class).flatMap(registered -> registered.string("value")).isPresent()) {
-        owner = each;
-      }
-    }
-    return owner.map(found -> {
-      String id = found.annotation(Registered.class).flatMap(registered -> registered.string("value")).orElseThrow();
-      return found.qualified().equals(holder.type.qualified())
-          ? id
-          : String.format("%s/%s", id, holder.type.name()
-              .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
-              .toLowerCase(Locale.ROOT));
-    });
-  }
-
-  /**
-   * Returns where what it keeps is kept: a record aside in the Bed when it is
-   * {@code @Untracked}; on each Collar when it, or the type whose parameters
-   * a redefinition shares, is a Collar kind, is declared in one, or is marked
-   * {@code @Collared}; and otherwise on the Coat.
-   *
-   * @return the place, or empty when it keeps nothing
-   */
-  public Optional<Place> place() {
-    if (!keeps()) {
-      return Optional.empty();
-    }
-    if (metatabbie() && type.has(Untracked.class)) {
-      return Optional.of(Place.BED);
-    }
-    if (metatabbie() && type.has(Home.class)) {
-      return Optional.of(Place.HOME);
-    }
-    Declaration holder = metatabbie() ? this : holder();
-    Layout laid = new Layout(holder);
-    return Optional.of(holder.type.is(Collar.class) || laid.collared() || laid.collarAround().isPresent()
-        ? Place.COLLAR
-        : Place.COAT);
-  }
-
-  /**
-   * Whether its parameters are kept in the record of a type it redefines,
-   * rather than in one of its own.
-   *
-   * @return true when it declares parameters and redefines a type that
-   *         declares or inherits some
-   */
-  public boolean shared() {
-    return !metatabbie() && !parameters().isEmpty() && !holder().type.qualified().equals(type.qualified());
-  }
-
-  /**
-   * Returns the declaration whose record its parameters are kept in: for a
-   * redefinition, that of the type it redefines that declares or inherits
-   * parameters, and otherwise itself.
-   *
-   * @return the declaration holding its parameters
-   */
-  private Declaration holder() {
-    return new Layout(this).redefines().stream()
-        .map(Layout::declaration)
-        .filter(each -> !each.parameters().isEmpty() || !each.inherited().isEmpty())
-        .findFirst()
-        .map(Declaration::holder)
-        .orElse(this);
-  }
-
-  /**
-   * Returns the outfits declared directly in it, by name, so both readers
-   * list them alike.
-   *
-   * @return the outfits, empty when it declares none
-   */
-  public List<Declaration> outfits() {
-    return type.nested().stream()
-        .map(Declaration::new)
-        .filter(Declaration::outfit)
-        .sorted(Comparator.comparing(each -> each.type().name()))
-        .toList();
-  }
-
-  /**
    * Reads a loaded type as a declaration, as the registry does.
    *
    * @param type the type, as loaded
@@ -810,41 +523,5 @@ public record Declaration(@NonNull Type type) {
    */
   public static Declaration of(@NonNull Class<?> type) {
     return new Declaration(new Loaded(type));
-  }
-
-  /**
-   * Returns the types it extends directly.
-   *
-   * @return the supertypes, as declarations
-   */
-  public List<Declaration> supertypes() {
-    return type.supertypes().stream().map(Declaration::new).toList();
-  }
-
-  /**
-   * Returns the first version its own {@code @Applies} applies at.
-   *
-   * @return the version, or empty when it names none
-   */
-  public Optional<String> since() {
-    return type.annotation(Applies.class).flatMap(each -> each.string("since"));
-  }
-
-  /**
-   * Returns the version its own {@code @Applies} stops applying at.
-   *
-   * @return the version, or empty when it names none
-   */
-  public Optional<String> before() {
-    return type.annotation(Applies.class).flatMap(each -> each.string("before"));
-  }
-
-  /**
-   * Returns the environments its own {@code @Applies} names.
-   *
-   * @return the environments' names, empty for every one
-   */
-  public List<String> environments() {
-    return type.annotation(Applies.class).map(each -> each.strings("environments")).orElse(List.of());
   }
 }

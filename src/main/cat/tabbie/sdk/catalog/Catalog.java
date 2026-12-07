@@ -5,10 +5,14 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.ParameterizedType;
+import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
@@ -42,7 +46,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled(Catalog.Check.class)
+@Ruled({Catalog.Idle.class, Catalog.Unordered.class})
 public @interface Catalog {
 
   /**
@@ -54,48 +58,77 @@ public @interface Catalog {
   Class<? extends Version<?>> value();
 
   /**
-   * The rules of {@code @Catalog}: only on a distribution, or around a bound,
-   * and naming a type that reads and orders versions.
+   * {@code @Catalog} sits on a distribution, or around a bound that reads its
+   * line.
+   *
+   * @param type the declared type
    */
-  final class Check implements Rule {
-
-    /**
-     * Makes the rule, as {@link Rule} does, once, by this constructor.
-     */
-    public Check() {
-    }
+  record Idle(@NonNull Declaration.Type type) implements Rule {
 
     @Override
-    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
-      Declaration.Type type = declaration.type();
-      return type.has(Catalog.class) && !type.is(Distribution.class) && !Applies.Check.boundedWithin(type)
-          ? Stream.of(new Reason.Declaration.Idle(type.display(), "Catalog",
+    public Optional<Reason.Declaration> refusal() {
+      return type.has(Catalog.class) && !type.is(Distribution.class) && !boundedWithin(type)
+          ? Optional.of(Reason.Declaration.idle(Idle.class, type.display(), "Catalog",
               "it isn't a distribution, and nothing within it bounds versions"))
-          : Stream.empty();
+          : Optional.empty();
+    }
+
+    /**
+     * Whether a type, a method of it, or a type within it, bounds versions
+     * with {@code @Applies}.
+     *
+     * @param type the type
+     * @return true when one does
+     */
+    private static boolean boundedWithin(Declaration.Type type) {
+      return Stream.concat(Stream.<Declaration.Element>of(type), type.methods().stream())
+          .anyMatch(element -> element.applies().stream()
+              .anyMatch(written -> Stream.of("since", "before")
+                  .flatMap(key -> written.string(key).stream())
+                  .anyMatch(bound -> !bound.equals(Applies.ANY))))
+          || type.nested().stream().anyMatch(Idle::boundedWithin);
     }
   }
 
   /**
-   * Why a declaration breaks these rules.
+   * The type a {@code @Catalog} names reads and orders versions: it implements
+   * {@code Version} of itself, and has a public constructor taking a
+   * version's id. The processor checks the same while a module compiles.
+   *
+   * @param type   the declared type
+   * @param loaded the type, as loaded
    */
-  sealed interface Refusal extends Reason.Declaration {
+  record Unordered(@NonNull Declaration.Type type, @NonNull Class<?> loaded) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      Catalog catalog = loaded.getAnnotation(Catalog.class);
+      if (catalog == null) {
+        return Optional.empty();
+      }
+      Class<? extends Version<?>> line = catalog.value();
+      boolean ordered = Stream.of(line.getGenericInterfaces())
+          .anyMatch(each -> each instanceof ParameterizedType parameterized
+              && parameterized.getRawType() == Version.class
+              && parameterized.getActualTypeArguments()[0] == line);
+      boolean reads = Stream.of(line.getConstructors())
+          .anyMatch(constructor -> List.of(constructor.getParameterTypes()).equals(List.of(String.class)));
+      return ordered && reads ? Optional.empty() : Optional.of(refuse(type.display(), line.getSimpleName()));
+    }
 
     /**
-     * A {@code @Catalog} naming a type that can't read and order versions: one
-     * that isn't a {@link cat.tabbie.sdk.target.Version} of itself, or has no
-     * public constructor taking a version's id.
+     * Refuses a {@code @Catalog} naming a type that can't read and order
+     * versions, as the processor does too.
      *
-     * @param declaration the type carrying {@code @Catalog}
-     * @param line        the type it names
+     * @param declaration the type carrying it
+     * @param line        the type it names, by simple name
+     * @return the refusal
      */
-    record Unordered(@NonNull String declaration, @NonNull String line) implements Refusal {
-
-      @Override
-      public String message() {
-        return String.format("""
-            %s's @Catalog names %s, which can't read and order versions. Make it implement Version<%s>, with a \
-            public constructor taking the version's id.""", declaration, line, line);
-      }
+    public static Reason.Declaration refuse(@NonNull String declaration, @NonNull String line) {
+      return Reason.Declaration.of(Unordered.class, declaration,
+          "%s's @Catalog names %s, which can't read and order versions.", line)
+          .withFix(new Fix.Help(String.format(
+              "Make it implement Version<%s>, with a public constructor taking the version's id.", line)));
     }
   }
 

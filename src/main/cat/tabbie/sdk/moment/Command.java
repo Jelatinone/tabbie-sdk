@@ -5,10 +5,8 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.registry.Declaration;
@@ -33,7 +31,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
-@Ruled(Command.Check.class)
+@Ruled({Command.Displaced.class, Command.Unfit.class, Command.Unworded.class})
 public @interface Command {
 
   /**
@@ -44,62 +42,68 @@ public @interface Command {
   String value() default "";
 
   /**
-   * The rules of {@code @Command}: a command is a public method of a bundle
-   * returning its replacement, each argument taking words.
+   * A command sits on a bundle, the record a parameter returns.
+   *
+   * @param type   the declared type
+   * @param method the command
    */
-  final class Check implements Rule {
-
-    /**
-     * Makes the rule, as {@link Rule} does, once, by this constructor.
-     */
-    public Check() {
-    }
+  record Displaced(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
-    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
-      return commands(declaration);
+    public Optional<Reason.Declaration> refusal() {
+      return type.record()
+          ? Optional.empty()
+          : Optional.of(Reason.Declaration.displaced(Displaced.class, String.format("%s.%s", type.display(),
+              method.name()), "Command", "a bundle, the record a parameter returns"));
     }
+  }
 
-    /**
-     * A command is a public method of a bundle returning its replacement, each
-     * argument taking words.
-     *
-     * @param declaration the declaration
-     * @return every refusal, empty when it passes
-     */
-    private static Stream<Reason.Declaration> commands(Declaration declaration) {
-      Declaration.Type type = declaration.type();
-      List<Reason.Declaration> refusals = new ArrayList<>();
-      for (Declaration.Method method : type.methods()) {
-        if (!method.has(Command.class)) {
-          continue;
-        }
-        String at = String.format("%s.%s", type.display(), method.name());
-        if (!type.record()) {
-          refusals.add(new Reason.Declaration.Displaced(at, "Command", "a bundle, the record a parameter returns"));
-          continue;
-        }
-        if (!method.exposed() || !method.returns().qualified().equals(type.qualified())) {
-          refusals.add(new Reason.Declaration.Unfit(at, "Command", String.format(
-              "is public and returns the %s it replaces", type.name())));
-        }
-        List<Declaration.Use> arguments = method.arguments();
-        for (int index = 0; index < arguments.size(); index++) {
-          Declaration.Use argument = arguments.get(index);
-          boolean last = index == arguments.size() - 1;
-          Optional<Declaration.Use> word = argument.is(Optional.class) || argument.is(List.class)
-              && last
-              ? argument.arguments().stream().findFirst()
-              : Optional.of(argument);
-          boolean worded = word.filter(each -> each.worded(true, true)
-              && each.type().filter(Declaration.Type::record).isEmpty()).isPresent();
-          if (!worded) {
-            refusals.add(new Reason.Declaration.Unworded(String.format("%s's argument %d", at, index + 1),
-                argument.type().map(Declaration.Type::name).orElse(argument.qualified()), false));
-          }
+  /**
+   * A command is public and returns the bundle it replaces.
+   *
+   * @param type   the declared type
+   * @param method the command
+   */
+  @Rule.After(Displaced.class)
+  record Unfit(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return method.exposed() && method.returns().qualified().equals(type.qualified())
+          ? Optional.empty()
+          : Optional.of(Reason.Declaration.unfit(Unfit.class, String.format("%s.%s", type.display(), method.name()),
+              "Command", String.format("is public and returns the %s it replaces", type.name())));
+    }
+  }
+
+  /**
+   * Each argument of a command is a word: a string, a number, a boolean or
+   * an enum, or a record of one of them; an {@code Optional} of one; or, last,
+   * a {@code List} of them.
+   *
+   * @param type   the declared type
+   * @param method the command
+   */
+  @Rule.After(Displaced.class)
+  record Unworded(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      List<Declaration.Use> arguments = method.arguments();
+      for (int index = 0; index < arguments.size(); index++) {
+        Declaration.Use argument = arguments.get(index);
+        Optional<Declaration.Use> word = argument.is(Optional.class) || argument.is(List.class)
+            && index == arguments.size() - 1
+                ? argument.arguments().stream().findFirst()
+                : Optional.of(argument);
+        if (word.filter(each -> each.worded(true, true) && each.type().filter(Declaration.Type::record).isEmpty())
+            .isEmpty()) {
+          return Optional.of(Reason.Declaration.unworded(Unworded.class, String.format("%s.%s's argument %d",
+              type.display(), method.name(), index + 1), argument.type().map(Declaration.Type::name)
+                  .orElse(argument.qualified()), false));
         }
       }
-      return refusals.stream();
+      return Optional.empty();
     }
   }
 

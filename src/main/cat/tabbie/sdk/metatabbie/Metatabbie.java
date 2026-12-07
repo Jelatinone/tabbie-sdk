@@ -1,14 +1,15 @@
 package cat.tabbie.sdk.metatabbie;
 
-import java.lang.annotation.Annotation;
+import java.util.Locale;
 import java.util.Optional;
-import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.shape.Collared;
+import cat.tabbie.sdk.shape.Layout;
 import cat.tabbie.sdk.shape.Untracked;
 import lombok.NonNull;
 
@@ -24,7 +25,7 @@ import lombok.NonNull;
  * and marked {@link Home @Home}, in Home, once for every Cat. Code reads and
  * writes one through a {@link Document}.
  */
-@Ruled(Metatabbie.Check.class)
+@Ruled(Metatabbie.Ownerless.class)
 public interface Metatabbie {
 
   /**
@@ -54,55 +55,150 @@ public interface Metatabbie {
   }
 
   /**
-   * The rules of a record Tabbie keeps: it has a key, and {@code @Home} sits
-   * only on one, never beside {@code @Collared} or {@code @Untracked}. It is
-   * under {@link Metatabbie} and {@code @Home}.
+   * What a declared type keeps on a Cat, worked out once by
+   * {@link #of(Declaration.Type)}: a type keeps something when it is a record
+   * Tabbie keeps, or declares {@link Parameter parameters}. Its key is its
+   * owner's registered identifier, then, unless it is its own owner, a slash
+   * and its simple name in kebab case; its owner is the outermost registered
+   * type it is, or is written in. A redefinition's parameters are kept with
+   * those of the type it redefines, under that type's key.
+   *
+   * @param metatabbie whether it is a record Tabbie keeps: a record
+   *                   implementing {@link Metatabbie}
+   * @param key        the key what it keeps is kept under, such as
+   *                   {@code acme:base/settings}, or empty when it keeps
+   *                   nothing, or no registered type is around it
+   * @param place      where what it keeps is kept, or empty when it keeps
+   *                   nothing
+   * @param shared     whether its parameters are kept in the record of a type
+   *                   it redefines, rather than in one of its own
    */
-  final class Check implements Rule {
+  record Keeping(boolean metatabbie, @NonNull Optional<String> key, @NonNull Optional<Place> place, boolean shared) {
 
     /**
-     * Makes the rule, as {@link Rule} does, once, by this constructor.
+     * Where a record Tabbie keeps is kept, or a type's parameters.
      */
-    public Check() {
+    public enum Place {
+
+      /**
+       * On the Coat: a record declared in a distribution, or the parameters
+       * of a distribution or of a shape of the Cat's.
+       */
+      COAT,
+
+      /**
+       * On each Collar: a record declared in a Collar kind, or marked
+       * {@code @Collared}, or the parameters of a Collar kind or of a shape in
+       * one.
+       */
+      COLLAR,
+
+      /**
+       * Aside, in the Bed: a record marked {@code @Untracked}.
+       */
+      BED,
+
+      /**
+       * In Home, once for every Cat: a record marked {@code @Home}.
+       */
+      HOME
     }
+
+    /**
+     * Works out what a type keeps, once. What a record keeps is kept aside in
+     * the Bed when it is {@code @Untracked}, and in Home when it is
+     * {@code @Home}. Otherwise what a type keeps is kept on each Collar when
+     * it, or the type whose parameters a redefinition shares, is a Collar
+     * kind, is declared in one, or is marked {@code @Collared}; and on the
+     * Coat when not.
+     *
+     * @param type the type, as a reader sees it
+     * @return what it keeps
+     */
+    public static Keeping of(@NonNull Declaration.Type type) {
+      boolean metatabbie = type.record() && type.is(Metatabbie.class);
+      if (!metatabbie && Parameter.Declared.declaredOn(type).isEmpty()) {
+        return new Keeping(false, Optional.empty(), Optional.empty(), false);
+      }
+      if (metatabbie && type.has(Untracked.class)) {
+        return new Keeping(true, key(type), Optional.of(Place.BED), false);
+      }
+      if (metatabbie && type.has(Home.class)) {
+        return new Keeping(true, key(type), Optional.of(Place.HOME), false);
+      }
+      Declaration.Type holder = metatabbie ? type : holder(type);
+      boolean collar = holder.is(Collar.class) || holder.has(Collared.class) || Layout.of(holder).within()
+          .filter(each -> each.type().is(Collar.class))
+          .isPresent();
+      return new Keeping(metatabbie, key(holder), Optional.of(collar ? Place.COLLAR : Place.COAT),
+          !metatabbie && !holder.qualified().equals(type.qualified()));
+    }
+
+    /**
+     * Whether it keeps something on a Cat.
+     *
+     * @return true when it is a record Tabbie keeps, or declares parameters
+     */
+    public boolean keeps() {
+      return place.isPresent();
+    }
+
+    /**
+     * Works out the key what a type holds is kept under, from its owner: the
+     * outermost registered type it is, or is written in.
+     *
+     * @param holder the type holding what is kept
+     * @return the key, or empty when no registered type is around it
+     */
+    private static Optional<String> key(Declaration.Type holder) {
+      Optional<Declaration.Type> owner = Optional.empty();
+      for (Optional<Declaration.Type> each = Optional.of(holder); each.isPresent(); each = each.get().enclosing()) {
+        if (each.get().annotation(Registered.class).flatMap(registered -> registered.string("value")).isPresent()) {
+          owner = each;
+        }
+      }
+      return owner.map(found -> {
+        String id = found.annotation(Registered.class).flatMap(registered -> registered.string("value")).orElseThrow();
+        return found.qualified().equals(holder.qualified())
+            ? id
+            : String.format("%s/%s", id, holder.name()
+                .replaceAll("([a-z0-9])([A-Z])", "$1-$2")
+                .toLowerCase(Locale.ROOT));
+      });
+    }
+
+    /**
+     * Returns the type whose record a type's parameters are kept in: for a
+     * redefinition, that of the type it redefines that declares or inherits
+     * parameters, and otherwise itself.
+     *
+     * @param type the type
+     * @return the type holding its parameters
+     */
+    private static Declaration.Type holder(Declaration.Type type) {
+      return Layout.of(type).redefines().stream()
+          .map(Layout::type)
+          .filter(each -> !Parameter.Declared.declaredOn(each).isEmpty()
+              || !Parameter.Declared.inheritedBy(each).isEmpty())
+          .findFirst()
+          .map(Keeping::holder)
+          .orElse(type);
+    }
+  }
+
+  /**
+   * A record Tabbie keeps has a key: a registered type around it, or itself.
+   *
+   * @param type    the declared type
+   * @param keeping what it keeps
+   */
+  record Ownerless(@NonNull Declaration.Type type, @NonNull Keeping keeping) implements Rule {
 
     @Override
-    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
-      return Stream.concat(records(declaration), homes(declaration));
-    }
-
-    /**
-     * A record Tabbie keeps has a key.
-     *
-     * @param declaration the declaration
-     * @return every refusal, empty when it passes
-     */
-    private static Stream<Reason.Declaration> records(Declaration declaration) {
-      return declaration.metatabbie() && declaration.key().isEmpty()
-          ? Stream.of(new Reason.Declaration.Ownerless(declaration.type().display()))
-          : Stream.empty();
-    }
-
-    /**
-     * {@code @Home} only on a record the code keeps, and never beside
-     * {@code @Collared} or {@code @Untracked}.
-     *
-     * @param declaration the declaration
-     * @return every refusal, empty when it passes
-     */
-    private static Stream<Reason.Declaration> homes(Declaration declaration) {
-      Declaration.Type type = declaration.type();
-      if (!type.has(Home.class)) {
-        return Stream.empty();
-      }
-      if (!declaration.metatabbie()) {
-        return Stream.of(new Reason.Declaration.Displaced(type.display(), "Home", "a record the code keeps"));
-      }
-      return Stream.<Class<? extends Annotation>>of(Collared.class, Untracked.class)
-          .filter(type::has)
-          .<Reason.Declaration>map(other -> new Reason.Declaration.Torn(type.display(), "Home",
-              other.getSimpleName()))
-          .limit(1);
+    public Optional<Reason.Declaration> refusal() {
+      return keeping.metatabbie() && keeping.key().isEmpty()
+          ? Optional.of(Reason.Declaration.ownerless(Ownerless.class, type.display()))
+          : Optional.empty();
     }
   }
 

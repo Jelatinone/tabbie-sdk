@@ -15,8 +15,8 @@ import lombok.NonNull;
  * A declarative run of a program: the program followed by ordered tokens, run
  * in a working directory with environment variables added. Describing an
  * execution runs nothing. Executors render it into an argument vector and
- * variables, binding addresses and toolchain programs to their physical
- * locations, and run it without a shell, so no token is ever reinterpreted.
+ * variables, binding addresses to their physical locations, and run it without
+ * a shell, so no token is ever reinterpreted.
  *
  * @param program     program to run
  * @param tokens      ordered arguments and options
@@ -148,7 +148,7 @@ public record Execution(
   /**
    * Renders the argument vector, program first.
    *
-   * @param resolver executor bindings for addresses and toolchains
+   * @param resolver executor bindings for addresses
    * @return immutable argument vector
    */
   public List<String> render(@NonNull Resolver resolver) {
@@ -161,7 +161,7 @@ public record Execution(
   /**
    * Renders the environment variables added for the run.
    *
-   * @param resolver executor bindings for addresses and toolchains
+   * @param resolver executor bindings for addresses
    * @return immutable variables, by name
    */
   public Map<String, String> environment(@NonNull Resolver resolver) {
@@ -184,15 +184,6 @@ public record Execution(
     @NonNull
     Path path(@NonNull Address address);
 
-    /**
-     * Locates the program of a provisioned toolchain, such as a {@code java}
-     * executable satisfying the requirement.
-     *
-     * @param toolchain required toolchain
-     * @return physical program path
-     */
-    @NonNull
-    Path toolchain(@NonNull Toolchain toolchain);
 
     /**
      * Returns what separates the entries of a path list on the machine the
@@ -286,19 +277,6 @@ public record Execution(
       }
     }
 
-    /**
-     * The program of a provisioned toolchain, located by the executor, such as
-     * the {@code java} launcher of a matching Java runtime.
-     *
-     * @param toolchain required toolchain
-     */
-    record Binary(@NonNull Toolchain toolchain) implements Argument {
-
-      @Override
-      public String render(@NonNull Resolver resolver) {
-        return resolver.toolchain(toolchain).toString();
-      }
-    }
 
     /**
      * Arguments rendered and joined into one, such as a system property whose

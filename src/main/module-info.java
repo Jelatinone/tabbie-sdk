@@ -35,8 +35,8 @@
  * <li>{@link cat.tabbie.sdk.form}: shapes read in a format</li>
  * <li>{@link cat.tabbie.sdk.catalog}: providers, their projects, releases and
  * coordinates</li>
- * <li>{@link cat.tabbie.sdk.platform}: machines, packages, toolchains and
- * executions</li>
+ * <li>{@link cat.tabbie.sdk.platform}: machines, the resources Cats take from
+ * them, and executions</li>
  * </ul>
  *
  * <p>

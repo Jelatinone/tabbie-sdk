@@ -1,7 +1,6 @@
 package cat.tabbie.sdk.registry;
 
 import java.io.IOException;
-import java.lang.reflect.ParameterizedType;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,7 +27,9 @@ import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
+import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.metatabbie.Collar;
+import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.shape.Layout;
 import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Compatibility;
@@ -118,7 +119,9 @@ public record Registry(
    *                   default lies outside its bounds, or a {@code @Catalog}
    *                   names a type that can't read and order versions, or a
    *                   bound is one its line can't read, or bounds run
-   *                   backwards; with {@link Reason.Registry.Duplicate} when a
+   *                   backwards, or a region bounds versions in a line a
+   *                   distribution it names doesn't read; with
+   *                   {@link Reason.Registry.Duplicate} when a
    *                   type is registered twice, two distributions share an
    *                   identifier, two catalogs are equally near a distribution,
    *                   or two records share a key; with
@@ -126,9 +129,7 @@ public record Registry(
    *                   type is of neither kind, a distribution is not an
    *                   interface, or its identifier is not one; with
    *                   {@link Reason.Registry.Unreachable} when a parameter's
-   *                   default cannot be called; and with
-   *                   {@link Reason.Registry.Unaligned} when a region bounds
-   *                   versions in a line a distribution it names doesn't read
+   *                   default cannot be called
    */
   public static Registry of(@NonNull List<Registration> registrations) {
     Reading reading = new Reading();
@@ -213,7 +214,8 @@ public record Registry(
    */
   public Set<String> names(@NonNull Identity<Distribution> id) {
     return type(id)
-        .map(type -> ancestry(type).stream()
+        .map(type -> levels(type).stream()
+            .flatMap(List::stream)
             .map(this::id)
             .flatMap(Optional::stream)
             .map(Identity::canonical)
@@ -294,7 +296,7 @@ public record Registry(
       @NonNull Class<?> family) {
     Set<String> names = names(distribution);
     return declarations.entrySet().stream()
-        .filter(entry -> new Layout(entry.getValue()).installed())
+        .filter(entry -> Layout.of(entry.getValue().type()).installed())
         .filter(entry -> owner(entry.getKey())
             .filter(owner -> owner.isAssignableFrom(family) || family.isAssignableFrom(owner))
             .filter(Artifact.class::isAssignableFrom)
@@ -316,23 +318,18 @@ public record Registry(
   public Optional<Declaration> outfit(
       @NonNull Identity<Distribution> distribution,
       @NonNull Environment environment) {
-    Deque<Class<?>> pending = new ArrayDeque<>(type(distribution).stream().toList());
-    Set<Class<?>> seen = new HashSet<>();
-    while (!pending.isEmpty()) {
-      Class<?> next = pending.removeFirst();
-      if (!seen.add(next)) {
-        continue;
-      }
-      Optional<Declaration> worn = Optional.ofNullable(declarations.get(next)).stream()
-          .flatMap(declaration -> declaration.outfits().stream())
-          .filter(outfit -> outfit.environments().isEmpty() || outfit.environments().contains(environment.name()))
-          .findFirst();
-      if (worn.isPresent()) {
-        return worn;
-      }
-      supertypes(next).forEach(pending::addLast);
-    }
-    return Optional.empty();
+    return type(distribution).stream()
+        .flatMap(type -> levels(type).stream().flatMap(List::stream))
+        .flatMap(each -> Stream.of(each.getDeclaredClasses())
+            .filter(Coat.Outfit.class::isAssignableFrom)
+            .sorted(Comparator.comparing(Class::getSimpleName)))
+        .filter(outfit -> {
+          Applies applies = outfit.getAnnotation(Applies.class);
+          return applies == null || applies.environments().length == 0
+              || List.of(applies.environments()).contains(environment);
+        })
+        .flatMap(outfit -> Optional.ofNullable(declarations.get(outfit)).stream())
+        .findFirst();
   }
 
   /**
@@ -388,7 +385,7 @@ public record Registry(
   public void check(@NonNull Product.Build build) {
     Set<String> names = names(build.distribution());
     boolean installed = declarations.entrySet().stream()
-        .filter(entry -> new Layout(entry.getValue()).installed())
+        .filter(entry -> Layout.of(entry.getValue().type()).installed())
         .filter(entry -> owner(entry.getKey())
             .flatMap(this::id)
             .filter(owner -> names.contains(owner.canonical()))
@@ -428,16 +425,6 @@ public record Registry(
   }
 
   /**
-   * Lists a type's direct supertypes.
-   *
-   * @param type the type
-   * @return its superclass, if any, then its interfaces
-   */
-  private static Stream<Class<?>> supertypes(Class<?> type) {
-    return Stream.concat(Stream.ofNullable(type.getSuperclass()), Stream.of(type.getInterfaces()));
-  }
-
-  /**
    * Finds the nearest type up what a distribution extends, itself first, that
    * carries a {@link Catalog}.
    *
@@ -451,29 +438,6 @@ public record Registry(
   }
 
   /**
-   * Reads the line a type's {@link Catalog} names, checking it can read and
-   * order versions: a {@link Version} of itself, with a public constructor
-   * taking a version's id.
-   *
-   * @param declarer the type carrying {@code @Catalog}
-   * @return the line's version type
-   * @throws Violation with {@link Catalog.Refusal.Unordered} when the type
-   *                   named can't read and order versions
-   */
-  private static Class<? extends Version<?>> lineNamedBy(Class<?> declarer) {
-    Class<? extends Version<?>> line = declarer.getAnnotation(Catalog.class).value();
-    boolean ordered = Stream.of(line.getGenericInterfaces())
-        .anyMatch(each -> each instanceof ParameterizedType parameterized && parameterized.getRawType() == Version.class
-            && parameterized.getActualTypeArguments()[0] == line);
-    boolean reads = Stream.of(line.getConstructors())
-        .anyMatch(constructor -> List.of(constructor.getParameterTypes()).equals(List.of(String.class)));
-    if (!ordered || !reads) {
-      throw new Violation(new Catalog.Refusal.Unordered(new Loaded(declarer).display(), line.getSimpleName()));
-    }
-    return line;
-  }
-
-  /**
    * Finds the nearest type up a type's ancestry, itself first, that a test
    * holds for, nearer meaning fewer steps up what it extends.
    *
@@ -484,10 +448,8 @@ public record Registry(
    *                   the nearest distance hold it
    */
   private static Optional<Class<?>> nearest(Class<?> type, Predicate<Class<?>> test) {
-    List<Class<?>> level = List.of(type);
-    Set<Class<?>> seen = new HashSet<>();
-    while (!level.isEmpty()) {
-      List<Class<?>> holding = level.stream().filter(test).distinct().toList();
+    for (List<Class<?>> level : levels(type)) {
+      List<Class<?>> holding = level.stream().filter(test).toList();
       if (holding.size() > 1) {
         throw new Violation(new Reason.Registry.Duplicate(String.format("%s, equally near %s",
             holding.stream().map(Class::getName).sorted().collect(Collectors.joining(" and ")), type.getName())));
@@ -495,6 +457,25 @@ public record Registry(
       if (holding.size() == 1) {
         return Optional.of(holding.getFirst());
       }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * Lists a distribution's ancestry a level at a time: itself, then the
+   * distributions it extends directly, then the ones those extend, each once,
+   * at the nearest level it is reached.
+   *
+   * @param type the distribution
+   * @return the levels, nearest first, each in the order its types are
+   *         declared
+   */
+  private static List<List<Class<?>>> levels(Class<?> type) {
+    List<List<Class<?>>> levels = new ArrayList<>();
+    Set<Class<?>> seen = new HashSet<>();
+    List<Class<?>> level = List.of(type);
+    while (!level.isEmpty()) {
+      levels.add(level);
       seen.addAll(level);
       level = level.stream()
           .flatMap(each -> Arrays.stream(each.getInterfaces()))
@@ -503,26 +484,7 @@ public record Registry(
           .distinct()
           .toList();
     }
-    return Optional.empty();
-  }
-
-  /**
-   * Lists a type and every type it extends that is a distribution, nearest
-   * first.
-   *
-   * @param type the type
-   * @return the type, then each distribution it extends
-   */
-  private static List<Class<?>> ancestry(Class<?> type) {
-    Set<Class<?>> found = new LinkedHashSet<>();
-    Deque<Class<?>> pending = new ArrayDeque<>(List.of(type));
-    while (!pending.isEmpty()) {
-      Class<?> next = pending.removeFirst();
-      if (Distribution.class.isAssignableFrom(next) && found.add(next)) {
-        pending.addAll(Arrays.asList(next.getInterfaces()));
-      }
-    }
-    return new ArrayList<>(found);
+    return levels;
   }
 
   /**
@@ -561,21 +523,23 @@ public record Registry(
     Registry registry(List<Registration> registrations) {
       Map<Class<?>, Class<? extends Version<?>>> lines = new LinkedHashMap<>();
       for (Class<? extends Distribution> type : distributions.values()) {
-        catalogued(type).ifPresent(declarer -> lines.computeIfAbsent(declarer, Registry::lineNamedBy));
+        catalogued(type).ifPresent(declarer -> lines.computeIfAbsent(declarer,
+            each -> each.getAnnotation(Catalog.class).value()));
       }
-      declarations.keySet().stream()
-          .filter(type -> type.isAnnotationPresent(Catalog.class))
-          .forEach(Registry::lineNamedBy);
       Set<Class<? extends Artifact>> families = types.getOrDefault(Artifact.class, Set.of()).stream()
           .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
           .collect(Collectors.toCollection(LinkedHashSet::new));
       Map<String, Declaration> records = new LinkedHashMap<>();
-      declarations.values().stream().filter(declaration -> !declaration.shared()).forEach(declaration -> declaration
-          .key().ifPresent(key -> {
+      for (Declaration declaration : declarations.values()) {
+        Metatabbie.Keeping keeping = Metatabbie.Keeping.of(declaration.type());
+        if (!keeping.shared()) {
+          keeping.key().ifPresent(key -> {
             if (records.putIfAbsent(key, declaration) != null) {
               throw new Violation(new Reason.Registry.Duplicate(key));
             }
-          }));
+          });
+        }
+      }
       Registry registry = new Registry(registrations, distributions, collars, lines, families, declarations,
           records);
       declarations.forEach((type, declaration) -> Rule.loadAll(type, declaration, registry).stream()

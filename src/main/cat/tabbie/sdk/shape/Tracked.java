@@ -6,9 +6,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.Optional;
-import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
@@ -23,47 +23,47 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled(Tracked.Check.class)
+@Ruled({Tracked.Torn.class, Tracked.Idle.class})
 public @interface Tracked {
 
   /**
-   * The rules of {@code @Tracked} and {@code @Untracked}: each only where it
-   * changes something, and never both.
+   * A shape doesn't say both that it is tracked and that it isn't.
+   *
+   * @param type the declared type
    */
-  final class Check implements Rule {
-
-    /**
-     * Makes the rule, as {@link Rule} does, once, by this constructor.
-     */
-    public Check() {
-    }
+  record Torn(@NonNull Declaration.Type type) implements Rule {
 
     @Override
-    public Stream<Reason.Declaration> check(@NonNull Declaration declaration) {
-      return tracking(declaration).stream();
+    public Optional<Reason.Declaration> refusal() {
+      return type.has(Tracked.class) && type.has(Untracked.class)
+          ? Optional.of(Reason.Declaration.torn(Torn.class, type.display(), "Tracked", "Untracked"))
+          : Optional.empty();
     }
+  }
 
-    /**
-     * {@code @Tracked} and {@code @Untracked} only where they change something,
-     * and never both.
-     *
-     * @param declaration the declaration
-     * @return the refusal, or empty when it passes
-     */
-    private static Optional<Reason.Declaration> tracking(Declaration declaration) {
-      Declaration.Type type = declaration.type();
+  /**
+   * A shape says whether it is tracked only where that changes something: not
+   * on a record Tabbie keeps, and not where what is around it decides the
+   * same already.
+   *
+   * @param type    the declared type
+   * @param layout  its layout
+   * @param keeping what it keeps
+   */
+  @Rule.After(Torn.class)
+  record Idle(@NonNull Declaration.Type type, @NonNull Layout layout, @NonNull Metatabbie.Keeping keeping)
+      implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
       boolean tracked = type.has(Tracked.class);
-      boolean untracked = type.has(Untracked.class);
-      if (tracked && untracked) {
-        return Optional.of(new Reason.Declaration.Torn(type.display(), "Tracked", "Untracked"));
-      }
-      if (!tracked && !untracked || declaration.metatabbie()) {
+      if (!tracked && !type.has(Untracked.class) || keeping.metatabbie()) {
         return Optional.empty();
       }
-      Layout.Kept around = new Layout(declaration).around();
-      return Optional.of(around)
+      return Optional.of(layout.kept())
           .filter(kept -> kept.kept() == tracked)
-          .map(kept -> new Reason.Declaration.Idle(type.display(), tracked ? "Tracked" : "Untracked", kept.why()));
+          .map(kept -> Reason.Declaration.idle(Idle.class, type.display(), tracked ? "Tracked" : "Untracked",
+              kept.why()));
     }
   }
 

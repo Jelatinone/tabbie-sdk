@@ -1,41 +1,80 @@
 package cat.tabbie.sdk.shape;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.form.Form;
+import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.metatabbie.Collar;
 import cat.tabbie.sdk.moment.Install;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.target.Applies;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.NonNull;
 import lombok.experimental.FieldDefaults;
 
 /**
- * How a shape is laid out, as its declaration says, worked out once for both
- * readers: its kind, its path and what each {@code %s} in it stands for, how
- * it is one per Collar, whether it is kept, and the line summing it up. A
- * declaration that is no shape has no kind, and says nothing a shape says.
+ * How a shape is laid out, as its declaration says, worked out once by
+ * {@link #of(Declaration.Type)} for both readers: its kind, its path and what
+ * each {@code %s} in it stands for, how it is one per Collar, whether it is
+ * kept, and the line summing it up. A type that is no shape has no kind, and
+ * says nothing a shape says.
  *
  * <p>
- * A layout is not a place in a Cat: a shape's path may hold {@code %s}, so it
- * has no address, and it holds no state. Binding a shape's layout to a Cat,
- * with each {@code %s} filled in, gives its nodes.
+ * Two walks work it out: up its {@link Declaration.Type#lineage() lineage},
+ * and out through the types it is laid out inside. A layout is not a place in
+ * a Cat: a shape's path may hold {@code %s}, so it has no address, and it
+ * holds no state. Binding a shape's layout to a Cat, with each {@code %s}
+ * filled in, gives its nodes.
  *
- * @param declaration the shape's declaration
+ * @param type      the type it lays out, as a reader sees it
+ * @param kind      the kind of shape it is, or empty when it is no shape
+ * @param written   its own path as written, empty when it keeps the path of
+ *                  a shape it redefines, or has none
+ * @param path      its own path, each part saying what its {@code %s} stands
+ *                  for
+ * @param located   its whole path from its root, the Cat's or its Collar's:
+ *                  the path of the shape it is laid out inside, then its own;
+ *                  for a redefinition keeping its path, the redefined shape's
+ * @param redefines the shapes it redefines: those it extends directly that
+ *                  have a path
+ * @param within    what it is laid out inside that is one per Collar
+ *                  already: a Collar, or else a collared shape
+ * @param collaring how it is one per Collar
+ * @param kept      whether what is around it keeps it, and what decided it,
+ *                  for when it says nothing itself
+ * @param form      the type it reads: {@code F} in its own {@code Of<F>}, or
+ *                  in that of a shape it extends
+ * @param extension the extension its file has: its own strict one, a
+ *                  redefined shape's, or its form's first
  */
-public record Layout(@NonNull Declaration declaration) {
+public record Layout(
+    @NonNull Declaration.Type type,
+    @NonNull Optional<Kind> kind,
+    @NonNull List<String> written,
+    @NonNull Path path,
+    @NonNull Path located,
+    @NonNull List<Layout> redefines,
+    @NonNull Optional<Layout> within,
+    @NonNull Collaring collaring,
+    @NonNull Kept kept,
+    @NonNull Optional<Declaration.Type> form,
+    @NonNull Optional<String> extension) {
+
+  /**
+   * Copies the path as written and the shapes it redefines.
+   */
+  public Layout {
+    written = List.copyOf(written);
+    redefines = List.copyOf(redefines);
+  }
 
   /**
    * The four kinds of shape, by the interface each extends, and the one each
@@ -251,12 +290,43 @@ public record Layout(@NonNull Declaration declaration) {
   }
 
   /**
-   * Returns its kind.
+   * Works out a type's layout, once.
    *
-   * @return the kind of shape it is, or empty when it is no shape
+   * @param type the type, as a reader sees it
+   * @return its layout
    */
-  public Optional<Kind> kind() {
-    return Stream.of(Kind.values()).filter(kind -> type().is(kind.type)).findFirst();
+  public static Layout of(@NonNull Declaration.Type type) {
+    Optional<Kind> kind = Stream.of(Kind.values()).filter(each -> type.is(each.type)).findFirst();
+    boolean many = kind.filter(Kind::many).isPresent();
+    List<String> written = written(type);
+    Path path = path(type, written, many);
+    List<Layout> redefines = type.supertypes().stream().filter(Layout::placed).map(Layout::of).toList();
+    Path located = path.root()
+        ? redefines.stream().findFirst().map(Layout::located).orElse(Path.ROOT)
+        : enclosing(type)
+            .filter(each -> !each.is(Distribution.class) && !each.has(Registered.class))
+            .map(Layout::of)
+            .filter(each -> each.kind().isPresent())
+            .map(each -> new Path(Stream.concat(each.located().segments().stream(), path.segments().stream())
+                .toList()))
+            .orElse(path);
+    Optional<Declaration.Type> collarAround = around(type, each -> each.is(Collar.class));
+    Optional<Declaration.Type> collaredAround = around(type, each -> each.has(Collared.class));
+    Collaring collaring;
+    if (collaredInLineage(type)) {
+      collaring = many ? Collaring.LIST : Collaring.NODE;
+    } else if (eachCollared(type)) {
+      collaring = Collaring.EACH;
+    } else {
+      collaring = partOfCollar(type) || collaredAround.isPresent() ? Collaring.PART : Collaring.NONE;
+    }
+    Optional<Declaration.Type> form = form(type);
+    Optional<String> extension = type.annotation(Shaped.class)
+        .flatMap(each -> each.string("extension"))
+        .or(() -> redefines.stream().map(Layout::extension).flatMap(Optional::stream).findFirst())
+        .or(() -> extensions(form).stream().findFirst());
+    return new Layout(type, kind, written, path, located, redefines,
+        collarAround.or(() -> collaredAround).map(Layout::of), collaring, kept(type), form, extension);
   }
 
   /**
@@ -265,18 +335,7 @@ public record Layout(@NonNull Declaration declaration) {
    * @return true for Files and Folders
    */
   public boolean many() {
-    return kind().filter(Kind::many).isPresent();
-  }
-
-  /**
-   * Whether it, or a type within it, is laid out or worn: a shape, a type
-   * marked {@code @Shaped} or {@code @Install}, or an outfit.
-   *
-   * @return true when it or a type within it is
-   */
-  public boolean laid() {
-    return kind().isPresent() || type().has(Shaped.class) || installed() || declaration.outfit()
-        || type().nested().stream().map(Layout::of).anyMatch(Layout::laid);
+    return kind.filter(Kind::many).isPresent();
   }
 
   /**
@@ -286,7 +345,7 @@ public record Layout(@NonNull Declaration declaration) {
    * @return true when it is
    */
   public boolean installed() {
-    return type().has(Install.class);
+    return type.has(Install.class);
   }
 
   /**
@@ -296,48 +355,18 @@ public record Layout(@NonNull Declaration declaration) {
    * @return true when it is kept
    */
   public boolean tracked() {
-    return type().has(Tracked.class) || !type().has(Untracked.class) && around().kept();
+    return type.has(Tracked.class) || !type.has(Untracked.class) && kept.kept();
   }
 
   /**
-   * Returns how it is one per Collar.
+   * Whether it, or a type within it, is laid out or worn: a shape, a type
+   * marked {@code @Shaped} or {@code @Install}, or an outfit.
    *
-   * @return how, {@link Collaring#NONE} when it is the Cat's
+   * @return true when it or a type within it is
    */
-  public Collaring collaring() {
-    if (collaredInLineage()) {
-      return many() ? Collaring.LIST : Collaring.NODE;
-    }
-    if (eachCollared()) {
-      return Collaring.EACH;
-    }
-    return partOfCollar() || collaredAround().isPresent() ? Collaring.PART : Collaring.NONE;
-  }
-
-  /**
-   * Returns the Collar it is laid out inside.
-   *
-   * @return the Collar, or empty when it is inside none
-   */
-  public Optional<Layout> collarAround() {
-    return outer(Layout::collar);
-  }
-
-  /**
-   * Returns its whole path from its root: the path of the shape it is laid
-   * out inside, then its own; for a redefinition keeping its path, the
-   * redefined shape's.
-   *
-   * @return the path from its root, the Cat's or its Collar's
-   */
-  public Path located() {
-    Path own = path();
-    if (own.root()) {
-      return redefines().stream().findFirst().map(Layout::located).orElse(Path.ROOT);
-    }
-    List<Segment> all = new ArrayList<>(parent().map(Layout::located).orElse(Path.ROOT).segments());
-    all.addAll(own.segments());
-    return new Path(all);
+  public boolean laid() {
+    return kind.isPresent() || type.has(Shaped.class) || installed() || type.is(Coat.Outfit.class)
+        || type.nested().stream().map(Layout::of).anyMatch(Layout::laid);
   }
 
   /**
@@ -347,21 +376,7 @@ public record Layout(@NonNull Declaration declaration) {
    * @return the type argument, or empty when it extends no {@code Of}
    */
   public Optional<Declaration.Use> reads() {
-    return type().extended().stream()
-        .filter(use -> Kind.reads(use.qualified()) && !use.arguments().isEmpty())
-        .map(use -> use.arguments().getFirst())
-        .findFirst();
-  }
-
-  /**
-   * Returns the type it reads: {@code F} in its own {@code Of<F>}, or in that
-   * of a shape it redefines.
-   *
-   * @return the form or Collar, or empty when it reads none
-   */
-  public Optional<Declaration.Type> form() {
-    return reads().flatMap(Declaration.Use::type)
-        .or(() -> supertypes().stream().map(Layout::form).flatMap(Optional::stream).findFirst());
+    return reads(type);
   }
 
   /**
@@ -370,21 +385,27 @@ public record Layout(@NonNull Declaration declaration) {
    * @return the extensions, empty when its form names none
    */
   public List<String> extensions() {
-    return form().flatMap(each -> each.annotation(Form.Extension.class))
-        .map(each -> each.strings("value"))
-        .orElse(List.of());
+    return extensions(form);
   }
 
   /**
-   * Returns the extension its file has: its own strict one, a redefined
-   * shape's, or its form's first.
+   * Whether it reads {@code Of<@Collared F>}, written on it or, when it
+   * extends no {@code Of} itself, on a shape it extends.
    *
-   * @return the extension without its dot, or empty when it has none
+   * @return true when it does
    */
-  public Optional<String> extension() {
-    return strict()
-        .or(() -> redefines().stream().map(Layout::extension).flatMap(Optional::stream).findFirst())
-        .or(() -> extensions().stream().findFirst());
+  public boolean eachCollared() {
+    return eachCollared(type);
+  }
+
+  /**
+   * Whether it is one per Collar through what it extends: a Collar's part, or
+   * a collared shape.
+   *
+   * @return true when it is
+   */
+  public boolean oneEach() {
+    return oneEach(type);
   }
 
   /**
@@ -397,19 +418,21 @@ public record Layout(@NonNull Declaration declaration) {
    */
   public String summary() {
     List<String> parts = new ArrayList<>();
-    parts.add(type().display());
-    parts.add(kind().map(each -> each.name().toLowerCase(Locale.ROOT)).orElse("-"));
-    String where = located().shown();
-    parts.add(kind().filter(each -> !each.folder()).flatMap(each -> extension())
-        .filter(each -> !located().root())
-        .map(extension -> String.format("%s.%s", where, extension))
+    parts.add(type.display());
+    parts.add(kind.map(each -> each.name().toLowerCase(Locale.ROOT)).orElse("-"));
+    String where = located.shown();
+    parts.add(kind.filter(each -> !each.folder()).flatMap(each -> extension)
+        .filter(each -> !located.root())
+        .map(each -> String.format("%s.%s", where, each))
         .orElse(where));
-    parts.add(collaring().name().toLowerCase(Locale.ROOT));
+    parts.add(collaring.name().toLowerCase(Locale.ROOT));
     parts.add(installed() ? "installed" : tracked() ? "kept" : "scratch");
     List<String> applies = new ArrayList<>();
-    declaration.since().ifPresent(version -> applies.add(String.format("since %s", version)));
-    declaration.before().ifPresent(version -> applies.add(String.format("before %s", version)));
-    declaration.environments().forEach(each -> applies.add(each.toLowerCase(Locale.ROOT)));
+    type.annotation(Applies.class).ifPresent(written -> {
+      written.string("since").ifPresent(version -> applies.add(String.format("since %s", version)));
+      written.string("before").ifPresent(version -> applies.add(String.format("before %s", version)));
+      written.strings("environments").forEach(each -> applies.add(each.toLowerCase(Locale.ROOT)));
+    });
     if (!applies.isEmpty()) {
       parts.add(String.join(", ", applies));
     }
@@ -417,221 +440,50 @@ public record Layout(@NonNull Declaration declaration) {
   }
 
   /**
-   * Whether {@code @Shaped} is written on it, with a path or bare.
+   * Returns a type's own path as {@code @Shaped} writes it.
    *
-   * @return true when it is
+   * @param type the type
+   * @return the path's parts, empty when it writes none
    */
-  public boolean marked() {
-    return type().has(Shaped.class);
+  private static List<String> written(Declaration.Type type) {
+    return type.annotation(Shaped.class).map(each -> each.strings("value")).orElse(List.of());
   }
 
   /**
-   * Returns its own path as written, empty when it keeps the path of the
-   * shape it redefines.
+   * Whether a type has a path: its own, or one it keeps from a shape it
+   * extends.
    *
-   * @return the path's parts, as written
-   */
-  public List<String> written() {
-    return type().annotation(Shaped.class).map(each -> each.strings("value")).orElse(List.of());
-  }
-
-  /**
-   * Returns the strict extension its own {@code @Shaped} asks for.
-   *
-   * @return the extension without its dot, or empty when it asks for none
-   */
-  public Optional<String> strict() {
-    return type().annotation(Shaped.class).flatMap(each -> each.string("extension"));
-  }
-
-  /**
-   * Whether it has a path: its own, or one it keeps from a shape it
-   * redefines.
-   *
+   * @param type the type
    * @return true when it has
    */
-  public boolean placed() {
-    return !written().isEmpty() || supertypes().stream().anyMatch(Layout::placed);
+  private static boolean placed(Declaration.Type type) {
+    return !written(type).isEmpty() || type.supertypes().stream().anyMatch(Layout::placed);
   }
 
   /**
-   * Returns the shapes it redefines: the ones it extends that have a path.
+   * Works out a type's own path, each part saying what its {@code %s} stands
+   * for. With {@code @Collared} in its lineage, every {@code %s} but a list's
+   * last is the Collar's name. Otherwise only the last part takes one: each
+   * element's in a list (its Collar's, for {@code Of<@Collared F>}), and the
+   * one node there in a File or Folder.
    *
-   * @return their layouts, empty when it redefines none
+   * @param type    the type
+   * @param written its path as written
+   * @param many    whether it holds many nodes
+   * @return its own path, the root when it writes none
    */
-  public List<Layout> redefines() {
-    return supertypes().stream().filter(Layout::placed).toList();
-  }
-
-  /**
-   * Returns the type it is laid out inside: the one {@code @Shaped(in)} names,
-   * or else the one it is written in.
-   *
-   * @return its layout, or empty for a top-level type
-   */
-  public Optional<Layout> enclosing() {
-    Optional<Declaration.Type> in = type().annotation(Shaped.class)
-        .flatMap(each -> each.types("in").stream().findFirst())
-        .filter(each -> !each.isExactly(Shaped.class));
-    return in.or(type()::enclosing).map(Layout::of);
-  }
-
-  /**
-   * Returns the shape whose path its own continues: the shape it is laid out
-   * inside. A registered type, a distribution among them, is a root.
-   *
-   * @return the shape's layout, or empty when its path starts at a root
-   */
-  public Optional<Layout> parent() {
-    return enclosing().filter(each -> each.kind().isPresent() && !each.type().is(Distribution.class)
-        && !each.type().has(Registered.class));
-  }
-
-  /**
-   * Whether {@code @Collared} is written on it.
-   *
-   * @return true when it is
-   */
-  public boolean collared() {
-    return type().has(Collared.class);
-  }
-
-  /**
-   * Whether {@code @Collared} is written on it or on a shape it redefines.
-   *
-   * @return true when it is
-   */
-  public boolean collaredInLineage() {
-    return collared() || supertypes().stream().anyMatch(Layout::collaredInLineage);
-  }
-
-  /**
-   * Whether it reads {@code Of<@Collared F>}, written on it or on a shape it
-   * redefines.
-   *
-   * @return true when it does
-   */
-  public boolean eachCollared() {
-    return reads().map(use -> use.has(Collared.class))
-        .orElseGet(() -> supertypes().stream().anyMatch(Layout::eachCollared));
-  }
-
-  /**
-   * Whether it is a kind of Collar.
-   *
-   * @return true when it is
-   */
-  public boolean collar() {
-    return type().is(Collar.class);
-  }
-
-  /**
-   * Returns the collared shape it is laid out inside.
-   *
-   * @return the shape's layout, or empty when it is inside none
-   */
-  public Optional<Layout> collaredAround() {
-    return outer(Layout::collared);
-  }
-
-  /**
-   * Returns what it is laid out inside that is one per Collar already: a
-   * Collar, or else a collared shape.
-   *
-   * @return its layout, or empty when it is inside none
-   */
-  public Optional<Layout> perCollarAround() {
-    return collarAround().or(this::collaredAround);
-  }
-
-  /**
-   * Whether it is a Collar's own part, or redefines one.
-   *
-   * @return true when it is
-   */
-  public boolean partOfCollar() {
-    return collarAround().isPresent() || redefines().stream().anyMatch(Layout::partOfCollar);
-  }
-
-  /**
-   * Whether it is one per Collar through what it extends: a Collar's part, or
-   * a collared shape.
-   *
-   * @return true when it is
-   */
-  public boolean oneEach() {
-    return supertypes().stream().anyMatch(each -> each.partOfCollar() || each.collaredInLineage() || each.oneEach());
-  }
-
-  /**
-   * Decides whether it is kept when it says nothing itself: the nearest type
-   * it extends that says, else the nearest type it is laid out inside that
-   * says, else kept only as part of each Collar.
-   *
-   * @return whether it is kept, and what decided it
-   */
-  public Kept around() {
-    Deque<Layout> pending = new ArrayDeque<>(supertypes());
-    Set<String> seen = new HashSet<>();
-    while (!pending.isEmpty()) {
-      Layout next = pending.removeFirst();
-      if (!seen.add(next.type().qualified())) {
-        continue;
-      }
-      if (next.type().has(Tracked.class)) {
-        return new Kept(true, String.format("it extends %s, which is tracked", next.type().display()));
-      }
-      if (next.type().has(Untracked.class)) {
-        return new Kept(false, String.format("it extends %s, which is untracked", next.type().display()));
-      }
-      pending.addAll(next.supertypes());
-    }
-    Optional<Layout> outer = enclosing();
-    while (outer.isPresent()) {
-      Layout each = outer.get();
-      String display = each.type().display();
-      if (each.collar()) {
-        return new Kept(true, String.format("it's inside %s, which is a Collar", display));
-      }
-      if (each.collared()) {
-        return new Kept(true, String.format("it's inside %s, which is collared", display));
-      }
-      if (each.type().has(Tracked.class)) {
-        return new Kept(true, String.format("it's inside %s, which is tracked", display));
-      }
-      if (each.type().has(Untracked.class)) {
-        return new Kept(false, String.format("it's inside %s, which is untracked", display));
-      }
-      outer = each.enclosing();
-    }
-    if (collared() || oneEach() || eachCollared()) {
-      return new Kept(true, "it's part of each Collar");
-    }
-    return new Kept(false, "nothing around it is kept");
-  }
-
-  /**
-   * Returns its own path, each part saying what its {@code %s} stands for.
-   * With {@code @Collared}, every {@code %s} but a list's last is the
-   * Collar's name. Otherwise only the last part takes one: each element's in
-   * a list (its Collar's, for {@code Of<@Collared F>}), and the one node there
-   * in a File or Folder.
-   *
-   * @return its own path, empty when it keeps a redefined shape's
-   */
-  public Path path() {
-    List<String> written = written();
+  private static Path path(Declaration.Type type, List<String> written, boolean many) {
     int last = written.size() - 1;
-    boolean collared = collaredInLineage();
+    boolean collared = collaredInLineage(type);
     List<Segment> segments = new ArrayList<>();
     for (int index = 0; index < written.size(); index++) {
       String part = written.get(index);
       Optional<Stands> stands = Optional.empty();
       if (part.contains("%s")) {
         if (collared) {
-          stands = Optional.of(!many() || index < last ? Stands.COLLAR : Stands.EACH);
+          stands = Optional.of(!many || index < last ? Stands.COLLAR : Stands.EACH);
         } else if (index == last) {
-          stands = Optional.of(!many() ? Stands.ONE : eachCollared() ? Stands.COLLAR : Stands.EACH);
+          stands = Optional.of(!many ? Stands.ONE : eachCollared(type) ? Stands.COLLAR : Stands.EACH);
         }
       }
       segments.add(new Segment(part, stands));
@@ -640,47 +492,156 @@ public record Layout(@NonNull Declaration declaration) {
   }
 
   /**
-   * Finds the nearest type it is laid out inside that passes a test.
+   * Returns {@code F} as written in the {@code Of<F>} a type extends itself.
    *
-   * @param test the test
-   * @return its layout, or empty when none passes
+   * @param type the type
+   * @return the type argument, or empty when it extends no {@code Of}
    */
-  private Optional<Layout> outer(Predicate<Layout> test) {
-    Optional<Layout> outer = enclosing();
-    while (outer.isPresent()) {
-      if (test.test(outer.get())) {
-        return outer;
-      }
-      outer = outer.get().enclosing();
+  private static Optional<Declaration.Use> reads(Declaration.Type type) {
+    return type.extended().stream()
+        .filter(use -> Kind.reads(use.qualified()) && !use.arguments().isEmpty())
+        .map(use -> use.arguments().getFirst())
+        .findFirst();
+  }
+
+  /**
+   * Returns the type a type reads: {@code F} in its own {@code Of<F>}, or in
+   * that of the first shape it extends that reads one.
+   *
+   * @param type the type
+   * @return the form or Collar, or empty when it reads none
+   */
+  private static Optional<Declaration.Type> form(Declaration.Type type) {
+    return reads(type).flatMap(Declaration.Use::type)
+        .or(() -> type.supertypes().stream().map(Layout::form).flatMap(Optional::stream).findFirst());
+  }
+
+  /**
+   * Returns the extensions a form reads.
+   *
+   * @param form the form, or empty for none
+   * @return the extensions, the one Tabbie writes first, empty when it names
+   *         none
+   */
+  private static List<String> extensions(Optional<Declaration.Type> form) {
+    return form.flatMap(each -> each.annotation(Form.Extension.class))
+        .map(each -> each.strings("value"))
+        .orElse(List.of());
+  }
+
+  /**
+   * Whether {@code @Collared} is written on a type or anything in its
+   * lineage.
+   *
+   * @param type the type
+   * @return true when it is
+   */
+  private static boolean collaredInLineage(Declaration.Type type) {
+    return type.lineage().stream().anyMatch(each -> each.has(Collared.class));
+  }
+
+  /**
+   * Whether a type reads {@code Of<@Collared F>}, written on it or, when it
+   * extends no {@code Of} itself, on a type it extends.
+   *
+   * @param type the type
+   * @return true when it does
+   */
+  private static boolean eachCollared(Declaration.Type type) {
+    return reads(type).map(use -> use.has(Collared.class))
+        .orElseGet(() -> type.supertypes().stream().anyMatch(Layout::eachCollared));
+  }
+
+  /**
+   * Whether a type is a Collar's own part, or redefines one.
+   *
+   * @param type the type
+   * @return true when it is
+   */
+  private static boolean partOfCollar(Declaration.Type type) {
+    return around(type, each -> each.is(Collar.class)).isPresent()
+        || type.supertypes().stream().filter(Layout::placed).anyMatch(Layout::partOfCollar);
+  }
+
+  /**
+   * Whether a type is one per Collar through what it extends: a Collar's
+   * part, or a collared shape.
+   *
+   * @param type the type
+   * @return true when it is
+   */
+  private static boolean oneEach(Declaration.Type type) {
+    return type.supertypes().stream()
+        .anyMatch(each -> partOfCollar(each) || collaredInLineage(each) || oneEach(each));
+  }
+
+  /**
+   * Decides whether a type is kept when it says nothing itself: the nearest
+   * type in its lineage that says, else the nearest type it is laid out
+   * inside that says, else kept only as part of each Collar.
+   *
+   * @param type the type
+   * @return whether it is kept, and what decided it
+   */
+  private static Kept kept(Declaration.Type type) {
+    Optional<Kept> extended = type.lineage().stream()
+        .skip(1)
+        .filter(each -> each.has(Tracked.class) || each.has(Untracked.class))
+        .findFirst()
+        .map(each -> each.has(Tracked.class)
+            ? new Kept(true, String.format("it extends %s, which is tracked", each.display()))
+            : new Kept(false, String.format("it extends %s, which is untracked", each.display())));
+    Optional<Kept> inside = extended.isPresent()
+        ? extended
+        : around(type, each -> each.is(Collar.class) || each.has(Collared.class) || each.has(Tracked.class)
+            || each.has(Untracked.class))
+            .map(each -> {
+              String display = each.display();
+              if (each.is(Collar.class)) {
+                return new Kept(true, String.format("it's inside %s, which is a Collar", display));
+              }
+              if (each.has(Collared.class)) {
+                return new Kept(true, String.format("it's inside %s, which is collared", display));
+              }
+              return each.has(Tracked.class)
+                  ? new Kept(true, String.format("it's inside %s, which is tracked", display))
+                  : new Kept(false, String.format("it's inside %s, which is untracked", display));
+            });
+    if (inside.isPresent()) {
+      return inside.get();
     }
-    return Optional.empty();
+    return type.has(Collared.class) || oneEach(type) || eachCollared(type)
+        ? new Kept(true, "it's part of each Collar")
+        : new Kept(false, "nothing around it is kept");
   }
 
   /**
-   * Reads a type's layout.
+   * Returns the type a type is laid out inside: the one {@code @Shaped(in)}
+   * names, or else the one it is written in.
    *
-   * @param type the type, as a reader sees it
-   * @return its layout
+   * @param type the type
+   * @return the type it is inside, or empty for a top-level type
    */
-  public static Layout of(@NonNull Declaration.Type type) {
-    return new Layout(new Declaration(type));
+  private static Optional<Declaration.Type> enclosing(Declaration.Type type) {
+    return type.annotation(Shaped.class)
+        .flatMap(each -> each.types("in").stream().findFirst())
+        .filter(each -> !each.isExactly(Shaped.class))
+        .or(type::enclosing);
   }
 
   /**
-   * Returns the type it lays out.
+   * Walks out through the types a type is laid out inside, nearest first, to
+   * the first that passes a test.
    *
-   * @return the type, as a reader sees it
+   * @param type the type
+   * @param test the test
+   * @return the nearest type around it passing the test, or empty when none
+   *         does
    */
-  public Declaration.Type type() {
-    return declaration.type();
-  }
-
-  /**
-   * Returns the layouts of the types it extends directly.
-   *
-   * @return their layouts
-   */
-  public List<Layout> supertypes() {
-    return declaration.supertypes().stream().map(Layout::new).toList();
+  private static Optional<Declaration.Type> around(Declaration.Type type, Predicate<Declaration.Type> test) {
+    return Stream.iterate(enclosing(type), Optional::isPresent, each -> enclosing(each.get()))
+        .map(Optional::get)
+        .filter(test)
+        .findFirst();
   }
 }

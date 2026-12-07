@@ -26,6 +26,6 @@ import cat.tabbie.sdk.registry.Ruled;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.TYPE, ElementType.TYPE_USE})
-@Ruled(Shaped.Check.class)
+@Ruled(Shaped.class)
 public @interface Collared {
 }

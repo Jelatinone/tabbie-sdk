@@ -6,7 +6,6 @@ import java.util.Set;
 
 import cat.tabbie.sdk.distribution.Component;
 import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.platform.Package;
 import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;
@@ -108,13 +107,13 @@ public interface Product {
   }
 
   /**
-   * A published release of one distribution: its components, the system
-   * packages they require, and every target it serves, as its provider
-   * declares them. A release serves one environment, so a client build and a
-   * server build of a distribution are separate releases, on channels of their
-   * own. Where its content goes is not the release's to say: its
-   * distribution's {@link cat.tabbie.sdk.moment.Install @Install} shapes
-   * applying to its targets say it, by version, and the
+   * A published release of one distribution: its components and every target
+   * it serves, as its provider declares them. A release serves one
+   * environment, so a client build and a server build of a distribution are
+   * separate releases, on channels of their own. Where its content goes is
+   * not the release's to say: its distribution's
+   * {@link cat.tabbie.sdk.moment.Install @Install} shapes applying to its
+   * targets say it, by version, and the
    * {@link cat.tabbie.sdk.registry.Registry#check(Product.Build)
    * registry checks} one does.
    *
@@ -124,7 +123,6 @@ public interface Product {
    * @param releaseNumber positive provider-assigned release number
    * @param content       nonempty components, each a distinct file of this
    *                      release
-   * @param packages      system packages the components require
    * @param distribution  distribution the release is for
    * @param targets       nonempty targets the release serves, such as every
    *                      game version it runs, all of one environment
@@ -135,12 +133,11 @@ public interface Product {
       @NonNull Instant releaseDate,
       long releaseNumber,
       @NonNull Set<Component> content,
-      @NonNull Set<Package> packages,
       @NonNull Identity<Distribution> distribution,
       @NonNull Set<Target> targets) implements Release<Component> {
 
     /**
-     * Copies the components, packages and targets, then checks shared
+     * Copies the components and targets, then checks shared
      * release invariants, that every component is a distinct file of this
      * release, that the targets are of its distribution and of one environment,
      * and that the components serve exactly the targets, and so only its
@@ -155,7 +152,6 @@ public interface Product {
      */
     public Build {
       content = Set.copyOf(content);
-      packages = Set.copyOf(packages);
       targets = Set.copyOf(targets);
       Release.validate(releaseName, releaseNumber);
       Release.Payload.validate(coordinates, content);

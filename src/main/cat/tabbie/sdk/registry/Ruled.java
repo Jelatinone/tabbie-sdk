@@ -7,11 +7,16 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Names the {@link Rule} of the annotation or type it sits on. A declaration
- * is under the rules of every annotation written on it, its methods, and the
- * types it extends, of those annotations' own annotations, and of the types
- * it extends themselves: a rule on {@code @Command} checks every command, one
- * on {@code @Hook} every hook, and one on a type every type extending it.
+ * Names the {@link Rule rules} of the annotation or type it sits on, in the
+ * order they run. A declaration is under the rules of every annotation
+ * written on it and its methods, and of every type it extends, of those
+ * annotations' own annotations, and of the types it extends themselves: the
+ * rules on {@code @Command} check every command, those on {@code @Hook} every
+ * hook, and those on a type every type extending it.
+ *
+ * <p>
+ * A value naming another annotation or type carrying {@code @Ruled} stands for
+ * that one's rules, so the kinds of shape share {@code @Shaped}'s.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -19,10 +24,10 @@ import java.lang.annotation.Target;
 public @interface Ruled {
 
   /**
-   * Returns the rule.
+   * Returns the rules, in the order they run, or what shares its rules.
    *
-   * @return the rule's class, a top-level one with a public constructor
-   *         taking nothing
+   * @return each rule's record, or an annotation or type carrying
+   *         {@code @Ruled} whose rules these share
    */
-  Class<? extends Rule> value();
+  Class<?>[] value();
 }
