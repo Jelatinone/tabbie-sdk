@@ -10,7 +10,7 @@ import cat.tabbie.sdk.registry.Ruled;
 
 /**
  * Leaves a shape as scratch, with the Cat, where something around it is kept:
- * inside a Collar, inside a tracked folder, or redefining a tracked shape. It
+ * inside a layer, inside a tracked folder, or redefining a tracked shape. It
  * is refused where it changes nothing.
  */
 @Documented

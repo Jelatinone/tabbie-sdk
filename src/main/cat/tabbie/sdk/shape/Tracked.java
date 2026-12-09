@@ -15,9 +15,10 @@ import cat.tabbie.sdk.registry.Ruled;
 import lombok.NonNull;
 
 /**
- * Keeps a shape: with the Coat, or with its Collar inside a Collar. Tracking
- * is declared only, like {@code git add}: outside Collars nothing is kept
- * unless a shape says so, and everything beneath a tracked folder is kept too.
+ * Keeps a shape: with the Coat, or with its layer inside a Coat kind's
+ * folder. Tracking is declared only, like {@code git add}: outside a layer
+ * nothing is kept unless a shape says so, and everything beneath a tracked
+ * folder is kept too.
  * It is refused where it changes nothing.
  */
 @Documented

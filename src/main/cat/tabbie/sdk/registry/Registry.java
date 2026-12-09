@@ -31,7 +31,6 @@ import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
 import cat.tabbie.sdk.metatabbie.Coat;
-import cat.tabbie.sdk.metatabbie.Collar;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.shape.Layout;
 import cat.tabbie.sdk.target.Applies;
@@ -52,7 +51,7 @@ import lombok.experimental.FieldDefaults;
  *
  * <p>
  * A registered type is a type of the kind it extends: a {@link Distribution}
- * or a {@link Collar} kind, each named by its identifier, or a content
+ * or a {@link Coat} kind, each named by its identifier, or a content
  * {@link Artifact family}. A
  * distribution goes by its identifier and by that of every registered type it
  * extends, as {@link Applies} names them. Its environments are those of the
@@ -82,7 +81,7 @@ import lombok.experimental.FieldDefaults;
  *                      refused left out
  * @param distributions every registered distribution type, the types others
  *                      extend included, by identifier
- * @param collars       every registered Collar kind, by identifier
+ * @param coats         every registered Coat kind, by identifier
  * @param lines         the line each distribution type declaring a
  *                      {@link Catalog} names, by that type
  * @param families      every registered content family
@@ -95,7 +94,7 @@ import lombok.experimental.FieldDefaults;
 public record Registry(
     @NonNull List<Registration> registrations,
     @NonNull Map<Identity<Distribution>, Class<? extends Distribution>> distributions,
-    @NonNull Map<Identity<Collar>, Class<? extends Collar>> collars,
+    @NonNull Map<Identity<Coat>, Class<? extends Coat>> coats,
     @NonNull Map<Class<?>, Class<? extends Version<?>>> lines,
     @NonNull Set<Class<? extends Artifact>> families,
     @NonNull Map<Class<?>, Declaration> declarations,
@@ -105,16 +104,16 @@ public record Registry(
   /**
    * The kinds a registered type is a type of.
    */
-  private static final List<Class<?>> KINDS = List.of(Distribution.class, Collar.class, Artifact.class);
+  private static final List<Class<?>> KINDS = List.of(Distribution.class, Coat.class, Artifact.class);
 
   /**
-   * Copies the registrations, the distributions, the Collar kinds, the
+   * Copies the registrations, the distributions, the Coat kinds, the
    * lines, the families, the declarations, the records and the refusals.
    */
   public Registry {
     registrations = List.copyOf(registrations);
     distributions = Map.copyOf(distributions);
-    collars = Map.copyOf(collars);
+    coats = Map.copyOf(coats);
     lines = Map.copyOf(lines);
     families = Set.copyOf(families);
     declarations = Map.copyOf(declarations);
@@ -355,33 +354,6 @@ public record Registry(
   }
 
   /**
-   * Finds the outfit a distribution wears on one side: the one declared in
-   * the distribution, or else in the nearest distribution it extends, that
-   * applies to the environment.
-   *
-   * @param distribution the distribution's identifier
-   * @param environment  the side
-   * @return the outfit, or empty when the distribution and every distribution
-   *         it extends declare none for that side
-   */
-  public Optional<Declaration> outfit(
-      @NonNull Identity<Distribution> distribution,
-      @NonNull Environment environment) {
-    return type(distribution).stream()
-        .flatMap(type -> levels(type).stream().flatMap(List::stream))
-        .flatMap(each -> Stream.of(each.getDeclaredClasses())
-            .filter(Coat.Outfit.class::isAssignableFrom)
-            .sorted(Comparator.comparing(Class::getSimpleName)))
-        .filter(outfit -> {
-          Applies applies = outfit.getAnnotation(Applies.class);
-          return applies == null || applies.environments().length == 0
-              || List.of(applies.environments()).contains(environment);
-        })
-        .flatMap(outfit -> Optional.ofNullable(declarations.get(outfit)).stream())
-        .findFirst();
-  }
-
-  /**
    * Assesses an artifact on a target: unsupported where its family installs
    * nowhere on the target's distribution and environment, and otherwise
    * supported where it names the target.
@@ -548,7 +520,7 @@ public record Registry(
 
     Map<Identity<Distribution>, Class<? extends Distribution>> distributions = new LinkedHashMap<>();
 
-    Map<Identity<Collar>, Class<? extends Collar>> collars = new LinkedHashMap<>();
+    Map<Identity<Coat>, Class<? extends Coat>> coats = new LinkedHashMap<>();
 
     Map<Class<?>, Declaration> declarations = new LinkedHashMap<>();
 
@@ -626,7 +598,7 @@ public record Registry(
       Set<Class<? extends Artifact>> families = types.getOrDefault(Artifact.class, Set.of()).stream()
           .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
           .collect(Collectors.toCollection(LinkedHashSet::new));
-      return new Registry(registrations, distributions, collars, lines, families, declarations, records, refused);
+      return new Registry(registrations, distributions, coats, lines, families, declarations, records, refused);
     }
 
     /**
@@ -648,7 +620,7 @@ public record Registry(
     }
 
     /**
-     * Registers one type as a type of its kind, and a distribution or a Collar
+     * Registers one type as a type of its kind, and a distribution or a Coat
      * kind by its identifier too, claiming each name for its module. The type
      * has passed {@link Registered}'s rules, so it is of a kind and, unless a
      * family, an interface naming its identifier.
@@ -668,7 +640,7 @@ public record Registry(
       if (kind == Distribution.class) {
         distributions.putIfAbsent(Identity.parse(id), type.asSubclass(Distribution.class));
       } else {
-        collars.putIfAbsent(Identity.parse(id), type.asSubclass(Collar.class));
+        coats.putIfAbsent(Identity.parse(id), type.asSubclass(Coat.class));
       }
     }
 

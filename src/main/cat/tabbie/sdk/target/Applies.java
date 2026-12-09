@@ -451,9 +451,8 @@ public @interface Applies {
   }
 
   /**
-   * {@code @Applies} says something where it sits: on a type, about a shape or
-   * an outfit within it, or about a distribution; on a method, about a
-   * moment.
+   * {@code @Applies} says something where it sits: on a type, about a shape
+   * within it, or about a distribution; on a method, about a moment.
    *
    * @param type    the declared type
    * @param element the type, or a method of it, carrying {@code @Applies}
@@ -468,7 +467,7 @@ public @interface Applies {
         return type.applies().isEmpty() || type.is(Distribution.class) || layout.laid()
             ? Optional.empty()
             : Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(), "Applies",
-                "nothing within it is a shape or an outfit"));
+                "nothing within it is a shape"));
       }
       return element instanceof Declaration.Method method && !method.applies().isEmpty()
           && method.marked(Verb.class).isEmpty() && method.marked(Hook.class).isEmpty()

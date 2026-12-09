@@ -17,7 +17,7 @@
  * where the lock's files are installed, a parameter's changes and commands</li>
  * <li>{@link cat.tabbie.sdk.dialogue}: what moments say and hear</li>
  * <li>{@link cat.tabbie.sdk.metatabbie}: what a Cat keeps and wears, such as
- * its Collars</li>
+ * its saves</li>
  * <li>{@link cat.tabbie.sdk.content}: content, and the families it belongs
  * to</li>
  * <li>{@link cat.tabbie.sdk.distribution}: runtime families, how they start,

@@ -2,9 +2,7 @@ package cat.tabbie.sdk.distribution;
 
 import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
-import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.registry.Registered;
-import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.target.Applies;
 
 /**
@@ -33,6 +31,5 @@ import cat.tabbie.sdk.target.Applies;
  * none says. Its versions are read by the line the nearest {@link Catalog} up
  * what it extends names.
  */
-@Ruled(Coat.Outfit.OnePerSide.class)
 public interface Distribution {
 }

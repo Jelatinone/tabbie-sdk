@@ -13,14 +13,14 @@ import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
-import cat.tabbie.sdk.metatabbie.Collar;
+import cat.tabbie.sdk.metatabbie.Coat;
 import lombok.NonNull;
 
 
 /**
  * Registers a type with tabbie, as a type of the kind it extends: a
  * {@link cat.tabbie.sdk.distribution.Distribution distribution}, a
- * {@link cat.tabbie.sdk.metatabbie.Collar Collar} kind or a content
+ * {@link cat.tabbie.sdk.metatabbie.Coat Coat} kind or a content
  * {@link cat.tabbie.sdk.content.Artifact family}. Registering is how a module
  * tells tabbie what it adds. While the module compiles, its registered types
  * are listed in its {@link Registration} index; the registry reads what each
@@ -33,9 +33,9 @@ import lombok.NonNull;
  * such as {@code acme:loader} for every mod loader,
  * is registered the same way, so a declaration can name all of them at once.
  * Names nest as the types do: a distribution goes by its own identifier and by
- * that of every registered type it extends. A Collar kind is registered by
+ * that of every registered type it extends. A Coat kind is registered by
  * its identifier too, such as {@code acme:world}, which keys the
- * parameters each Collar keeps.
+ * parameters each layer of it keeps.
  *
  * <p>
  * The names users see come from {@link #shown()}: the singular and the plural,
@@ -51,7 +51,7 @@ import lombok.NonNull;
 public @interface Registered {
 
   /**
-   * Returns the identifier a distribution or a Collar kind is registered by,
+   * Returns the identifier a distribution or a Coat kind is registered by,
    * such as {@code acme:modded}, in the form
    * {@link cat.tabbie.sdk.catalog.Identity#parse(String)} parses. A family
    * names none.
@@ -70,7 +70,7 @@ public @interface Registered {
   String[] shown() default {};
 
   /**
-   * A registered type is a distribution, a Collar kind or a content family.
+   * A registered type is a distribution, a Coat kind or a content family.
    *
    * @param type the declared type
    */
@@ -80,8 +80,8 @@ public @interface Registered {
     public Optional<Reason.Declaration> refusal() {
       return type.has(Registered.class) && kind(type).isEmpty()
           ? Optional.of(Reason.Declaration.of(ExtendsAKind.class, type.display(),
-              "%s is registered, but is neither a distribution, a Collar kind nor a content family.")
-              .withFix(new Fix.Help("Extend Distribution, Collar or Artifact.")))
+              "%s is registered, but is neither a distribution, a Coat kind nor a content family.")
+              .withFix(new Fix.Help("Extend Distribution, Coat or Artifact.")))
           : Optional.empty();
     }
 
@@ -92,7 +92,7 @@ public @interface Registered {
      * @return the kind, or empty when it extends none
      */
     static Optional<Class<?>> kind(@NonNull Declaration.Type type) {
-      return Stream.<Class<?>>of(Distribution.class, Collar.class, Artifact.class)
+      return Stream.<Class<?>>of(Distribution.class, Coat.class, Artifact.class)
           .filter(type::is)
           .findFirst();
     }
@@ -101,14 +101,14 @@ public @interface Registered {
      * Names a kind as a message does.
      *
      * @param kind the kind
-     * @return {@code distribution}, {@code Collar kind} or
+     * @return {@code distribution}, {@code Coat kind} or
      *         {@code content family}
      */
     static String noun(@NonNull Class<?> kind) {
       if (kind == Distribution.class) {
         return "distribution";
       }
-      return kind == Collar.class ? "Collar kind" : "content family";
+      return kind == Coat.class ? "Coat kind" : "content family";
     }
   }
 
@@ -126,13 +126,13 @@ public @interface Registered {
           .filter(registered -> ExtendsAKind.kind(type).filter(Artifact.class::equals).isPresent())
           .flatMap(registered -> registered.string("value"))
           .map(id -> Reason.Declaration.of(FamilyNamesNoIdentifier.class, type.display(),
-              "%s registers itself, so it names no identifier; only a distribution or a Collar kind does.")
+              "%s registers itself, so it names no identifier; only a distribution or a Coat kind does.")
               .withFix(new Fix.Write("@Registered")));
     }
   }
 
   /**
-   * A distribution or a Collar kind is an interface, never instantiated.
+   * A distribution or a Coat kind is an interface, never instantiated.
    *
    * @param type the declared type
    */
@@ -151,7 +151,7 @@ public @interface Registered {
   }
 
   /**
-   * A distribution or a Collar kind names its identifier, such as
+   * A distribution or a Coat kind names its identifier, such as
    * {@code acme:modded}.
    *
    * @param type the declared type

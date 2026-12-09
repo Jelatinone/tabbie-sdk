@@ -421,7 +421,7 @@ public sealed interface Reason {
       /**
        * Removing an annotation from the declaration.
        *
-       * @param annotation the annotation, as written, such as {@code @Collared}
+       * @param annotation the annotation, as written, such as {@code @Tracked}
        */
       record Remove(@NonNull String annotation) implements Fix {
 

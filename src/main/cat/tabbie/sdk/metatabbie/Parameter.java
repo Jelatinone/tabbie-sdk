@@ -33,16 +33,19 @@ import lombok.NonNull;
 /**
  * Marks a value users set: a parameter. It sits on a default method that
  * takes nothing, of a shape whose file keeps keys, such as
- * {@link cat.tabbie.sdk.form.Properties}, of a distribution, or of a Collar
- * kind. The method's body gives the default; once the Cat is set, the method
- * answers its value instead, from the Collar, then the Coat, then the
- * default. In a file, the parameter is written under its key before each run
- * and read back on import; elsewhere it is kept on the Coat, or on each
- * Collar for a Collar kind's.
+ * {@link cat.tabbie.sdk.form.Properties}, of a distribution, or of a
+ * {@link Coat} kind. The method's body gives the default; once the Cat is
+ * set, the method answers its value instead, from the layer, then the Coat,
+ * then the default. In a file, the parameter is written under its key before
+ * each run and read back on import; elsewhere it is kept on the Coat, or on
+ * each layer for a Coat kind's.
  *
  * <p>
  * A parameter is a string, a number, a boolean or an enum, a record, or a
- * list of those or of records, outside a file. A record's fields carrying
+ * list of those or of records, outside a file. Typed with a {@link Coat}
+ * kind, or a list of one, it refers to layers the Cat holds, and is kept by
+ * their names, such as a server's setting naming the World it runs; it has
+ * no default, since the player picks the layers. A record's fields carrying
  * this annotation too are what users set, each one of the same types but a
  * record; its other fields come from the parameter's default. A record with
  * one such field, such as {@link cat.tabbie.sdk.platform.Port}, is kept as
@@ -59,7 +62,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.METHOD, ElementType.RECORD_COMPONENT})
-@Ruled({Parameter.OnKeyedShapeDistributionOrCollar.class, Parameter.FileKeepsKeys.class, Parameter.NotUntracked.class,
+@Ruled({Parameter.OnKeyedShapeDistributionOrCoat.class, Parameter.FileKeepsKeys.class, Parameter.NotUntracked.class,
     Parameter.HasRegisteredOwner.class, Parameter.OverrideNotRestated.class, Parameter.HasDefault.class,
     Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.OnlyNumbersBounded.class,
     Parameter.BoundsInOrder.class, Parameter.RecordMarksFields.class, Parameter.LoneFieldNamesNoKey.class,
@@ -234,21 +237,21 @@ public @interface Parameter {
 
   /**
    * A parameter sits on a shape whose file keeps keys, a distribution or a
-   * Collar kind.
+   * Coat kind.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  record OnKeyedShapeDistributionOrCollar(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record OnKeyedShapeDistributionOrCoat(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return Declared.declaredOn(type).isEmpty() || layout.kind().filter(Layout.Kind.FILE::equals).isPresent()
-          || type.is(Distribution.class) || type.is(Collar.class)
+          || type.is(Distribution.class) || type.is(Coat.class)
               ? Optional.empty()
-              : Optional.of(Reason.Declaration.displaced(OnKeyedShapeDistributionOrCollar.class, type.display(),
+              : Optional.of(Reason.Declaration.displaced(OnKeyedShapeDistributionOrCoat.class, type.display(),
                   "Parameter",
-                  "a shape whose file keeps keys, a distribution or a Collar kind"));
+                  "a shape whose file keeps keys, a distribution or a Coat kind"));
     }
   }
 
@@ -259,7 +262,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(OnKeyedShapeDistributionOrCollar.class)
+  @Rule.After(OnKeyedShapeDistributionOrCoat.class)
   record FileKeepsKeys(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -322,7 +325,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({OnKeyedShapeDistributionOrCollar.class, FileKeepsKeys.class})
+  @Rule.After({OnKeyedShapeDistributionOrCoat.class, FileKeepsKeys.class})
   record OverrideNotRestated(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -341,7 +344,8 @@ public @interface Parameter {
   }
 
   /**
-   * A parameter has a default: its method has a body returning it.
+   * A parameter has a default: its method has a body returning it. One
+   * referring to layers has none, since the player picks them.
    *
    * @param type   the declared type
    * @param method the parameter's method
@@ -352,6 +356,7 @@ public @interface Parameter {
     @Override
     public Optional<Reason.Declaration> refusal() {
       return !type.record() && !method.has(Change.After.class) && method.abstracted()
+          && !method.returns().references()
           ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(method),
               "%s is a parameter with no default.")
               .withFix(new Fix.Help("Make it a default method whose body returns the default.")))
@@ -639,6 +644,9 @@ public @interface Parameter {
                 method.getName()));
           });
       for (Declared parameter : parameters) {
+        if (parameter.type().references()) {
+          continue;
+        }
         String name = String.format("%s.%s", type.display(), parameter.name());
         Object value;
         try {

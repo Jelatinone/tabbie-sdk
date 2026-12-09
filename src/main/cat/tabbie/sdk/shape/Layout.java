@@ -5,12 +5,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Coat;
-import cat.tabbie.sdk.metatabbie.Collar;
 import cat.tabbie.sdk.moment.Install;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Registered;
@@ -23,9 +23,9 @@ import lombok.experimental.FieldDefaults;
 /**
  * How a shape is laid out, as its declaration says, worked out once by
  * {@link #of(Declaration.Type)} for both readers: its kind, its path and what
- * each placeholder in it stands for, how it is one per Collar, whether it is
- * kept, and the line summing it up. A type that is no shape has no kind, and
- * says nothing a shape says.
+ * each placeholder in it stands for, how it is one per layer of a
+ * {@link Coat} kind, whether it is kept, and the line summing it up. A type
+ * that is no shape has no kind, and says nothing a shape says.
  *
  * <p>
  * Two walks work it out: up its {@link Declaration.Type#lineage() lineage},
@@ -40,14 +40,14 @@ import lombok.experimental.FieldDefaults;
  *                  a shape it redefines, or has none
  * @param path      its own path, each part saying what its placeholder stands
  *                  for
- * @param located   its whole path from its root, the Cat's or its Collar's:
+ * @param located   its whole path from its root, the Cat's or its layer's:
  *                  the path of the shape it is laid out inside, then its own;
  *                  for a redefinition keeping its path, the redefined shape's
  * @param redefines the shapes it redefines: those it extends directly that
  *                  have a path
- * @param within    what it is laid out inside that is one per Collar
- *                  already: a Collar, or else a collared shape
- * @param collaring how it is one per Collar
+ * @param within    what it is laid out inside that is one per layer
+ *                  already: a Coat kind, or else a shape one per layer
+ * @param layering  how it is one per layer
  * @param kept      whether what is around it keeps it, and what decided it,
  *                  for when it says nothing itself
  * @param form      the type it reads: {@code F} in its own {@code Of<F>}, or
@@ -63,7 +63,7 @@ public record Layout(
     @NonNull Path located,
     @NonNull List<Layout> redefines,
     @NonNull Optional<Layout> within,
-    @NonNull Collaring collaring,
+    @NonNull Layering layering,
     @NonNull Kept kept,
     @NonNull Optional<Declaration.Type> form,
     @NonNull Optional<String> extension) {
@@ -170,6 +170,11 @@ public record Layout(
   }
 
   /**
+   * What looks like a placeholder in a path: a word in braces.
+   */
+  private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^}/]+)}");
+
+  /**
    * What a placeholder in a path stands for.
    */
   public enum Stands {
@@ -187,15 +192,15 @@ public record Layout(
     EACH,
 
     /**
-     * The Collar's name: {@value Shaped#COLLAR}.
+     * A layer's name: a Coat kind's placeholder, such as {@code {world}}.
      */
-    COLLAR
+    LAYER
   }
 
   /**
-   * How a place is one per Collar.
+   * How a place is one per layer of a Coat kind.
    */
-  public enum Collaring {
+  public enum Layering {
 
     /**
      * Not at all: the Cat's, or its Coat's.
@@ -203,23 +208,25 @@ public record Layout(
     NONE,
 
     /**
-     * {@code @Collared} on one node: one node per Collar.
+     * A Coat kind's placeholder in one node's path, such as
+     * <code>{world}_nether</code>: one node per layer.
      */
     NODE,
 
     /**
-     * {@code @Collared} on a list: one whole list per Collar.
+     * A Coat kind's placeholder in a list's path: one whole list per layer.
      */
     LIST,
 
     /**
-     * {@code Of<@Collared F>}: each element a different Collar's.
+     * {@code Of<K>}, a Coat kind {@code K}: each node it holds is a layer of
+     * {@code K}, named by its {@value Shaped#NAME}.
      */
     EACH,
 
     /**
-     * Inside a Collar or a collared shape, or redefining such a part: part of
-     * each Collar as it is.
+     * Inside a Coat kind or a shape one per layer, or redefining such a part:
+     * part of each layer as it is.
      */
     PART
   }
@@ -227,7 +234,7 @@ public record Layout(
   /**
    * One part of a path, and what its placeholder stands for.
    *
-   * @param text   the part as written, such as <code>{collar}_caves</code>
+   * @param text   the part as written, such as <code>{world}_nether</code>
    * @param stands what its placeholder stands for, or empty for a plain name
    */
   public record Segment(@NonNull String text, @NonNull Optional<Stands> stands) {
@@ -248,7 +255,20 @@ public record Layout(
      * @return how many there are
      */
     public long placeholders() {
-      return count(Shaped.NAME) + count(Shaped.COLLAR);
+      return PLACEHOLDER.matcher(text).results().count();
+    }
+
+    /**
+     * Returns the layer this part names: the word in the Coat kind's
+     * placeholder it holds.
+     *
+     * @return the word, such as {@code world}, or empty when it names none
+     */
+    public Optional<String> layer() {
+      return PLACEHOLDER.matcher(text).results()
+          .map(result -> result.group(1))
+          .filter(word -> !Shaped.NAME.equals(String.format("{%s}", word)))
+          .findFirst();
     }
   }
 
@@ -285,7 +305,7 @@ public record Layout(
     /**
      * Shows the path as written.
      *
-     * @return the path, such as <code>{collar}_caves/region</code>, or
+     * @return the path, such as <code>{world}_nether/region</code>, or
      *         {@code /} for the root
      */
     public String shown() {
@@ -299,7 +319,7 @@ public record Layout(
    *
    * @param kept whether it is kept
    * @param why  what decided it, as a clause, such as
-   *             {@code it's inside World, which is a Collar}
+   *             {@code it's inside World, which is a Coat kind}
    */
   public record Kept(boolean kept, @NonNull String why) {
   }
@@ -325,15 +345,15 @@ public record Layout(
             .map(each -> new Path(Stream.concat(each.located().segments().stream(), path.segments().stream())
                 .toList()))
             .orElse(path);
-    Optional<Declaration.Type> collarAround = around(type, each -> each.is(Collar.class));
-    Optional<Declaration.Type> collaredAround = around(type, each -> each.has(Collared.class));
-    Collaring collaring;
-    if (collaredInLineage(type)) {
-      collaring = many ? Collaring.LIST : Collaring.NODE;
-    } else if (eachCollared(type)) {
-      collaring = Collaring.EACH;
+    Optional<Declaration.Type> kindAround = around(type, Layout::coat);
+    Optional<Declaration.Type> layerAround = around(type, Layout::perLayer);
+    Layering layering;
+    if (namesLayer(type)) {
+      layering = many ? Layering.LIST : Layering.NODE;
+    } else if (eachLayer(type)) {
+      layering = Layering.EACH;
     } else {
-      collaring = partOfCollar(type) || collaredAround.isPresent() ? Collaring.PART : Collaring.NONE;
+      layering = partOfLayer(type) || layerAround.isPresent() ? Layering.PART : Layering.NONE;
     }
     Optional<Declaration.Type> form = form(type);
     Optional<String> extension = type.annotation(Shaped.class)
@@ -341,7 +361,7 @@ public record Layout(
         .or(() -> redefines.stream().map(Layout::extension).flatMap(Optional::stream).findFirst())
         .or(() -> extensions(form).stream().findFirst());
     return new Layout(type, kind, written, path, located, redefines,
-        collarAround.or(() -> collaredAround).map(Layout::of), collaring, kept(type), form, extension);
+        kindAround.or(() -> layerAround).map(Layout::of), layering, kept(type), form, extension);
   }
 
   /**
@@ -374,19 +394,19 @@ public record Layout(
   }
 
   /**
-   * Whether it, or a type within it, is laid out or worn: a shape, a type
-   * marked {@code @Shaped} or {@code @Install}, or an outfit.
+   * Whether it, or a type within it, is laid out: a shape, or a type marked
+   * {@code @Shaped} or {@code @Install}.
    *
    * @return true when it or a type within it is
    */
   public boolean laid() {
-    return kind.isPresent() || type.has(Shaped.class) || installed() || type.is(Coat.Outfit.class)
+    return kind.isPresent() || type.has(Shaped.class) || installed()
         || type.nested().stream().map(Layout::of).anyMatch(Layout::laid);
   }
 
   /**
    * Returns {@code F} as written in the {@code Of<F>} it extends itself, with
-   * the annotations written on it, such as {@code @Collared}.
+   * the annotations written on it.
    *
    * @return the type argument, or empty when it extends no {@code Of}
    */
@@ -404,23 +424,66 @@ public record Layout(
   }
 
   /**
-   * Whether it reads {@code Of<@Collared F>}, written on it or, when it
-   * extends no {@code Of} itself, on a shape it extends.
+   * Whether each node it holds is a layer: it reads a Coat kind, itself or,
+   * when it extends no {@code Of} itself, through a shape it extends.
    *
    * @return true when it does
    */
-  public boolean eachCollared() {
-    return eachCollared(type);
+  public boolean eachLayer() {
+    return eachLayer(type);
   }
 
   /**
-   * Whether it is one per Collar through what it extends: a Collar's part, or
-   * a collared shape.
+   * Whether it is one per layer through what it extends: a Coat kind's part,
+   * or a shape one per layer.
    *
    * @return true when it is
    */
   public boolean oneEach() {
     return oneEach(type);
+  }
+
+  /**
+   * Returns the Coat kind it is one per layer of: the one its placeholder
+   * names, the one it reads, or the one it is part of.
+   *
+   * @return the Coat kind, or empty when it is no layer's, or its placeholder
+   *         names no Coat kind its owner's shapes read
+   */
+  public Optional<Declaration.Type> layer() {
+    return switch (layering) {
+      case NONE -> Optional.empty();
+      case NODE, LIST -> named(type).flatMap(word -> worn(type).stream()
+          .filter(each -> word.equals(word(each)))
+          .findFirst());
+      case EACH -> form;
+      case PART -> within.flatMap(each -> coat(each.type()) ? Optional.of(each.type()) : each.layer());
+    };
+  }
+
+  /**
+   * Returns a Coat kind's placeholder, by which a path names each of its
+   * layers: its simple name, its first letter lower case, in braces.
+   *
+   * @param coat the Coat kind
+   * @return the placeholder, such as {@code {world}} for {@code World}
+   */
+  public static String placeholder(@NonNull Declaration.Type coat) {
+    return String.format("{%s}", word(coat));
+  }
+
+  /**
+   * Lists the Coat kinds a type's owner holds layers of: those read by the
+   * shapes of the outermost type it is written in, and of what that type
+   * extends, nested at any depth.
+   *
+   * @param type the type
+   * @return the Coat kinds, each once
+   */
+  public static List<Declaration.Type> worn(@NonNull Declaration.Type type) {
+    List<Declaration.Type> found = new ArrayList<>();
+    type.outermost().lineage().forEach(each -> collect(each, found));
+    return found;
   }
 
   /**
@@ -440,7 +503,7 @@ public record Layout(
         .filter(each -> !located.root())
         .map(each -> String.format("%s.%s", where, each))
         .orElse(where));
-    parts.add(collaring.name().toLowerCase(Locale.ROOT));
+    parts.add(layering.name().toLowerCase(Locale.ROOT));
     parts.add(installed() ? "installed" : tracked() ? "kept" : "scratch");
     List<String> applies = new ArrayList<>();
     type.annotation(Applies.class).ifPresent(written -> {
@@ -477,7 +540,7 @@ public record Layout(
 
   /**
    * Works out a type's own path, each part saying what its placeholder stands
-   * for: {@value Shaped#COLLAR} the Collar's name, and {@value Shaped#NAME}
+   * for: a Coat kind's placeholder its layer's name, and {@value Shaped#NAME}
    * the one node there in a File or Folder, or each element's name in a list.
    *
    * @param written its path as written
@@ -486,8 +549,8 @@ public record Layout(
    */
   private static Path path(List<String> written, boolean many) {
     return new Path(written.stream()
-        .map(part -> new Segment(part, part.contains(Shaped.COLLAR)
-            ? Optional.of(Stands.COLLAR)
+        .map(part -> new Segment(part, new Segment(part, Optional.empty()).layer().isPresent()
+            ? Optional.of(Stands.LAYER)
             : part.contains(Shaped.NAME) ? Optional.of(many ? Stands.EACH : Stands.ONE) : Optional.empty()))
         .toList());
   }
@@ -510,7 +573,7 @@ public record Layout(
    * that of the first shape it extends that reads one.
    *
    * @param type the type
-   * @return the form or Collar, or empty when it reads none
+   * @return the form or Coat kind, or empty when it reads none
    */
   private static Optional<Declaration.Type> form(Declaration.Type type) {
     return reads(type).flatMap(Declaration.Use::type)
@@ -531,55 +594,119 @@ public record Layout(
   }
 
   /**
-   * Whether {@code @Collared} is written on a type or anything in its
-   * lineage.
+   * Whether a type is a Coat kind: one extending {@link Coat}.
    *
    * @param type the type
    * @return true when it is
    */
-  private static boolean collaredInLineage(Declaration.Type type) {
-    return type.lineage().stream().anyMatch(each -> each.has(Collared.class));
+  private static boolean coat(Declaration.Type type) {
+    return type.is(Coat.class) && !type.isExactly(Coat.class);
   }
 
   /**
-   * Whether a type reads {@code Of<@Collared F>}, written on it or, when it
-   * extends no {@code Of} itself, on a type it extends.
+   * Returns the word a Coat kind's placeholder holds: its simple name, its
+   * first letter lower case.
+   *
+   * @param coat the Coat kind
+   * @return the word, such as {@code world}
+   */
+  private static String word(Declaration.Type coat) {
+    String name = coat.name();
+    return String.format("%s%s", name.substring(0, 1).toLowerCase(Locale.ROOT), name.substring(1));
+  }
+
+  /**
+   * Returns the layer a type's path, or the path of anything in its lineage,
+   * names with a Coat kind's placeholder.
+   *
+   * @param type the type
+   * @return the placeholder's word, or empty when none is written
+   */
+  private static Optional<String> named(Declaration.Type type) {
+    return type.lineage().stream()
+        .flatMap(each -> written(each).stream())
+        .map(part -> new Segment(part, Optional.empty()).layer())
+        .flatMap(Optional::stream)
+        .findFirst();
+  }
+
+  /**
+   * Whether a type's path, or the path of anything in its lineage, names a
+   * layer with a Coat kind's placeholder.
    *
    * @param type the type
    * @return true when it does
    */
-  private static boolean eachCollared(Declaration.Type type) {
-    return reads(type).map(use -> use.has(Collared.class))
-        .orElseGet(() -> type.supertypes().stream().anyMatch(Layout::eachCollared));
+  private static boolean namesLayer(Declaration.Type type) {
+    return named(type).isPresent();
   }
 
   /**
-   * Whether a type is a Collar's own part, or redefines one.
+   * Whether each node a type holds is a layer: it reads a Coat kind, itself
+   * or, when it extends no {@code Of} itself, through a type it extends.
+   *
+   * @param type the type
+   * @return true when it does
+   */
+  private static boolean eachLayer(Declaration.Type type) {
+    return reads(type).flatMap(Declaration.Use::type).map(Layout::coat)
+        .orElseGet(() -> type.supertypes().stream().anyMatch(Layout::eachLayer));
+  }
+
+  /**
+   * Whether a type is one per layer by itself: it names a layer, or each node
+   * it holds is one.
    *
    * @param type the type
    * @return true when it is
    */
-  private static boolean partOfCollar(Declaration.Type type) {
-    return around(type, each -> each.is(Collar.class)).isPresent()
-        || type.supertypes().stream().filter(Layout::placed).anyMatch(Layout::partOfCollar);
+  private static boolean perLayer(Declaration.Type type) {
+    return namesLayer(type) || eachLayer(type);
   }
 
   /**
-   * Whether a type is one per Collar through what it extends: a Collar's
-   * part, or a collared shape.
+   * Whether a type is a Coat kind's own part, or redefines one.
+   *
+   * @param type the type
+   * @return true when it is
+   */
+  private static boolean partOfLayer(Declaration.Type type) {
+    return around(type, Layout::coat).isPresent()
+        || type.supertypes().stream().filter(Layout::placed).anyMatch(Layout::partOfLayer);
+  }
+
+  /**
+   * Whether a type is one per layer through what it extends: a Coat kind's
+   * part, or a shape one per layer.
    *
    * @param type the type
    * @return true when it is
    */
   private static boolean oneEach(Declaration.Type type) {
     return type.supertypes().stream()
-        .anyMatch(each -> partOfCollar(each) || collaredInLineage(each) || oneEach(each));
+        .anyMatch(each -> partOfLayer(each) || namesLayer(each) || oneEach(each));
+  }
+
+  /**
+   * Collects the Coat kinds the shapes nested in a type read, at any depth.
+   *
+   * @param type  the type
+   * @param found the Coat kinds found so far
+   */
+  private static void collect(Declaration.Type type, List<Declaration.Type> found) {
+    for (Declaration.Type each : type.nested()) {
+      reads(each).flatMap(Declaration.Use::type)
+          .filter(Layout::coat)
+          .filter(read -> found.stream().noneMatch(seen -> seen.qualified().equals(read.qualified())))
+          .ifPresent(found::add);
+      collect(each, found);
+    }
   }
 
   /**
    * Decides whether a type is kept when it says nothing itself: the nearest
    * type in its lineage that says, else the nearest type it is laid out
-   * inside that says, else kept only as part of each Collar.
+   * inside that says, else kept only as part of each layer.
    *
    * @param type the type
    * @return whether it is kept, and what decided it
@@ -594,15 +721,15 @@ public record Layout(
             : new Kept(false, String.format("it extends %s, which is untracked", each.display())));
     Optional<Kept> inside = extended.isPresent()
         ? extended
-        : around(type, each -> each.is(Collar.class) || each.has(Collared.class) || each.has(Tracked.class)
+        : around(type, each -> coat(each) || namesLayer(each) || each.has(Tracked.class)
             || each.has(Untracked.class))
             .map(each -> {
               String display = each.display();
-              if (each.is(Collar.class)) {
-                return new Kept(true, String.format("it's inside %s, which is a Collar", display));
+              if (coat(each)) {
+                return new Kept(true, String.format("it's inside %s, which is a Coat kind", display));
               }
-              if (each.has(Collared.class)) {
-                return new Kept(true, String.format("it's inside %s, which is collared", display));
+              if (namesLayer(each)) {
+                return new Kept(true, String.format("it's inside %s, which is one per layer", display));
               }
               return each.has(Tracked.class)
                   ? new Kept(true, String.format("it's inside %s, which is tracked", display))
@@ -611,8 +738,8 @@ public record Layout(
     if (inside.isPresent()) {
       return inside.get();
     }
-    return type.has(Collared.class) || oneEach(type) || eachCollared(type)
-        ? new Kept(true, "it's part of each Collar")
+    return namesLayer(type) || oneEach(type) || eachLayer(type)
+        ? new Kept(true, "it's part of each layer")
         : new Kept(false, "nothing around it is kept");
   }
 

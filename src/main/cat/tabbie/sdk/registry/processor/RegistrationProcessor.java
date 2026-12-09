@@ -25,7 +25,7 @@ import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.metatabbie.Collar;
+import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registration;
 import cat.tabbie.sdk.target.Version;
@@ -40,9 +40,9 @@ import lombok.experimental.NonFinal;
  * loads, so the module declares nothing for it.
  *
  * <p>
- * A registered type is a {@link Distribution}, a {@link Collar} kind or a
+ * A registered type is a {@link Distribution}, a {@link Coat} kind or a
  * content {@link Artifact family}; {@link Registered}'s rules check what
- * each may be, and this checks no two of a module's distributions or Collar
+ * each may be, and this checks no two of a module's distributions or Coat
  * kinds share an identifier, in the form {@link Identity} parses. A
  * {@link Catalog} names a type that reads and orders versions: a
  * {@link Version} of itself, with a public constructor taking a version's id.
@@ -100,7 +100,7 @@ public final class RegistrationProcessor extends Processor {
   }
 
   /**
-   * Checks no two of the module's distributions or Collar kinds share an
+   * Checks no two of the module's distributions or Coat kinds share an
    * identifier. What each registered type may be is {@link Registered}'s
    * rules' to check, so a type they refuse is skipped here.
    *
@@ -156,13 +156,13 @@ public final class RegistrationProcessor extends Processor {
 
   /**
    * Finds the kind a type is a type of: the first of {@link Distribution},
-   * {@link Collar} and {@link Artifact} it extends.
+   * {@link Coat} and {@link Artifact} it extends.
    *
    * @param type the type
    * @return the kind, or empty when it extends none
    */
   private Optional<Class<?>> kind(TypeElement type) {
-    return Stream.<Class<?>>of(Distribution.class, Collar.class, Artifact.class)
+    return Stream.<Class<?>>of(Distribution.class, Coat.class, Artifact.class)
         .filter(kind -> !type.getQualifiedName().contentEquals(kind.getCanonicalName()))
         .filter(kind -> Optional.ofNullable(elements.getTypeElement(kind.getCanonicalName()))
             .filter(element -> types.isAssignable(types.erasure(type.asType()), types.erasure(element.asType())))

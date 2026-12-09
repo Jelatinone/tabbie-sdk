@@ -9,15 +9,14 @@ import java.lang.annotation.Target;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.form.Form;
-import cat.tabbie.sdk.metatabbie.Collar;
-import cat.tabbie.sdk.metatabbie.Metatabbie;
+import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
@@ -30,14 +29,14 @@ import lombok.NonNull;
  * interface extending one of the four kinds here. A shape is declared only to
  * say something about its place: that the lock's files go there
  * ({@link cat.tabbie.sdk.moment.Install @Install}), that it is kept
- * ({@link Tracked @Tracked}), or that it is one per Collar
- * ({@link Collared @Collared}). Anything no shape mentions is scratch.
+ * ({@link Tracked @Tracked}), or that it is one per layer of a Coat kind, by
+ * naming the layer in its path. Anything no shape mentions is scratch.
  *
  * <p>
  * A shape's path continues the path of the shape it is nested in. A shape
  * nested directly in a registered type, or in a plain interface grouping
  * declarations, starts at its root: a Cat's folder for a distribution or a
- * family, or a save's folder for a {@link cat.tabbie.sdk.metatabbie.Collar}.
+ * family, or a layer's folder for a {@link Coat} kind.
  * A shape extending another redefines it, by identity: where it is, how it is
  * kept, when it applies. Every redefinition says so with {@code @Shaped}: with
  * a path where it moves, and bare where it stays.
@@ -52,25 +51,28 @@ import lombok.NonNull;
 @Target(ElementType.TYPE)
 @Ruled({Shaped.RedefinitionSaysShaped.class, Shaped.BareOnlyOnRedefinition.class, Shaped.DefinitionHasPath.class,
     Shaped.RedefinitionChangesSomething.class, Shaped.PathNamesEachFolder.class, Shaped.PathStaysInside.class,
-    Shaped.PlaceholdersKnown.class, Shaped.CollarNamedOnlyWhenCollared.class, Shaped.MovedCollarPartSaysCollared.class,
-    Shaped.ReadsFormOrCollar.class, Shaped.CollaredNotNested.class, Shaped.CollaredListNamesCollarAndEach.class,
-    Shaped.CollaredNodeNamesCollar.class, Shaped.OnePlaceholderAtMost.class, Shaped.PlaceholderInLastPart.class,
-    Shaped.ManyNamesEach.class, Shaped.NameLeavesOutExtension.class, Shaped.ExtensionReadByForm.class,
-    Shaped.EachCollaredOnList.class, Shaped.CollarFolderSaysCollaring.class})
+    Shaped.PlaceholdersKnown.class, Shaped.MovedPartNamesLayer.class, Shaped.ReadsFormOrCoat.class,
+    Shaped.CoatReadByFolder.class, Shaped.LayerNotNested.class, Shaped.ListPerLayerNamesLayerAndEach.class,
+    Shaped.OnePlaceholderAtMost.class, Shaped.PlaceholderInLastPart.class, Shaped.ManyNamesEach.class,
+    Shaped.NameLeavesOutExtension.class, Shaped.ExtensionReadByForm.class})
 public @interface Shaped {
 
   /**
    * Returns the path from where the shape is declared, one plain name per
    * part, never {@code .}, {@code ..} or {@code ...}. With a form, the last
-   * part leaves out the extension, which the form adds. Two placeholders
-   * stand for names the path can't know:
+   * part leaves out the extension, which the form adds. Two kinds of
+   * placeholder stand for names the path can't know:
    * <ul>
    * <li>{@value Shaped#NAME}, in the last part, is the node's own name: in a
    * File or Folder, whatever the one node there is called; in Files or
    * Folders, each one's, by which it is told apart; in an {@code @Install}
    * shape, the add-on's or build's file name;</li>
-   * <li>{@value Shaped#COLLAR}, on a shape one per Collar, is the Collar's
-   * name.</li>
+   * <li>a Coat kind's, its simple name with a lower-case first letter in
+   * braces, such as {@code {world}}, makes the shape one per layer of that
+   * kind, and is the layer's name. It names a kind whose layers the shape's
+   * owner holds: one its shapes read, such as
+   * {@code Shaped.Folders.Of<World>}, whose folders are each a layer, named
+   * by {@value Shaped#NAME}.</li>
    * </ul>
    *
    * @return the path, or empty on a redefinition keeping the path of the
@@ -99,11 +101,6 @@ public @interface Shaped {
    * The placeholder for a node's own name.
    */
   String NAME = "{name}";
-
-  /**
-   * The placeholder for the Collar's name.
-   */
-  String COLLAR = "{collar}";
 
   /**
    * One file.
@@ -175,8 +172,8 @@ public @interface Shaped {
     /**
      * One folder read in a form.
      *
-     * @param <Interpreted> the form it is read in, or the Collar each folder
-     *                      is
+     * @param <Interpreted> the form it is read in, or the Coat kind whose
+     *                      layer it is
      */
     interface Of<Interpreted> extends Folder {
 
@@ -258,10 +255,11 @@ public @interface Shaped {
     Folder folder(@NonNull String name);
 
     /**
-     * Every folder its {@value Shaped#NAME} or {@value Shaped#COLLAR}
-     * matches, each read in a form, or each a Collar.
+     * Every folder its {@value Shaped#NAME} matches, each read in a form, or
+     * each a layer of a Coat kind.
      *
-     * @param <Interpreted> the form each is read in, or the Collar each is
+     * @param <Interpreted> the form each is read in, or the Coat kind each is a
+     *                      layer of
      */
     interface Of<Interpreted> extends Folders {
 
@@ -409,8 +407,8 @@ public @interface Shaped {
   }
 
   /**
-   * A path's only placeholders are {@value Shaped#NAME} and
-   * {@value Shaped#COLLAR}.
+   * A path's only placeholders are {@value Shaped#NAME} and those of the Coat
+   * kinds whose layers the shape's owner holds, such as {@code {world}}.
    *
    * @param type   the declared type
    * @param layout its layout
@@ -427,158 +425,158 @@ public @interface Shaped {
     @Override
     public Optional<Reason.Declaration> refusal() {
       String joined = String.join("/", layout.written());
-      Matcher unknown = PLACEHOLDER.matcher(joined.replace(NAME, "").replace(COLLAR, ""));
-      return unknown.find()
-          ? Optional.of(Reason.Declaration.of(PlaceholdersKnown.class, type.display(),
-              "%s's path \"%s\" has %s, which isn't a placeholder.", joined, unknown.group())
-              .withFix(new Fix.Help("Write {name} for the node's own name, or {collar} for the Collar's.")))
-          : Optional.empty();
+      List<String> known = Layout.worn(type).stream().map(Layout::placeholder).toList();
+      Matcher found = PLACEHOLDER.matcher(joined);
+      while (found.find()) {
+        String each = found.group();
+        if (!each.equals(NAME) && !known.contains(each)) {
+          return Optional.of(Reason.Declaration.of(PlaceholdersKnown.class, type.display(),
+              "%s's path \"%s\" has %s, which isn't a placeholder.", joined, each)
+              .withFix(new Fix.Help(known.isEmpty()
+                  ? "Write {name} for the node's own name."
+                  : String.format("Write {name} for the node's own name, or %s for each layer's.",
+                      String.join(" or ", known)))));
+        }
+      }
+      return Optional.empty();
     }
   }
 
   /**
-   * Only a shape one per Collar names the Collar with {@value Shaped#COLLAR}.
+   * A layer's part given a path of its own names the layer with its Coat
+   * kind's placeholder, so it is still one per layer.
    *
    * @param type   the declared type
    * @param layout its layout
    */
   @Rule.After(PlaceholdersKnown.class)
-  record CollarNamedOnlyWhenCollared(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record MovedPartNamesLayer(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      String joined = String.join("/", layout.written());
-      boolean collared = layout.collaring() == Layout.Collaring.NODE || layout.collaring() == Layout.Collaring.LIST
-          || layout.collaring() == Layout.Collaring.EACH;
-      return joined.contains(COLLAR) && !collared
-          ? Optional.of(Reason.Declaration.of(CollarNamedOnlyWhenCollared.class, type.display(),
-              "%s's path \"%s\" has {collar}, but it isn't one per Collar.", joined)
-              .withFix(new Fix.Help("Add @Collared, or remove {collar}.")))
-          : Optional.empty();
-    }
-  }
-
-  /**
-   * A Collar's part given a path of its own says {@code @Collared}, so it is
-   * still one per Collar, named by {@value Shaped#COLLAR}.
-   *
-   * @param type   the declared type
-   * @param layout its layout
-   */
-  @Rule.After(CollarNamedOnlyWhenCollared.class)
-  record MovedCollarPartSaysCollared(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
-
-    @Override
-    public Optional<Reason.Declaration> refusal() {
+      boolean named = layout.layering() == Layout.Layering.NODE || layout.layering() == Layout.Layering.LIST;
       return layout.redefines().stream()
           .findFirst()
-          .filter(moved -> !layout.written().isEmpty() && !type.has(Collared.class) && layout.oneEach())
-          .map(moved -> Reason.Declaration.of(MovedCollarPartSaysCollared.class, type.display(),
-              "%1$s gives %2$s a path of its own, and %2$s is part of each Collar.", moved.type().display())
-              .withFix(new Fix.Help("Add @Collared, and name the Collar with {collar}.")));
+          .filter(moved -> !layout.written().isEmpty() && !named && layout.oneEach())
+          .map(moved -> Reason.Declaration.of(MovedPartNamesLayer.class, type.display(),
+              "%1$s gives %2$s a path of its own, and %2$s is part of each layer.", moved.type().display())
+              .withFix(new Fix.Help(moved.layer()
+                  .map(kind -> String.format("Name the layer in its path with %s.", Layout.placeholder(kind)))
+                  .orElse("Name the layer in its path with its Coat kind's placeholder."))));
     }
   }
 
   /**
-   * What a shape reads is a form or a Collar.
+   * What a shape reads is a form or a Coat kind.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  record ReadsFormOrCollar(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record ReadsFormOrCoat(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return layout.reads()
           .flatMap(Declaration.Use::type)
-          .filter(read -> !read.is(Form.class) && !read.is(Collar.class))
-          .map(read -> Reason.Declaration.of(ReadsFormOrCollar.class, type.display(),
-              "%s reads %s, which is neither a form nor a Collar.", read.display())
-              .withFix(new Fix.Help("Read a type extending Form, or one extending Collar.")));
+          .filter(read -> !read.is(Form.class) && !read.is(Coat.class))
+          .map(read -> Reason.Declaration.of(ReadsFormOrCoat.class, type.display(),
+              "%s reads %s, which is neither a form nor a Coat kind.", read.display())
+              .withFix(new Fix.Help("Read a type extending Form, or one extending Coat.")));
     }
   }
 
   /**
-   * {@code @Collared} sits outside anything one per Collar already: a Collar,
-   * or a collared shape.
+   * Only a folder reads a Coat kind, since each layer is a folder.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({MovedCollarPartSaysCollared.class, ReadsFormOrCollar.class})
-  record CollaredNotNested(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(ReadsFormOrCoat.class)
+  record CoatReadByFolder(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      boolean collared = type.has(Collared.class) && !layout.written().isEmpty()
-          || layout.eachCollared() && layout.many();
-      return layout.within()
-          .filter(around -> collared)
-          .map(around -> Reason.Declaration.of(CollaredNotNested.class, type.display(),
-              "%s is inside %s, which is %s, so it's already part of each Collar.", around.type().display(),
-              around.type().is(Collar.class) ? "a Collar" : "collared")
-              .withFix(new Fix.Remove("@Collared")));
+      return layout.reads()
+          .flatMap(Declaration.Use::type)
+          .filter(read -> read.is(Coat.class) && layout.kind().filter(kind -> !kind.folder()).isPresent())
+          .map(read -> Reason.Declaration.of(CoatReadByFolder.class, type.display(),
+              "%s reads %s, a Coat kind, but it's a file, and each layer is a folder.", read.name())
+              .withFix(new Fix.Help(String.format("Extend Shaped.Folder.Of<%1$s>, or Shaped.Folders.Of<%1$s>.",
+                  read.name()))));
     }
   }
 
   /**
-   * A collared list's path names the Collar with {@value Shaped#COLLAR} in a
-   * folder before the last part, and each element with
-   * {@value Shaped#NAME} in the last.
+   * A shape makes itself one per layer of a Coat kind only outside that
+   * kind's layers: inside the kind, or a shape one per its layers, it is part
+   * of each already.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(CollaredNotNested.class)
-  record CollaredListNamesCollarAndEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After({MovedPartNamesLayer.class, CoatReadByFolder.class})
+  record LayerNotNested(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      boolean named = (layout.layering() == Layout.Layering.NODE || layout.layering() == Layout.Layering.LIST)
+          && !layout.written().isEmpty();
+      boolean each = layout.eachLayer() && layout.many();
+      Optional<Declaration.Type> kind = named || each ? layout.layer() : Optional.empty();
+      return layout.within()
+          .filter(around -> kind.isPresent() && kind(around).filter(same -> same.is(kind.get())).isPresent())
+          .map(around -> Reason.Declaration.of(LayerNotNested.class, type.display(),
+              "%s is inside %s, which is %s, so it's already part of each %s.", around.type().display(),
+              around.type().is(Coat.class) && around.kind().isEmpty() ? "a Coat kind" : "one per layer",
+              kind.get().name())
+              .withFix(named
+                  ? new Fix.Help(String.format("Remove %s from its path.", Layout.placeholder(kind.get())))
+                  : new Fix.Help(String.format("Declare it outside %s.", around.type().display()))));
+    }
+
+    /**
+     * Returns the Coat kind a layout is one per layer of: the kind itself, or
+     * the one a shape is one per layer of.
+     *
+     * @param around the layout
+     * @return the Coat kind, or empty when it is none
+     */
+    private static Optional<Declaration.Type> kind(Layout around) {
+      return around.type().is(Coat.class) && around.kind().isEmpty()
+          ? Optional.of(around.type())
+          : around.layer();
+    }
+  }
+
+  /**
+   * A list one per layer names the layer in a folder before its path's last
+   * part, and each element with {@value Shaped#NAME} in the last.
+   *
+   * @param type   the declared type
+   * @param layout its layout
+   */
+  @Rule.After(LayerNotNested.class)
+  record ListPerLayerNamesLayerAndEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       List<String> written = layout.written();
-      if (written.isEmpty() || !type.has(Collared.class) || !layout.many()) {
+      List<Layout.Segment> segments = layout.path().segments();
+      Optional<String> layer = segments.stream().map(Layout.Segment::layer).flatMap(Optional::stream).findFirst();
+      if (written.isEmpty() || layer.isEmpty() || !layout.many()) {
         return Optional.empty();
       }
       boolean named = written.getLast().contains(NAME)
-          && written.subList(0, written.size() - 1).stream().anyMatch(part -> part.contains(COLLAR));
-      String base = written.getFirst().replace(NAME, "").replace(COLLAR, "").replaceAll("^_+|_+$", "");
-      String example = String.format("\"%s_%s\", \"%s\"", COLLAR, base.isEmpty() ? "list" : base, NAME);
+          && segments.subList(0, segments.size() - 1).stream().anyMatch(each -> each.layer().isPresent());
+      String placeholder = String.format("{%s}", layer.get());
+      String base = written.getFirst().replace(NAME, "").replace(placeholder, "").replaceAll("^_+|_+$", "");
+      String example = String.format("\"%s_%s\", \"%s\"", placeholder, base.isEmpty() ? "list" : base, NAME);
       return named
           ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(CollaredListNamesCollarAndEach.class, type.display(), """
-              %s has @Collared on a list, so its path names the Collar with {collar} in a folder before the last \
-              part, and each %s with {name} in the last, such as {%s}.""", layout.kind().orElseThrow().noun(),
+          : Optional.of(Reason.Declaration.of(ListPerLayerNamesLayerAndEach.class, type.display(), """
+              %s is one list per layer, so its path names the layer with %s in a folder before the last part, and \
+              each %s with {name} in the last, such as {%s}.""", placeholder, layout.kind().orElseThrow().noun(),
               example));
-    }
-  }
-
-  /**
-   * A collared node names itself with {@value Shaped#COLLAR}, for the
-   * Collar's name.
-   *
-   * @param type     the declared type
-   * @param layout   its layout
-   * @param retained what it keeps
-   */
-  @Rule.After({CollaredNotNested.class, DefinitionHasPath.class})
-  record CollaredNodeNamesCollar(@NonNull Declaration.Type type, @NonNull Layout layout,
-      @NonNull Metatabbie.Retained retained) implements Rule {
-
-    @Override
-    public Optional<Reason.Declaration> refusal() {
-      if (!type.has(Collared.class)) {
-        return Optional.empty();
-      }
-      Optional<String> example;
-      if (layout.written().isEmpty()) {
-        example = retained.metatabbie() ? Optional.empty() : Optional.of(COLLAR);
-      } else {
-        example = !layout.many() && !String.join("/", layout.written()).contains(COLLAR)
-            ? Optional.of(String.format("%s_%s", COLLAR, layout.written().getLast().replace(NAME, "")))
-            : Optional.empty();
-      }
-      return example.map(each -> Reason.Declaration.of(CollaredNodeNamesCollar.class, type.display(),
-          "%s has @Collared, so it needs its own @Shaped with {collar} for the Collar's name, such as \"%s\".",
-          each));
     }
   }
 
@@ -588,14 +586,21 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedCollarPartSaysCollared.class)
+  @Rule.After(MovedPartNamesLayer.class)
   record OnePlaceholderAtMost(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+
+    /**
+     * A placeholder: a word in braces.
+     */
+    private static final Pattern WORD = Pattern.compile("\\{[^}/]+}");
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       List<Layout.Segment> segments = layout.path().segments();
-      boolean twice = Stream.of(NAME, COLLAR)
-          .anyMatch(placeholder -> segments.stream().mapToLong(each -> each.count(placeholder)).sum() > 1)
+      List<String> found = WORD.matcher(String.join("/", layout.written())).results()
+          .map(MatchResult::group)
+          .toList();
+      boolean twice = found.stream().distinct().count() < found.size()
           || segments.stream().anyMatch(each -> each.placeholders() > 1);
       return twice
           ? Optional.of(Reason.Declaration.of(OnePlaceholderAtMost.class, type.display(),
@@ -611,7 +616,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedCollarPartSaysCollared.class)
+  @Rule.After(MovedPartNamesLayer.class)
   record PlaceholderInLastPart(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -628,21 +633,22 @@ public @interface Shaped {
 
   /**
    * A shape holding many names each in its path's last part, to tell them
-   * apart: with {@value Shaped#NAME}, or with {@value Shaped#COLLAR} when
-   * each is a Collar.
+   * apart, with {@value Shaped#NAME}: each layer's name, where each is a
+   * layer.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedCollarPartSaysCollared.class)
+  @Rule.After(MovedPartNamesLayer.class)
   record ManyNamesEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (layout.written().isEmpty() || type.has(Collared.class) || !layout.many()) {
+      boolean perLayer = layout.path().segments().stream().anyMatch(each -> each.layer().isPresent());
+      if (layout.written().isEmpty() || perLayer || !layout.many()) {
         return Optional.empty();
       }
-      String placeholder = layout.eachCollared() ? COLLAR : NAME;
+      String placeholder = NAME;
       return layout.written().getLast().contains(placeholder)
           ? Optional.empty()
           : Optional.of(Reason.Declaration.of(ManyNamesEach.class, type.display(),
@@ -657,7 +663,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedCollarPartSaysCollared.class)
+  @Rule.After(MovedPartNamesLayer.class)
   record NameLeavesOutExtension(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -688,7 +694,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedCollarPartSaysCollared.class)
+  @Rule.After(MovedPartNamesLayer.class)
   record ExtensionReadByForm(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -717,54 +723,6 @@ public @interface Shaped {
       return dotted.size() == 1
           ? dotted.getFirst()
           : String.format("%s and %s", String.join(", ", dotted.subList(0, dotted.size() - 1)), dotted.getLast());
-    }
-  }
-
-  /**
-   * {@code Of<@Collared F>} sits on a list; a single file or folder carries
-   * {@code @Collared} itself.
-   *
-   * @param type   the declared type
-   * @param layout its layout
-   */
-  @Rule.After(ReadsFormOrCollar.class)
-  record EachCollaredOnList(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
-
-    @Override
-    public Optional<Reason.Declaration> refusal() {
-      return layout.kind()
-          .filter(kind -> layout.eachCollared() && !layout.many())
-          .map(kind -> Reason.Declaration.of(EachCollaredOnList.class, type.display(),
-              "%s puts @Collared on the type it reads, but it's one %s.", kind.noun())
-              .withFix(new Fix.Help(
-                  "Put @Collared on the shape itself, with {collar} in its path for the Collar's name.")));
-    }
-  }
-
-  /**
-   * A folder read as a Collar says how it is one per Collar.
-   *
-   * @param type   the declared type
-   * @param layout its layout
-   */
-  @Rule.After(ReadsFormOrCollar.class)
-  record CollarFolderSaysCollaring(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
-
-    @Override
-    public Optional<Reason.Declaration> refusal() {
-      if (layout.eachCollared()) {
-        return Optional.empty();
-      }
-      return layout.form()
-          .filter(form -> form.is(Collar.class) && layout.reads().isPresent() && !type.has(Collared.class)
-              && layout.within().isEmpty())
-          .map(form -> layout.many()
-              ? Reason.Declaration.of(CollarFolderSaysCollaring.class, type.display(),
-                  "%1$s holds folders read as %2$s, a Collar, so each one is a Collar.", form.name())
-                  .withFix(new Fix.Write(String.format("Shaped.Folders.Of<@Collared %s>", form.name())))
-              : Reason.Declaration.of(CollarFolderSaysCollaring.class, type.display(),
-                  "%s is a folder read as %s, a Collar, so it's a Collar's.", form.name())
-                  .withFix(new Fix.Help("Add @Collared, with {collar} in its path for the Collar's name.")));
     }
   }
 

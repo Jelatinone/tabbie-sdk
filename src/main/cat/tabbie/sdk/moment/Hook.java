@@ -15,7 +15,6 @@ import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Coat;
-import cat.tabbie.sdk.metatabbie.Collar;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Rule;
@@ -26,7 +25,7 @@ import lombok.NonNull;
 /**
  * Marks an annotation as a hook: run beside a verb, such as
  * {@link cat.tabbie.sdk.distribution.Start.Before @Start.Before}, on a
- * distribution, a shape, a Collar kind or a record. A hook returning nothing
+ * distribution, a shape, a Coat kind or a record. A hook returning nothing
  * acts, and one returning a {@link Verdict} is a guard, which allows what was
  * asked or refuses it with a reason. The rules read each hook's mark to check
  * its method, and the runner to call it. Only the SDK's own annotations are
@@ -37,13 +36,13 @@ import lombok.NonNull;
  * first: every hook at one order finishes before any at a higher order
  * starts. Hooks at the same order may run at the same time, in no set order,
  * so none may depend on another at its order. The order spans the whole Cat:
- * the hooks of a distribution, of its shapes and of its Collars share one
+ * the hooks of a distribution, of its shapes and of its layers share one
  * sequence. Every hook's mark declares {@code int order() default 1}.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.ANNOTATION_TYPE)
-@Ruled({Hook.OnDistributionShapeCollarOrRecord.class, Hook.PublicOnRecord.class, Hook.ReturnsNothingOrVerdict.class,
+@Ruled({Hook.OnDistributionShapeCoatOrRecord.class, Hook.PublicOnRecord.class, Hook.ReturnsNothingOrVerdict.class,
     Hook.ArgumentsHandedOver.class, Hook.ReadsOwnShapesAndRecords.class, Hook.GuardNotOverridden.class,
     Hook.OnlySdkMoments.class, Hook.OrderAtLeastOne.class, Hook.ReadsAfterWrite.class})
 public @interface Hook {
@@ -115,24 +114,24 @@ public @interface Hook {
   }
 
   /**
-   * A hook sits on a distribution, a shape, a Collar kind or a record.
+   * A hook sits on a distribution, a shape, a Coat kind or a record.
    *
    * @param type   the declared type
    * @param method the hook's method
    * @param layout the type's layout
    */
-  record OnDistributionShapeCollarOrRecord(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
+  record OnDistributionShapeCoatOrRecord(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
       @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       boolean shape = layout.kind().isPresent();
-      boolean hooked = shape || type.is(Distribution.class) || type.is(Collar.class) || type.record();
+      boolean hooked = shape || type.is(Distribution.class) || type.is(Coat.class) || type.record();
       return method.marked(Hook.class).stream()
           .filter(hook -> !hooked)
           .findFirst()
-          .map(hook -> Reason.Declaration.displaced(OnDistributionShapeCollarOrRecord.class, type.display(method),
-              hook.display(), "a distribution, a shape, a Collar kind or a record"));
+          .map(hook -> Reason.Declaration.displaced(OnDistributionShapeCoatOrRecord.class, type.display(method),
+              hook.display(), "a distribution, a shape, a Coat kind or a record"));
     }
   }
 
@@ -142,7 +141,7 @@ public @interface Hook {
    * @param type   the declared type
    * @param method the hook's method
    */
-  @Rule.After(OnDistributionShapeCollarOrRecord.class)
+  @Rule.After(OnDistributionShapeCoatOrRecord.class)
   record PublicOnRecord(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -180,15 +179,15 @@ public @interface Hook {
   }
 
   /**
-   * Each argument of a verb or hook is one Tabbie hands over: a shape, an
-   * outfit, or a record the code keeps, as a {@code Metatabbie.Document} or
-   * an {@code Optional}.
+   * Each argument of a verb or hook is one Tabbie hands over: a shape, or a
+   * record the code keeps, as a {@code Metatabbie.Document} or an
+   * {@code Optional}.
    *
    * @param type     the declared type
    * @param method   the verb's or hook's method
    * @param argument one of its arguments, as written
    */
-  @Rule.After({OnDistributionShapeCollarOrRecord.class, PublicOnRecord.class, Verb.OnDistribution.class})
+  @Rule.After({OnDistributionShapeCoatOrRecord.class, PublicOnRecord.class, Verb.OnDistribution.class})
   record ArgumentsHandedOver(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
       @NonNull Declaration.Use argument) implements Rule {
 
@@ -200,14 +199,13 @@ public @interface Hook {
               "%s takes a %s, which Tabbie can't hand over.", argument.type().map(Declaration.Type::name)
                   .orElse(argument.qualified()))
               .withFix(new Fix.Help("""
-                  Take a shape, an outfit, a record the code keeps, as a Metatabbie.Document or an Optional, and \
-                  read parameters through this or a handle.""")));
+                  Take a shape, or a record the code keeps, as a Metatabbie.Document or an Optional, and read \
+                  parameters through this or a handle.""")));
     }
 
     /**
-     * Finds what an argument hands over: a shape or an outfit, as written,
-     * or the record a {@code Metatabbie.Document} or an {@code Optional}
-     * wraps.
+     * Finds what an argument hands over: a shape, as written, or the record
+     * a {@code Metatabbie.Document} or an {@code Optional} wraps.
      *
      * @param argument the argument, as written
      * @return the type handed over, or empty when it is none Tabbie hands
@@ -220,7 +218,7 @@ public @interface Hook {
           : argument.type();
       return reached.filter(each -> wrapped
           ? each.record() && each.is(Metatabbie.class)
-          : Layout.of(each).kind().isPresent() || each.is(Coat.Outfit.class));
+          : Layout.of(each).kind().isPresent());
     }
   }
 
@@ -239,7 +237,7 @@ public @interface Hook {
     @Override
     public Optional<Reason.Declaration> refusal() {
       return ArgumentsHandedOver.reached(argument)
-          .filter(reached -> !reached.is(Coat.Outfit.class) && !type.outermost().is(reached.outermost()))
+          .filter(reached -> !type.outermost().is(reached.outermost()))
           .map(reached -> Reason.Declaration.of(ReadsOwnShapesAndRecords.class, type.display(method),
               """
                   %1$s reads %2$s, which belongs to %3$s. A moment sees its own type's shapes and records, and \

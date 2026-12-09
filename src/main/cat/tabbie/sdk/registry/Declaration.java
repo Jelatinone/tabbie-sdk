@@ -433,7 +433,7 @@ public record Declaration(@NonNull Type type) {
 
   /**
    * A type as written where it is used, with the annotations written on it,
-   * such as {@code @Collared World}.
+   * such as {@code @NonNull World}.
    */
   public interface Use extends Annotated {
 
@@ -485,16 +485,17 @@ public record Declaration(@NonNull Type type) {
 
     /**
      * Whether it is a type a parameter, or a record's field, can be: a
-     * string, a number, a boolean or an enum; a record with one field users
-     * set, anywhere its field can be; a bundle, but within none; or, outside
-     * a file, a list of those.
+     * string, a number, a boolean or an enum; a Coat kind, referring to a
+     * layer by its name; a record with one field users set, anywhere its
+     * field can be; a bundle, but within none; or, outside a file, a list of
+     * those.
      *
      * @param file   whether it is kept in a file, which keeps no lists
      * @param within whether it is a record's field, which holds no bundle
      * @return true when it can be
      */
     default boolean worded(boolean file, boolean within) {
-      if (plain()) {
+      if (plain() || reference()) {
         return true;
       }
       if (is(List.class)) {
@@ -507,6 +508,26 @@ public record Declaration(@NonNull Type type) {
             && lone.arguments().getFirst().plain();
       }
       return !within && record.isPresent();
+    }
+
+    /**
+     * Whether it refers to a layer a Cat holds: it is a
+     * {@link cat.tabbie.sdk.metatabbie.Coat} kind, kept as the layer's name.
+     *
+     * @return true when it is
+     */
+    default boolean reference() {
+      return type().filter(each -> each.is(cat.tabbie.sdk.metatabbie.Coat.class)
+          && !each.isExactly(cat.tabbie.sdk.metatabbie.Coat.class)).isPresent();
+    }
+
+    /**
+     * Whether it refers to layers a Cat holds: a Coat kind, or a list of one.
+     *
+     * @return true when it does
+     */
+    default boolean references() {
+      return reference() || is(List.class) && arguments().size() == 1 && arguments().getFirst().reference();
     }
 
     /**
