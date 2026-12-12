@@ -37,9 +37,9 @@ import lombok.NonNull;
  * once the Cat is set, the method answers its value instead, from the layer,
  * then the Coat, then the default. In a file, the parameter is written under
  * its key before each run and read back on import; elsewhere it is kept on
- * the Coat, or on each layer for a {@link Coat} kind's. On a moment, such as
- * a {@link cat.tabbie.sdk.moment.Change.After change method}, it names the
- * parameter the moment is about.
+ * the Coat, or on each layer for a {@link Coat} kind's. A
+ * {@link cat.tabbie.sdk.moment.Change.After change method} names the parameter
+ * it watches itself.
  *
  * <p>
  * A parameter is a string, a number, a boolean or an enum, a record, or a
@@ -131,9 +131,8 @@ public @interface Parameter {
 
     /**
      * Reads the parameters a type declares itself: each of its methods
-     * carrying {@code @Parameter}, but its moments, on which
-     * {@code @Parameter} names the parameter a moment is about. A record
-     * declares none, since a record's fields are its components.
+     * carrying {@code @Parameter}. A record declares none, since a record's
+     * fields are its components.
      *
      * @param type the type, as a reader sees it
      * @return the parameters, by method name, empty when it declares none
@@ -143,7 +142,6 @@ public @interface Parameter {
         return List.of();
       }
       return type.methods().stream()
-          .filter(method -> !method.moment())
           .flatMap(method -> method.annotation(Parameter.class)
               .map(written -> of(method.name(), method.returns(), written))
               .stream())
@@ -331,7 +329,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.moment()) {
+      if (type.record()) {
         return Optional.empty();
       }
       return Declared.inheritedBy(type).stream()
@@ -356,7 +354,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return !type.record() && !method.moment() && method.abstracted()
+      return !type.record() && method.abstracted()
           && !method.returns().references()
           ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(method),
               "%s is a parameter with no default.")
@@ -377,7 +375,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return !type.record() && !method.moment() && !method.abstracted()
+      return !type.record() && !method.abstracted()
           && (!method.defaulted() || !method.arguments().isEmpty())
               ? Optional.of(Reason.Declaration.unfit(DefaultMethodTakingNothing.class, type.display(method),
                   "Parameter",
@@ -400,7 +398,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.moment()) {
+      if (type.record()) {
         return Optional.empty();
       }
       boolean file = layout.kind().filter(Layout.Kind.FILE::equals).isPresent();
@@ -431,7 +429,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.moment()) {
+      if (type.record()) {
         return Optional.empty();
       }
       return Declared.of(method.name(), method.returns(), method.annotation(Parameter.class).orElseThrow())
@@ -456,7 +454,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.moment()) {
+      if (type.record()) {
         return Optional.empty();
       }
       return Declared.of(method.name(), method.returns(), method.annotation(Parameter.class).orElseThrow())
@@ -480,7 +478,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.moment()) {
+      if (type.record()) {
         return Optional.empty();
       }
       return method.returns().type()
@@ -504,7 +502,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.moment()) {
+      if (type.record()) {
         return Optional.empty();
       }
       return method.returns().type()

@@ -22,11 +22,11 @@ import lombok.NonNull;
 
 /**
  * A parameter's value before and after a change, as a change method is given
- * it. A change method is a hook marked {@link After}. On its own it runs after
- * any change to its type's parameters. With a parameter's
- * {@link cat.tabbie.sdk.metatabbie.Parameter @Parameter} beside it, it runs
- * only after a change to that parameter, binding by the key, so its name is
- * free, and takes one {@code Change} of the parameter's type. It sits on the
+ * it. A change method is a hook marked {@link After}. Naming no parameter, it
+ * runs after any change to its type's parameters. Naming one by its key, as
+ * {@code @Change.After("difficulty")}, it runs only after a change to that
+ * parameter, binding by the key, so its name is free, and takes one
+ * {@code Change} of the parameter's type. It sits on the
  * type declaring the parameter, or on one extending it. A change no method
  * takes applies at the next start, and Tabbie says so.
  *
@@ -115,8 +115,8 @@ public interface Change<Value> {
   /**
    * Marks a change method run live, while the game runs, once a change is
    * kept, such as typing {@code difficulty hard} into the game. It is void.
-   * On its own it runs after any change to its type's parameters, and with
-   * {@code @Parameter} beside it, after a change to that parameter alone.
+   * Naming no parameter, it runs after any change to its type's parameters;
+   * naming one by its key, after a change to that parameter alone.
    */
   @Documented
   @Retention(RetentionPolicy.RUNTIME)
@@ -124,6 +124,14 @@ public interface Change<Value> {
   @Hook(hands = Change.class)
   @Ruled({Change.WatchesKnownParameter.class, Change.TakesItsChange.class})
   @interface After {
+
+    /**
+     * Returns the key of the parameter the change method watches.
+     *
+     * @return the key, such as {@code difficulty}, or empty to watch every
+     *         parameter of its type
+     */
+    String value() default "";
 
     /**
      * Returns the order the change method runs at among those watching one
@@ -180,7 +188,7 @@ public interface Change<Value> {
         return method.arguments().stream().anyMatch(argument -> argument.is(Change.class))
             ? Optional.of(Reason.Declaration.of(TakesItsChange.class, type.display(method),
                 "%s takes a Change, but names no parameter, so it runs after any change and has none to take.")
-                .withFix(new Fix.Help("Name the parameter with @Parameter, or take no Change.")))
+                .withFix(new Fix.Help("Name the parameter in @Change.After, or take no Change.")))
             : Optional.empty();
       }
       return watches(method).flatMap(key -> watched(type, key)).flatMap(watched -> {
@@ -199,13 +207,15 @@ public interface Change<Value> {
   }
 
   /**
-   * Reads the key a change method's {@code @Parameter} names.
+   * Reads the key a change method's {@code @Change.After} names.
    *
    * @param method the change method
    * @return the key, or empty when it names none
    */
   private static Optional<String> watches(Declaration.Method method) {
-    return method.annotation(Parameter.class).flatMap(written -> written.string("value"));
+    return method.annotation(After.class)
+        .flatMap(written -> written.string("value"))
+        .filter(key -> !key.isEmpty());
   }
 
   /**
