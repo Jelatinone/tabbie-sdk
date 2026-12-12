@@ -14,18 +14,19 @@ import java.util.stream.Stream;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
-import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.shape.Layout;
 import lombok.NonNull;
 
 /**
- * Marks an annotation as a hook: run beside a verb, such as
- * {@link cat.tabbie.sdk.distribution.Start.Before @Start.Before}, on a
- * distribution, a shape, a Coat kind or a record. A hook returning nothing
+ * Marks an annotation as a hook: run at a moment, beside a verb, such as
+ * {@link cat.tabbie.sdk.distribution.Start.Before @Start.Before}, or after a
+ * change, {@link Change.After @Change.After}, on a
+ * registered type, a shape or a record. A hook returning nothing
  * acts, and one returning a {@link Verdict} is a guard, which allows what was
  * asked or refuses it with a reason. The rules read each hook's mark to check
  * its method, and the runner to call it. Only the SDK's own annotations are
@@ -38,14 +39,26 @@ import lombok.NonNull;
  * so none may depend on another at its order. The order spans the whole Cat:
  * the hooks of a distribution, of its shapes and of its layers share one
  * sequence. Every hook's mark declares {@code int order() default 1}.
+ *
+ * <p>
+ * Every hook is handed its shapes and the records its code keeps. A moment
+ * that hands over more says so with {@link #hands()}, as a change hands its
+ * {@link Change}.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.ANNOTATION_TYPE)
-@Ruled({Hook.OnDistributionShapeCoatOrRecord.class, Hook.PublicOnRecord.class, Hook.ReturnsNothingOrVerdict.class,
+@Ruled({Hook.OnRegisteredShapeOrRecord.class, Hook.PublicOnRecord.class, Hook.ReturnsNothingOrVerdict.class,
     Hook.ArgumentsHandedOver.class, Hook.ReadsOwnShapesAndRecords.class, Hook.GuardNotOverridden.class,
     Hook.OnlySdkMoments.class, Hook.OrderAtLeastOne.class, Hook.ReadsAfterWrite.class})
 public @interface Hook {
+
+  /**
+   * Returns what the moment hands its hooks besides shapes and records.
+   *
+   * @return the types handed over, none by default
+   */
+  Class<?>[] hands() default {};
 
   /**
    * What a guard says: allowed, or refused with a reason. Before a start, a
@@ -114,24 +127,24 @@ public @interface Hook {
   }
 
   /**
-   * A hook sits on a distribution, a shape, a Coat kind or a record.
+   * A hook sits on a registered type, a shape or a record.
    *
    * @param type   the declared type
    * @param method the hook's method
    * @param layout the type's layout
    */
-  record OnDistributionShapeCoatOrRecord(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
+  record OnRegisteredShapeOrRecord(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
       @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       boolean shape = layout.kind().isPresent();
-      boolean hooked = shape || type.is(Distribution.class) || type.is(Coat.class) || type.record();
+      boolean hooked = shape || type.has(Registered.class) || type.record();
       return method.marked(Hook.class).stream()
           .filter(hook -> !hooked)
           .findFirst()
-          .map(hook -> Reason.Declaration.displaced(OnDistributionShapeCoatOrRecord.class, type.display(method),
-              hook.display(), "a distribution, a shape, a Coat kind or a record"));
+          .map(hook -> Reason.Declaration.displaced(OnRegisteredShapeOrRecord.class, type.display(method),
+              hook.display(), "a registered type, a shape or a record"));
     }
   }
 
@@ -141,7 +154,7 @@ public @interface Hook {
    * @param type   the declared type
    * @param method the hook's method
    */
-  @Rule.After(OnDistributionShapeCoatOrRecord.class)
+  @Rule.After(OnRegisteredShapeOrRecord.class)
   record PublicOnRecord(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -167,7 +180,7 @@ public @interface Hook {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      boolean placed = type.record() ? method.instance() : method.defaulted();
+      boolean placed = type.calls(method);
       boolean returns = method.returns().is(void.class) || method.returns().is(Verdict.class);
       return method.marked(Hook.class).stream()
           .filter(hook -> !placed || !returns)
@@ -179,21 +192,22 @@ public @interface Hook {
   }
 
   /**
-   * Each argument of a verb or hook is one Tabbie hands over: a shape, or a
+   * Each argument of a verb or hook is one Tabbie hands over: a shape, a
    * record the code keeps, as a {@code Metatabbie.Document} or an
-   * {@code Optional}.
+   * {@code Optional}, or what the hook's moment {@link Hook#hands() hands}
+   * over.
    *
    * @param type     the declared type
    * @param method   the verb's or hook's method
    * @param argument one of its arguments, as written
    */
-  @Rule.After({OnDistributionShapeCoatOrRecord.class, PublicOnRecord.class, Verb.OnDistribution.class})
+  @Rule.After({OnRegisteredShapeOrRecord.class, PublicOnRecord.class, Distribution.VerbsOnDistribution.class})
   record ArgumentsHandedOver(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
       @NonNull Declaration.Use argument) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return reached(argument).isPresent()
+      return reached(argument).isPresent() || handed(method, argument)
           ? Optional.empty()
           : Optional.of(Reason.Declaration.of(ArgumentsHandedOver.class, type.display(method),
               "%s takes a %s, which Tabbie can't hand over.", argument.type().map(Declaration.Type::name)
@@ -201,6 +215,21 @@ public @interface Hook {
               .withFix(new Fix.Help("""
                   Take a shape, or a record the code keeps, as a Metatabbie.Document or an Optional, and read \
                   parameters through this or a handle.""")));
+    }
+
+    /**
+     * Whether an argument is one a method's moment hands over, as its mark's
+     * {@link Hook#hands()} says.
+     *
+     * @param method   the method
+     * @param argument the argument, as written
+     * @return true when its moment hands it over
+     */
+    private static boolean handed(Declaration.Method method, Declaration.Use argument) {
+      return method.marked(Hook.class).stream()
+          .flatMap(mark -> mark.annotation(Hook.class).stream())
+          .flatMap(hook -> hook.types("hands").stream())
+          .anyMatch(handed -> argument.type().filter(each -> each.is(handed)).isPresent());
     }
 
     /**

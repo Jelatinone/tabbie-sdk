@@ -154,7 +154,7 @@ public interface Metatabbie {
     private static Optional<String> key(Declaration.Type holder) {
       Optional<Declaration.Type> owner = Optional.empty();
       for (Optional<Declaration.Type> each = Optional.of(holder); each.isPresent(); each = each.get().enclosing()) {
-        if (each.get().annotation(Registered.class).flatMap(registered -> registered.string("value")).isPresent()) {
+        if (each.get().has(Registered.class)) {
           owner = each;
         }
       }

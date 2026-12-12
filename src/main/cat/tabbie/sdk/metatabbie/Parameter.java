@@ -16,14 +16,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.failure.Violation;
 import cat.tabbie.sdk.form.Properties;
-import cat.tabbie.sdk.moment.Change;
 import cat.tabbie.sdk.moment.Command;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.shape.Layout;
@@ -31,14 +30,16 @@ import cat.tabbie.sdk.shape.Untracked;
 import lombok.NonNull;
 
 /**
- * Marks a value users set: a parameter. It sits on a default method that
- * takes nothing, of a shape whose file keeps keys, such as
- * {@link cat.tabbie.sdk.form.Properties}, of a distribution, or of a
- * {@link Coat} kind. The method's body gives the default; once the Cat is
- * set, the method answers its value instead, from the layer, then the Coat,
- * then the default. In a file, the parameter is written under its key before
- * each run and read back on import; elsewhere it is kept on the Coat, or on
- * each layer for a Coat kind's.
+ * Says what it marks is about the parameter with this key, a value users
+ * set. On a default method that takes nothing, of a shape whose file keeps
+ * keys, such as {@link cat.tabbie.sdk.form.Properties}, or of a registered
+ * type, it declares the parameter: the method's body gives the default, and
+ * once the Cat is set, the method answers its value instead, from the layer,
+ * then the Coat, then the default. In a file, the parameter is written under
+ * its key before each run and read back on import; elsewhere it is kept on
+ * the Coat, or on each layer for a {@link Coat} kind's. On a moment, such as
+ * a {@link cat.tabbie.sdk.moment.Change.After change method}, it names the
+ * parameter the moment is about.
  *
  * <p>
  * A parameter is a string, a number, a boolean or an enum, a record, or a
@@ -62,7 +63,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.METHOD, ElementType.RECORD_COMPONENT})
-@Ruled({Parameter.OnKeyedShapeDistributionOrCoat.class, Parameter.FileKeepsKeys.class, Parameter.NotUntracked.class,
+@Ruled({Parameter.OnKeyedShapeOrRegistered.class, Parameter.FileKeepsKeys.class, Parameter.NotUntracked.class,
     Parameter.HasRegisteredOwner.class, Parameter.OverrideNotRestated.class, Parameter.HasDefault.class,
     Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.OnlyNumbersBounded.class,
     Parameter.BoundsInOrder.class, Parameter.RecordMarksFields.class, Parameter.LoneFieldNamesNoKey.class,
@@ -130,9 +131,9 @@ public @interface Parameter {
 
     /**
      * Reads the parameters a type declares itself: each of its methods
-     * carrying {@code @Parameter}, but its change methods, which name the
-     * parameter they watch. A record declares none, since a record's fields
-     * are its components.
+     * carrying {@code @Parameter}, but its moments, on which
+     * {@code @Parameter} names the parameter a moment is about. A record
+     * declares none, since a record's fields are its components.
      *
      * @param type the type, as a reader sees it
      * @return the parameters, by method name, empty when it declares none
@@ -142,7 +143,7 @@ public @interface Parameter {
         return List.of();
       }
       return type.methods().stream()
-          .filter(method -> !method.has(Change.After.class))
+          .filter(method -> !method.moment())
           .flatMap(method -> method.annotation(Parameter.class)
               .map(written -> of(method.name(), method.returns(), written))
               .stream())
@@ -236,22 +237,22 @@ public @interface Parameter {
   }
 
   /**
-   * A parameter sits on a shape whose file keeps keys, a distribution or a
-   * Coat kind.
+   * A parameter sits on a shape whose file keeps keys, or on a registered
+   * type.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  record OnKeyedShapeDistributionOrCoat(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record OnKeyedShapeOrRegistered(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return Declared.declaredOn(type).isEmpty() || layout.kind().filter(Layout.Kind.FILE::equals).isPresent()
-          || type.is(Distribution.class) || type.is(Coat.class)
+          || type.has(Registered.class)
               ? Optional.empty()
-              : Optional.of(Reason.Declaration.displaced(OnKeyedShapeDistributionOrCoat.class, type.display(),
+              : Optional.of(Reason.Declaration.displaced(OnKeyedShapeOrRegistered.class, type.display(),
                   "Parameter",
-                  "a shape whose file keeps keys, a distribution or a Coat kind"));
+                  "a shape whose file keeps keys, or a registered type"));
     }
   }
 
@@ -262,7 +263,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(OnKeyedShapeDistributionOrCoat.class)
+  @Rule.After(OnKeyedShapeOrRegistered.class)
   record FileKeepsKeys(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -325,12 +326,12 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({OnKeyedShapeDistributionOrCoat.class, FileKeepsKeys.class})
+  @Rule.After({OnKeyedShapeOrRegistered.class, FileKeepsKeys.class})
   record OverrideNotRestated(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.has(Change.After.class)) {
+      if (type.record() || method.moment()) {
         return Optional.empty();
       }
       return Declared.inheritedBy(type).stream()
@@ -355,7 +356,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return !type.record() && !method.has(Change.After.class) && method.abstracted()
+      return !type.record() && !method.moment() && method.abstracted()
           && !method.returns().references()
           ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(method),
               "%s is a parameter with no default.")
@@ -376,7 +377,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return !type.record() && !method.has(Change.After.class) && !method.abstracted()
+      return !type.record() && !method.moment() && !method.abstracted()
           && (!method.defaulted() || !method.arguments().isEmpty())
               ? Optional.of(Reason.Declaration.unfit(DefaultMethodTakingNothing.class, type.display(method),
                   "Parameter",
@@ -399,7 +400,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.has(Change.After.class)) {
+      if (type.record() || method.moment()) {
         return Optional.empty();
       }
       boolean file = layout.kind().filter(Layout.Kind.FILE::equals).isPresent();
@@ -430,7 +431,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.has(Change.After.class)) {
+      if (type.record() || method.moment()) {
         return Optional.empty();
       }
       return Declared.of(method.name(), method.returns(), method.annotation(Parameter.class).orElseThrow())
@@ -455,7 +456,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.has(Change.After.class)) {
+      if (type.record() || method.moment()) {
         return Optional.empty();
       }
       return Declared.of(method.name(), method.returns(), method.annotation(Parameter.class).orElseThrow())
@@ -479,7 +480,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.has(Change.After.class)) {
+      if (type.record() || method.moment()) {
         return Optional.empty();
       }
       return method.returns().type()
@@ -503,7 +504,7 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      if (type.record() || method.has(Change.After.class)) {
+      if (type.record() || method.moment()) {
         return Optional.empty();
       }
       return method.returns().type()

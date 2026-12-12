@@ -9,9 +9,11 @@ import java.lang.annotation.Target;
 import cat.tabbie.sdk.registry.Ruled;
 
 /**
- * Leaves a shape as scratch, with the Cat, where something around it is kept:
- * inside a layer, inside a tracked folder, or redefining a tracked shape. It
- * is refused where it changes nothing.
+ * Keeps what it marks with the running copy, in the Bed, out of the Coat's
+ * history: a shape's files are scratch, and a record the code keeps is kept
+ * aside. It changes something where what it marks would otherwise be kept: a
+ * record the code keeps, or a shape inside a layer, inside a tracked folder,
+ * or redefining a tracked shape. It is refused where it changes nothing.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)

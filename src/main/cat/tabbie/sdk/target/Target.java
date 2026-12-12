@@ -63,7 +63,7 @@ public record Target(
           "%s is not target text, such as acme:modded/2.4.1/server.", canonical));
     }
     Identity<Distribution> distribution = Identity.parse(parts[0]);
-    if (registry.type(distribution).isEmpty()) {
+    if (registry.named(distribution, Distribution.class).isEmpty()) {
       throw new IllegalArgumentException(String.format("No module registers the distribution %s.", distribution));
     }
     Version<?> version = registry.version(distribution, parts[1])

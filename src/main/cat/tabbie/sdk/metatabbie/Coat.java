@@ -1,5 +1,12 @@
 package cat.tabbie.sdk.metatabbie;
 
+import java.util.Optional;
+
+import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
+import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Rule;
+import cat.tabbie.sdk.registry.Ruled;
 import lombok.NonNull;
 
 /**
@@ -27,7 +34,12 @@ import lombok.NonNull;
  * chooses which shared Coats a Cat wears, and in what order, before its own;
  * nothing declares it. Core keeps the values, and renders each where its
  * shape says.
+ *
+ * <p>
+ * Being proxied, never instantiated, a Coat kind is an interface, by its own
+ * rule beside it here.
  */
+@Ruled(Coat.IsInterface.class)
 public interface Coat {
 
   /**
@@ -50,4 +62,22 @@ public interface Coat {
    */
   @NonNull
   <Declared> Declared at(@NonNull Class<Declared> shape);
+
+  /**
+   * A Coat kind is an interface, never instantiated, since tabbie answers for
+   * each of its layers.
+   *
+   * @param type the declared type
+   */
+  record IsInterface(@NonNull Declaration.Type type) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      return type.interfaced()
+          ? Optional.empty()
+          : Optional.of(Reason.Declaration.of(IsInterface.class, type.display(),
+              "%s is a Coat kind, so it is an interface, never instantiated.")
+              .withFix(new Fix.Help("Make it an interface.")));
+    }
+  }
 }

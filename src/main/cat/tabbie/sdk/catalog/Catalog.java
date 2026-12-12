@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.target.Applies;
@@ -35,8 +35,8 @@ import lombok.NonNull;
  * within it are read in, which is never inferred from the distributions they
  * name: a bound is read in the nearest {@code @Catalog} on its declaration or
  * a type around it, and every distribution its region names must read that
- * line. A {@code @Catalog} that is no distribution's and that no bound within
- * it reads is refused.
+ * line. A {@code @Catalog} on a type that isn't registered, and that no bound
+ * within it reads, is refused.
  *
  * <p>
  * The type named implements {@code Version} of itself and has a public
@@ -46,7 +46,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Catalog.OnDistributionOrBound.class, Catalog.NamesOrderedVersion.class})
+@Ruled({Catalog.OnRegisteredOrBound.class, Catalog.NamesOrderedVersion.class})
 public @interface Catalog {
 
   /**
@@ -58,18 +58,18 @@ public @interface Catalog {
   Class<? extends Version<?>> value();
 
   /**
-   * {@code @Catalog} sits on a distribution, or around a bound that reads its
-   * line.
+   * {@code @Catalog} sits on a registered type, or around a bound that reads
+   * its line.
    *
    * @param type the declared type
    */
-  record OnDistributionOrBound(@NonNull Declaration.Type type) implements Rule {
+  record OnRegisteredOrBound(@NonNull Declaration.Type type) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      return type.has(Catalog.class) && !type.is(Distribution.class) && !boundedWithin(type)
-          ? Optional.of(Reason.Declaration.redundant(OnDistributionOrBound.class, type.display(), "Catalog",
-              "it isn't a distribution, and nothing within it bounds versions"))
+      return type.has(Catalog.class) && !type.has(Registered.class) && !boundedWithin(type)
+          ? Optional.of(Reason.Declaration.redundant(OnRegisteredOrBound.class, type.display(), "Catalog",
+              "it isn't registered, and nothing within it bounds versions"))
           : Optional.empty();
     }
 
@@ -86,7 +86,7 @@ public @interface Catalog {
               .anyMatch(written -> Stream.of("since", "before")
                   .flatMap(key -> written.string(key).stream())
                   .anyMatch(bound -> !bound.equals(Applies.ANY))))
-          || type.nested().stream().anyMatch(OnDistributionOrBound::boundedWithin);
+          || type.nested().stream().anyMatch(OnRegisteredOrBound::boundedWithin);
     }
   }
 

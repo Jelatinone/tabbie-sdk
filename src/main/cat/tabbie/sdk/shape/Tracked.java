@@ -15,11 +15,12 @@ import cat.tabbie.sdk.registry.Ruled;
 import lombok.NonNull;
 
 /**
- * Keeps a shape: with the Coat, or with its layer inside a Coat kind's
- * folder. Tracking is declared only, like {@code git add}: outside a layer
- * nothing is kept unless a shape says so, and everything beneath a tracked
- * folder is kept too.
- * It is refused where it changes nothing.
+ * Keeps what it marks in the Coat's history: a shape with the Coat, or with
+ * its layer inside a Coat kind's folder. Tracking is declared only, like
+ * {@code git add}: outside a layer no shape is kept unless it says so, and
+ * everything beneath a tracked folder is kept too. A record the code keeps is
+ * kept already, unless {@link Untracked @Untracked}. It is refused where it
+ * changes nothing.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -44,9 +45,10 @@ public @interface Tracked {
   }
 
   /**
-   * A shape says whether it is tracked only where that changes something: not
-   * on a record Tabbie keeps, and not where what is around it decides the
-   * same already.
+   * A declaration says whether it is tracked only where that changes
+   * something: not where it would be kept or left out the same without
+   * saying, as a record the code keeps is kept, and a shape is as what is
+   * around it decides.
    *
    * @param type     the declared type
    * @param layout   its layout
@@ -59,10 +61,13 @@ public @interface Tracked {
     @Override
     public Optional<Reason.Declaration> refusal() {
       boolean tracked = type.has(Tracked.class);
-      if (!tracked && !type.has(Untracked.class) || retained.metatabbie()) {
+      if (!tracked && !type.has(Untracked.class)) {
         return Optional.empty();
       }
-      return Optional.of(layout.kept())
+      Layout.Kept unsaid = retained.metatabbie()
+          ? new Layout.Kept(true, "a record the code keeps is kept with the Coat")
+          : layout.kept();
+      return Optional.of(unsaid)
           .filter(kept -> kept.kept() == tracked)
           .map(kept -> Reason.Declaration.redundant(ChangesSomething.class, type.display(),
               tracked ? "Tracked" : "Untracked",

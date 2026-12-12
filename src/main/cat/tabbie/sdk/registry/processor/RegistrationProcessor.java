@@ -8,7 +8,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -23,9 +22,6 @@ import javax.tools.StandardLocation;
 
 import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
-import cat.tabbie.sdk.content.Artifact;
-import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registration;
 import cat.tabbie.sdk.target.Version;
@@ -40,10 +36,9 @@ import lombok.experimental.NonFinal;
  * loads, so the module declares nothing for it.
  *
  * <p>
- * A registered type is a {@link Distribution}, a {@link Coat} kind or a
- * content {@link Artifact family}; {@link Registered}'s rules check what
- * each may be, and this checks no two of a module's distributions or Coat
- * kinds share an identifier, in the form {@link Identity} parses. A
+ * Every registered type names its identifier; {@link Registered}'s rules
+ * check it reads as one, in the form {@link Identity} parses, and this checks
+ * no two of a module's registered types share one. A
  * {@link Catalog} names a type that reads and orders versions: a
  * {@link Version} of itself, with a public constructor taking a version's id.
  * Every type is listed together in the first
@@ -60,9 +55,9 @@ public final class RegistrationProcessor extends Processor {
   static String VERSION = "/META-INF/tabbie/sdk.version";
 
   /**
-   * Registered distributions, by the identifier each names.
+   * Registered types, by the identifier each names.
    */
-  Map<String, TypeElement> distributions = new HashMap<>();
+  Map<String, TypeElement> identifiers = new HashMap<>();
 
   /**
    * Whether the module's index is written.
@@ -100,20 +95,17 @@ public final class RegistrationProcessor extends Processor {
   }
 
   /**
-   * Checks no two of the module's distributions or Coat kinds share an
-   * identifier. What each registered type may be is {@link Registered}'s
-   * rules' to check, so a type they refuse is skipped here.
+   * Checks no two of the module's registered types share an identifier. An
+   * identifier that doesn't read as one is {@link Registered}'s rules' to
+   * refuse, so it is skipped here.
    *
    * @param type the registered type
    */
   private void checkRegistered(TypeElement type) {
-    if (kind(type).filter(kind -> kind != Artifact.class).isEmpty() || !type.getKind().isInterface()) {
-      return;
-    }
     try {
       String parsed = Identity.parse(type.getAnnotation(Registered.class).value()).canonical();
-      if (distributions.putIfAbsent(parsed, type) != null) {
-        error(type, "%s and %s are both registered as %s.", distributions.get(parsed).getQualifiedName(),
+      if (identifiers.putIfAbsent(parsed, type) != null) {
+        error(type, "%s and %s are both registered as %s.", identifiers.get(parsed).getQualifiedName(),
             type.getQualifiedName(), parsed);
       }
     } catch (IllegalArgumentException exception) {
@@ -152,22 +144,6 @@ public final class RegistrationProcessor extends Processor {
                 types.asElement(line).getSimpleName().toString()).message());
           }
         });
-  }
-
-  /**
-   * Finds the kind a type is a type of: the first of {@link Distribution},
-   * {@link Coat} and {@link Artifact} it extends.
-   *
-   * @param type the type
-   * @return the kind, or empty when it extends none
-   */
-  private Optional<Class<?>> kind(TypeElement type) {
-    return Stream.<Class<?>>of(Distribution.class, Coat.class, Artifact.class)
-        .filter(kind -> !type.getQualifiedName().contentEquals(kind.getCanonicalName()))
-        .filter(kind -> Optional.ofNullable(elements.getTypeElement(kind.getCanonicalName()))
-            .filter(element -> types.isAssignable(types.erasure(type.asType()), types.erasure(element.asType())))
-            .isPresent())
-        .findFirst();
   }
 
   /**

@@ -22,10 +22,11 @@ import lombok.NonNull;
 
 /**
  * A parameter's value before and after a change, as a change method is given
- * it. A change method carries the parameter's
- * {@link cat.tabbie.sdk.metatabbie.Parameter @Parameter} beside a change
- * annotation, such as {@link After}, and takes one {@code Change} of the
- * parameter's type; it binds by the key, so its name is free. It sits on the
+ * it. A change method is a hook marked {@link After}. On its own it runs after
+ * any change to its type's parameters. With a parameter's
+ * {@link cat.tabbie.sdk.metatabbie.Parameter @Parameter} beside it, it runs
+ * only after a change to that parameter, binding by the key, so its name is
+ * free, and takes one {@code Change} of the parameter's type. It sits on the
  * type declaring the parameter, or on one extending it. A change no method
  * takes applies at the next start, and Tabbie says so.
  *
@@ -112,51 +113,44 @@ public interface Change<Value> {
   }
 
   /**
-   * Marks a change method run live, while the game runs, once the change is
+   * Marks a change method run live, while the game runs, once a change is
    * kept, such as typing {@code difficulty hard} into the game. It is void.
+   * On its own it runs after any change to its type's parameters, and with
+   * {@code @Parameter} beside it, after a change to that parameter alone.
    */
   @Documented
   @Retention(RetentionPolicy.RUNTIME)
   @Target(ElementType.METHOD)
-  @Ruled({Change.NamesParameter.class, Change.WatchesKnownParameter.class, Change.VoidTakingOneChange.class})
+  @Hook(hands = Change.class)
+  @Ruled({Change.WatchesKnownParameter.class, Change.TakesItsChange.class})
   @interface After {
+
+    /**
+     * Returns the order the change method runs at among those watching one
+     * change.
+     *
+     * @return the order, 1 or more, 1 by default
+     */
+    int order() default 1;
   }
 
   /**
    * A change of two given values.
    *
-   * @param before the old value
-   * @param after  the new value
+   * @param before  the old value
+   * @param after   the new value
    * @param <Value> the values' type
    */
   record Of<Value>(@NonNull Value before, @NonNull Value after) implements Change<Value> {
   }
 
   /**
-   * A change method names, with {@code @Parameter}, the parameter it watches.
+   * The parameter a change method names, when it names one, is one its type
+   * declares or inherits.
    *
    * @param type   the declared type
    * @param method the change method
    */
-  record NamesParameter(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
-
-    @Override
-    public Optional<Reason.Declaration> refusal() {
-      return watches(method).isPresent()
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.displaced(NamesParameter.class, type.display(method), "Change.After",
-              "a method carrying the @Parameter of the parameter it watches"));
-    }
-  }
-
-  /**
-   * The parameter a change method watches is one its type declares or
-   * inherits.
-   *
-   * @param type   the declared type
-   * @param method the change method
-   */
-  @Rule.After(NamesParameter.class)
   record WatchesKnownParameter(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -170,17 +164,25 @@ public interface Change<Value> {
   }
 
   /**
-   * A change method is a void default method taking one change of its
-   * parameter's type.
+   * A change method naming a parameter is a void default method taking one
+   * change of its parameter's type; one naming none takes no change, since
+   * it has none to be handed.
    *
    * @param type   the declared type
    * @param method the change method
    */
   @Rule.After(WatchesKnownParameter.class)
-  record VoidTakingOneChange(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  record TakesItsChange(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
+      if (watches(method).isEmpty()) {
+        return method.arguments().stream().anyMatch(argument -> argument.is(Change.class))
+            ? Optional.of(Reason.Declaration.of(TakesItsChange.class, type.display(method),
+                "%s takes a Change, but names no parameter, so it runs after any change and has none to take.")
+                .withFix(new Fix.Help("Name the parameter with @Parameter, or take no Change.")))
+            : Optional.empty();
+      }
       return watches(method).flatMap(key -> watched(type, key)).flatMap(watched -> {
         String value = watched.type().boxed();
         List<Declaration.Use> arguments = method.arguments();
@@ -189,7 +191,7 @@ public interface Change<Value> {
             && arguments.getFirst().arguments().getFirst().qualified().equals(value);
         return fits
             ? Optional.empty()
-            : Optional.of(Reason.Declaration.unfit(VoidTakingOneChange.class, type.display(method),
+            : Optional.of(Reason.Declaration.unfit(TakesItsChange.class, type.display(method),
                 "Change.After", String.format("is a void default method taking one Change<%s>",
                     value.substring(value.lastIndexOf('.') + 1))));
       });

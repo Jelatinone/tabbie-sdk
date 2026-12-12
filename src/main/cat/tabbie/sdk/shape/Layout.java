@@ -8,7 +8,6 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.moment.Install;
@@ -339,7 +338,7 @@ public record Layout(
     Path located = path.root()
         ? redefines.stream().findFirst().map(Layout::located).orElse(Path.ROOT)
         : enclosing(type)
-            .filter(each -> !each.is(Distribution.class) && !each.has(Registered.class))
+            .filter(each -> !each.has(Registered.class))
             .map(Layout::of)
             .filter(each -> each.kind().isPresent())
             .map(each -> new Path(Stream.concat(each.located().segments().stream(), path.segments().stream())

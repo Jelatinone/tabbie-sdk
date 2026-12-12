@@ -11,6 +11,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.moment.Hook;
+import cat.tabbie.sdk.moment.Verb;
 import cat.tabbie.sdk.shape.Layout;
 import cat.tabbie.sdk.target.Applies;
 import lombok.NonNull;
@@ -234,6 +236,17 @@ public record Declaration(@NonNull Type type) {
     boolean record();
 
     /**
+     * Whether tabbie can call one of its methods on it: a record's public
+     * instance method, or an interface's default method.
+     *
+     * @param method the method
+     * @return true when tabbie can call it
+     */
+    default boolean calls(@NonNull Method method) {
+      return record() ? method.instance() && method.exposed() : method.defaulted();
+    }
+
+    /**
      * Whether it is an interface, an annotation's included.
      *
      * @return true when it is
@@ -357,6 +370,16 @@ public record Declaration(@NonNull Type type) {
      * @return true when it is
      */
     boolean instance();
+
+    /**
+     * Whether it is a moment: it carries a mark marked {@link Hook @Hook} or
+     * {@link Verb @Verb}, so tabbie calls it at that moment.
+     *
+     * @return true when it is
+     */
+    default boolean moment() {
+      return !marked(Hook.class).isEmpty() || !marked(Verb.class).isEmpty();
+    }
   }
 
   /**

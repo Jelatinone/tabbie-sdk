@@ -43,16 +43,15 @@ import lombok.NonNull;
 import lombok.experimental.FieldDefaults;
 
 /**
- * Everything tabbie knows of, read from every {@link Registration}: the
- * distributions each loaded module registers, by identifier and with the
- * versions each reads, its content families, and every registered type's
- * declarations and the records they keep. A registry is read once, when core
- * loads its modules, and never changes.
+ * Everything tabbie knows of, read from every {@link Registration}: the types
+ * each loaded module registers, by identifier, the versions each distribution
+ * reads, and every registered type's declarations and the records they keep. A
+ * registry is read once, when core loads its modules, and never changes.
  *
  * <p>
- * A registered type is a type of the kind it extends: a {@link Distribution}
- * or a {@link Coat} kind, each named by its identifier, or a content
- * {@link Artifact family}. A
+ * Every registered type is named by its identifier, and is whatever it
+ * extends: a {@link Distribution}, a {@link Coat} kind, a content
+ * {@link Artifact family}, or anything else a module registers. A
  * distribution goes by its identifier and by that of every registered type it
  * extends, as {@link Applies} names them. Its environments are those of the
  * nearest type-level {@code @Applies} up what it extends that names any, and
@@ -79,12 +78,9 @@ import lombok.experimental.FieldDefaults;
  *
  * @param registrations registrations, in the order they were found, those
  *                      refused left out
- * @param distributions every registered distribution type, the types others
- *                      extend included, by identifier
- * @param coats         every registered Coat kind, by identifier
- * @param lines         the line each distribution type declaring a
+ * @param named         every registered type, by the identifier it names
+ * @param lines         the line each registered type declaring a
  *                      {@link Catalog} names, by that type
- * @param families      every registered content family
  * @param declarations  every registered type and every type nested in it,
  *                      as read, by type
  * @param records       every record Tabbie keeps, by its key
@@ -93,38 +89,30 @@ import lombok.experimental.FieldDefaults;
  */
 public record Registry(
     @NonNull List<Registration> registrations,
-    @NonNull Map<Identity<Distribution>, Class<? extends Distribution>> distributions,
-    @NonNull Map<Identity<Coat>, Class<? extends Coat>> coats,
+    @NonNull Map<Identity<?>, Class<?>> named,
     @NonNull Map<Class<?>, Class<? extends Version<?>>> lines,
-    @NonNull Set<Class<? extends Artifact>> families,
     @NonNull Map<Class<?>, Declaration> declarations,
     @NonNull Map<String, Declaration> records,
     @NonNull Map<String, List<Reason>> refused) {
 
   /**
-   * The kinds a registered type is a type of.
-   */
-  private static final List<Class<?>> KINDS = List.of(Distribution.class, Coat.class, Artifact.class);
-
-  /**
-   * Copies the registrations, the distributions, the Coat kinds, the
-   * lines, the families, the declarations, the records and the refusals.
+   * Copies the registrations, the registered types, the lines, the
+   * declarations, the records and the refusals, keeping the registered types
+   * in the order they were read.
    */
   public Registry {
     registrations = List.copyOf(registrations);
-    distributions = Map.copyOf(distributions);
-    coats = Map.copyOf(coats);
+    named = Collections.unmodifiableMap(new LinkedHashMap<>(named));
     lines = Map.copyOf(lines);
-    families = Set.copyOf(families);
     declarations = Map.copyOf(declarations);
     records = Map.copyOf(records);
     refused = Map.copyOf(refused);
   }
 
   /**
-   * Reads registrations into a registry: what each listed type is, from its
-   * {@link Registered} annotation and the kind it is a type of, every
-   * distribution's line, and every registered type's declarations. A module
+   * Reads registrations into a registry: each listed type's identifier,
+   * from its {@link Registered} annotation, every registered type's line,
+   * and every registered type's declarations. A module
    * that can't be read is refused, and the rest are read without it.
    *
    * @param registrations registrations, in the order they were found
@@ -230,25 +218,48 @@ public record Registry(
   }
 
   /**
-   * Finds a registered distribution's type.
+   * Finds the type registered by an identifier, read as a kind.
    *
-   * @param id the distribution's identifier
-   * @return its type, or empty when none is registered by it
+   * @param <Kind> the kind
+   * @param id     the identifier
+   * @param kind   the kind it is read as, such as {@code Distribution.class}
+   * @return its type, or empty when none is registered by it, or it isn't of
+   *         that kind
    */
-  public Optional<Class<? extends Distribution>> type(@NonNull Identity<Distribution> id) {
-    return Optional.ofNullable(distributions.get(id));
+  public <Kind> Optional<Class<? extends Kind>> named(@NonNull Identity<Kind> id, @NonNull Class<Kind> kind) {
+    return Optional.ofNullable(named.get(id))
+        .filter(kind::isAssignableFrom)
+        .map(type -> type.asSubclass(kind));
   }
 
   /**
-   * Finds the identifier a distribution type is registered by.
+   * Lists every type registered as a kind, by identifier.
    *
-   * @param type a distribution type
+   * @param <Kind> the kind
+   * @param kind   the kind, such as {@code Distribution.class}
+   * @return the types of that kind, by identifier, in the order they were
+   *         read, empty when none is registered
+   */
+  public <Kind> Map<Identity<Kind>, Class<? extends Kind>> named(@NonNull Class<Kind> kind) {
+    Map<Identity<Kind>, Class<? extends Kind>> found = new LinkedHashMap<>();
+    named.forEach((id, type) -> {
+      if (kind.isAssignableFrom(type)) {
+        found.put(Identity.parse(id.canonical()), type.asSubclass(kind));
+      }
+    });
+    return Collections.unmodifiableMap(found);
+  }
+
+  /**
+   * Finds the identifier a type is registered by.
+   *
+   * @param type the type
    * @return its identifier, or empty when it is not registered
    */
-  public Optional<Identity<Distribution>> id(@NonNull Class<?> type) {
-    return distributions.entrySet().stream()
+  public Optional<Identity<?>> id(@NonNull Class<?> type) {
+    return named.entrySet().stream()
         .filter(entry -> entry.getValue().equals(type))
-        .map(Map.Entry::getKey)
+        .<Identity<?>>map(Map.Entry::getKey)
         .findFirst();
   }
 
@@ -261,7 +272,7 @@ public record Registry(
    * @return its names, empty when none is registered by it
    */
   public Set<String> names(@NonNull Identity<Distribution> id) {
-    return type(id)
+    return named(id, Distribution.class)
         .map(type -> levels(type).stream()
             .flatMap(List::stream)
             .map(this::id)
@@ -280,7 +291,7 @@ public record Registry(
    * @return its environments, empty when none is registered by it
    */
   public Set<Environment> environments(@NonNull Identity<Distribution> id) {
-    return type(id)
+    return named(id, Distribution.class)
         .map(type -> nearest(type, declarer -> Stream.of(declarer.getDeclaredAnnotationsByType(Applies.class))
             .anyMatch(applies -> applies.environments().length > 0))
             .<Set<Environment>>map(declarer -> Stream.of(declarer.getDeclaredAnnotationsByType(Applies.class))
@@ -300,7 +311,7 @@ public record Registry(
    *         none is registered by it
    */
   public Optional<Class<?>> catalogued(@NonNull Identity<Distribution> id) {
-    return type(id).flatMap(Registry::catalogued);
+    return named(id, Distribution.class).flatMap(Registry::catalogued);
   }
 
   /**
@@ -429,19 +440,7 @@ public record Registry(
    */
   private Optional<Class<?>> owner(Class<?> type) {
     return Stream.<Class<?>>iterate(type, Objects::nonNull, Class::getEnclosingClass)
-        .filter(each -> families.contains(each) || id(each).isPresent())
-        .findFirst();
-  }
-
-  /**
-   * Finds the kind a type is a type of: the first of the kinds it extends.
-   *
-   * @param type the type
-   * @return the kind, or empty when it extends none
-   */
-  private static Optional<Class<?>> kind(Class<?> type) {
-    return KINDS.stream()
-        .filter(kind -> kind != type && kind.isAssignableFrom(type))
+        .filter(named::containsValue)
         .findFirst();
   }
 
@@ -516,11 +515,7 @@ public record Registry(
   @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
   private static final class Reading {
 
-    Map<Class<?>, Set<Class<?>>> types = new LinkedHashMap<>();
-
-    Map<Identity<Distribution>, Class<? extends Distribution>> distributions = new LinkedHashMap<>();
-
-    Map<Identity<Coat>, Class<? extends Coat>> coats = new LinkedHashMap<>();
+    Map<Identity<?>, Class<?>> named = new LinkedHashMap<>();
 
     Map<Class<?>, Declaration> declarations = new LinkedHashMap<>();
 
@@ -554,14 +549,14 @@ public record Registry(
     }
 
     /**
-     * Settles what was read together: each distribution's line and each
+     * Settles what was read together: each registered type's line and each
      * record's key, and every name claimed twice, which refuses each module
      * claiming it.
      *
      * @return the modules refused, by origin, empty when none is
      */
     Map<String, List<Reason>> settle() {
-      for (Class<? extends Distribution> type : distributions.values()) {
+      for (Class<?> type : named.values()) {
         try {
           catalogued(type).ifPresent(declarer -> lines.computeIfAbsent(declarer,
               each -> each.getAnnotation(Catalog.class).value()));
@@ -595,10 +590,7 @@ public record Registry(
      * @return the registry
      */
     Registry registry(List<Registration> registrations, Map<String, List<Reason>> refused) {
-      Set<Class<? extends Artifact>> families = types.getOrDefault(Artifact.class, Set.of()).stream()
-          .<Class<? extends Artifact>>map(family -> family.asSubclass(Artifact.class))
-          .collect(Collectors.toCollection(LinkedHashSet::new));
-      return new Registry(registrations, distributions, coats, lines, families, declarations, records, refused);
+      return new Registry(registrations, named, lines, declarations, records, refused);
     }
 
     /**
@@ -620,28 +612,18 @@ public record Registry(
     }
 
     /**
-     * Registers one type as a type of its kind, and a distribution or a Coat
-     * kind by its identifier too, claiming each name for its module. The type
-     * has passed {@link Registered}'s rules, so it is of a kind and, unless a
-     * family, an interface naming its identifier.
+     * Registers one type by its identifier, claiming the type and the
+     * identifier for its module. The type has passed {@link Registered}'s
+     * rules, so its identifier reads as one.
      *
      * @param type   the registered type
      * @param id     the identifier its {@code @Registered} names
      * @param origin the module registering it
      */
     private void register(Class<?> type, String id, String origin) {
-      Class<?> kind = kind(type).orElseThrow();
       claim(claimedTypes, type.getName(), origin);
-      types.computeIfAbsent(kind, _ -> new LinkedHashSet<>()).add(type);
-      if (kind == Artifact.class) {
-        return;
-      }
       claim(claimedIdentifiers, Identity.parse(id).toString(), origin);
-      if (kind == Distribution.class) {
-        distributions.putIfAbsent(Identity.parse(id), type.asSubclass(Distribution.class));
-      } else {
-        coats.putIfAbsent(Identity.parse(id), type.asSubclass(Coat.class));
-      }
+      named.putIfAbsent(Identity.parse(id), type);
     }
 
     /**

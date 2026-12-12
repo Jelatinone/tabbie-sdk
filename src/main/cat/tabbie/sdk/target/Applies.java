@@ -21,10 +21,8 @@ import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
-import cat.tabbie.sdk.moment.Change;
-import cat.tabbie.sdk.moment.Hook;
-import cat.tabbie.sdk.moment.Verb;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registry;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
@@ -452,7 +450,7 @@ public @interface Applies {
 
   /**
    * {@code @Applies} says something where it sits: on a type, about a shape
-   * within it, or about a distribution; on a method, about a moment.
+   * within it, or about a registered type; on a method, about a moment.
    *
    * @param type    the declared type
    * @param element the type, or a method of it, carrying {@code @Applies}
@@ -464,14 +462,12 @@ public @interface Applies {
     @Override
     public Optional<Reason.Declaration> refusal() {
       if (element instanceof Declaration.Type) {
-        return type.applies().isEmpty() || type.is(Distribution.class) || layout.laid()
+        return type.applies().isEmpty() || type.has(Registered.class) || layout.laid()
             ? Optional.empty()
             : Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(), "Applies",
                 "nothing within it is a shape"));
       }
-      return element instanceof Declaration.Method method && !method.applies().isEmpty()
-          && method.marked(Verb.class).isEmpty() && method.marked(Hook.class).isEmpty()
-          && !method.has(Change.After.class)
+      return element instanceof Declaration.Method method && !method.applies().isEmpty() && !method.moment()
               ? Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(method), "Applies",
                   "it is no moment, such as @Start"))
               : Optional.empty();
@@ -537,7 +533,7 @@ public @interface Applies {
         Optional<String> unknown = Stream.of(element.getAnnotationsByType(Applies.class))
             .flatMap(applies -> Stream.of(applies.to()))
             .filter(distribution -> !distribution.equals(ANY)
-                && !registry.distributions().containsKey(Identity.<Distribution>parse(distribution)))
+                && registry.named(Identity.<Distribution>parse(distribution), Distribution.class).isEmpty())
             .findFirst();
         if (unknown.isPresent()) {
           return Optional.of(Reason.Declaration.of(NamesRegisteredDistributions.class, Region.named(type, element),
