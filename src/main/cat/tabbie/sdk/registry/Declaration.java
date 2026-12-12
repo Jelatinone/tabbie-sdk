@@ -508,8 +508,8 @@ public record Declaration(@NonNull Type type) {
 
     /**
      * Whether it is a type a parameter, or a record's field, can be: a
-     * string, a number, a boolean or an enum; a Coat kind, referring to a
-     * layer by its name; a record with one field users set, anywhere its
+     * string, a number, a boolean or an enum; a patch, referring to one the
+     * Cat holds by its name; a record with one field users set, anywhere its
      * field can be; a bundle, but within none; or, outside a file, a list of
      * those.
      *
@@ -534,18 +534,18 @@ public record Declaration(@NonNull Type type) {
     }
 
     /**
-     * Whether it refers to a layer a Cat holds: it is a
-     * {@link cat.tabbie.sdk.metatabbie.Coat} kind, kept as the layer's name.
+     * Whether it refers to one of the patches a Cat holds: its type is a
+     * {@link cat.tabbie.sdk.metatabbie.Patch patch}, kept as that one's name.
      *
      * @return true when it is
      */
     default boolean reference() {
-      return type().filter(each -> each.is(cat.tabbie.sdk.metatabbie.Coat.class)
-          && !each.isExactly(cat.tabbie.sdk.metatabbie.Coat.class)).isPresent();
+      return type().filter(each -> each.is(cat.tabbie.sdk.metatabbie.Patch.class)
+          && !each.isExactly(cat.tabbie.sdk.metatabbie.Patch.class)).isPresent();
     }
 
     /**
-     * Whether it refers to layers a Cat holds: a Coat kind, or a list of one.
+     * Whether it refers to patches a Cat holds: a patch, or a list of one.
      *
      * @return true when it does
      */

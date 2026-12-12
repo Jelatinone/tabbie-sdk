@@ -33,7 +33,7 @@ public @interface Start {
 
   /**
    * Marks a hook worked out before each start, with the plan and before
-   * anything applies, on a distribution, a shape or a Coat kind, as a
+   * anything applies, on a distribution, a shape or a patch, as a
    * default method. A void one acts, such as writing a file; one returning a
    * {@link Hook.Verdict} is a guard, and when it refuses, the start is
    * refused with its reason. A guard binds the types extending its own, so
@@ -56,7 +56,7 @@ public @interface Start {
 
   /**
    * Marks a hook run once the game is up, on a distribution, a shape or a
-   * Coat kind, as a default method. A void one acts live, such as typing
+   * patch, as a default method. A void one acts live, such as typing
    * into the game; one returning a {@link Hook.Verdict} is a guard, a promise
    * the build checks after every case that went ahead, which doesn't run on a
    * real Cat.

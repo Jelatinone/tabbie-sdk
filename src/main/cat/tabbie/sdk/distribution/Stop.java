@@ -25,7 +25,7 @@ public @interface Stop {
 
   /**
    * Marks a hook run live after any end of the Cat's game, a crash included,
-   * on a distribution, a shape, a Coat kind or a value, such as a port
+   * on a distribution, a shape, a patch or a value, such as a port
    * releasing itself. It is void. One that must run after another says a
    * higher order.
    */

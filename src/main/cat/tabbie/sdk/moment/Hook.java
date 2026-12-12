@@ -37,7 +37,7 @@ import lombok.NonNull;
  * first: every hook at one order finishes before any at a higher order
  * starts. Hooks at the same order may run at the same time, in no set order,
  * so none may depend on another at its order. The order spans the whole Cat:
- * the hooks of a distribution, of its shapes and of its layers share one
+ * the hooks of a distribution, of its shapes and of its patches share one
  * sequence. Every hook's mark declares {@code int order() default 1}.
  *
  * <p>

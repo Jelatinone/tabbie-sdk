@@ -34,26 +34,27 @@ import lombok.NonNull;
  * set. On a default method that takes nothing, of a shape whose file keeps
  * keys, such as {@link cat.tabbie.sdk.form.Properties}, or of a registered
  * type, it declares the parameter: the method's body gives the default, and
- * once the Cat is set, the method answers its value instead, from the layer,
+ * once the Cat is set, the method answers its value instead, from the patch,
  * then the Coat, then the default. In a file, the parameter is written under
  * its key before each run and read back on import; elsewhere it is kept on
- * the Coat, or on each layer for a {@link Coat} kind's. A
+ * the Coat, or on each one for a {@link Patch patch}'s. A
  * {@link cat.tabbie.sdk.moment.Change.After change method} names the parameter
  * it watches itself.
  *
  * <p>
  * A parameter is a string, a number, a boolean or an enum, a record, or a
- * list of those or of records, outside a file. Typed with a {@link Coat}
- * kind, or a list of one, it refers to layers the Cat holds, and is kept by
- * their names, such as a server's setting naming the World it runs; it has
- * no default, since the player picks the layers. A record's fields carrying
- * this annotation too are what users set, each one of the same types but a
- * record; its other fields come from the parameter's default. A record with
- * one such field, such as {@link cat.tabbie.sdk.platform.Port}, is kept as
- * that field, under the parameter's own key. A record with more is a bundle:
- * each field is kept under its own key, and in a file, a bundle's fields are
- * the file's keys. A number may be bounded with {@link #min()} and
- * {@link #max()}, and a value outside them is refused.
+ * list of those or of records, outside a file. Typed with a
+ * {@link Patch patch}, or a list of one, it refers to ones the Cat holds,
+ * and is kept by their names, such as a server's setting naming the World
+ * it runs; it has no default, since the player picks them. A record's
+ * fields carrying this annotation too are what users set, each one of the
+ * same types but a record; its other fields come from the parameter's
+ * default. A record with one such field, such as
+ * {@link cat.tabbie.sdk.platform.Port}, is kept as that field, under the
+ * parameter's own key. A record with more is a bundle: each field is kept
+ * under its own key, and in a file, a bundle's fields are the file's keys. A
+ * number may be bounded with {@link #min()} and {@link #max()}, and a value
+ * outside them is refused.
  *
  * <p>
  * A type extending one with parameters changes a default by overriding the
@@ -344,7 +345,7 @@ public @interface Parameter {
 
   /**
    * A parameter has a default: its method has a body returning it. One
-   * referring to layers has none, since the player picks them.
+   * referring to patches has none, since the player picks them.
    *
    * @param type   the declared type
    * @param method the parameter's method

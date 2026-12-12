@@ -30,8 +30,8 @@ import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
-import cat.tabbie.sdk.metatabbie.Coat;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
+import cat.tabbie.sdk.metatabbie.Patch;
 import cat.tabbie.sdk.shape.Layout;
 import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Compatibility;
@@ -50,7 +50,7 @@ import lombok.experimental.FieldDefaults;
  *
  * <p>
  * Every registered type is named by its identifier, and is whatever it
- * extends: a {@link Distribution}, a {@link Coat} kind, a content
+ * extends: a {@link Distribution}, a {@link Patch}, a content
  * {@link Artifact family}, or anything else a module registers. A
  * distribution goes by its identifier and by that of every registered type it
  * extends, as {@link Applies} names them. Its environments are those of the

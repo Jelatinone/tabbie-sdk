@@ -27,8 +27,8 @@ import lombok.NonNull;
  * {@link cat.tabbie.sdk.distribution.Distribution distribution} goes by its
  * identifier and by that of every registered type it extends, so a type every
  * distribution of a kind extends, such as {@code acme:loader} for every mod
- * loader, names all of them at once. A {@link cat.tabbie.sdk.metatabbie.Coat
- * Coat} kind's identifier keys the parameters each of its layers keeps, and a
+ * loader, names all of them at once. A {@link cat.tabbie.sdk.metatabbie.Patch
+ * patch}'s identifier keys the parameters each one a Cat holds keeps, and a
  * content {@link cat.tabbie.sdk.content.Artifact family}'s keys what it keeps.
  *
  * <p>

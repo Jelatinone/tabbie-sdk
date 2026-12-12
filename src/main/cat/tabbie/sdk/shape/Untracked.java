@@ -12,7 +12,7 @@ import cat.tabbie.sdk.registry.Ruled;
  * Keeps what it marks with the running copy, in the Bed, out of the Coat's
  * history: a shape's files are scratch, and a record the code keeps is kept
  * aside. It changes something where what it marks would otherwise be kept: a
- * record the code keeps, or a shape inside a layer, inside a tracked folder,
+ * record the code keeps, or a shape inside a patch, inside a tracked folder,
  * or redefining a tracked shape. It is refused where it changes nothing.
  */
 @Documented

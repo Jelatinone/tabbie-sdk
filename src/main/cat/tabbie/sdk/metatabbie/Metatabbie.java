@@ -19,7 +19,7 @@ import lombok.NonNull;
  * {@code acme:base/license-accepted}: its owner is the outermost
  * registered type around it, whose scope it shares. Where it is kept follows
  * from where it is declared: in a distribution, on the Coat; in a
- * {@link Coat} kind, on each of its layers;
+ * {@link Patch patch}, on each one the Cat holds;
  * marked {@link cat.tabbie.sdk.shape.Untracked @Untracked}, aside in the Bed;
  * and marked {@link Home @Home}, in Home, once for every Cat. Code reads and
  * writes one through a {@link Document}.
@@ -69,9 +69,8 @@ public interface Metatabbie {
    *                   nothing, or no registered type is around it
    * @param place      where what it keeps is kept, or empty when it keeps
    *                   nothing
-   * @param layer      the Coat kind on whose layers it is kept, one each, or
-   *                   empty when it is kept with the Cat's own Coat, or
-   *                   elsewhere
+   * @param patch      the patch it is kept on each one of, or empty when it
+   *                   is kept with the Cat's own Coat, or elsewhere
    * @param shared     whether its parameters are kept in the record of a type
    *                   it redefines, rather than in one of its own
    */
@@ -79,7 +78,7 @@ public interface Metatabbie {
       boolean metatabbie,
       @NonNull Optional<String> key,
       @NonNull Optional<Place> place,
-      @NonNull Optional<Declaration.Type> layer,
+      @NonNull Optional<Declaration.Type> patch,
       boolean shared) {
 
     /**
@@ -90,7 +89,7 @@ public interface Metatabbie {
       /**
        * On a Coat: the Cat's own, for a record declared in a distribution or
        * the parameters of a distribution or of a shape of the Cat's; or each
-       * layer's, for what a Coat kind, or a shape one per its layers, keeps.
+       * patch's, for what a patch, or a shape one per patch, keeps.
        */
       COAT,
 
@@ -108,10 +107,10 @@ public interface Metatabbie {
     /**
      * Works out what a type keeps, once. What a record keeps is kept aside in
      * the Bed when it is {@code @Untracked}, and in Home when it is
-     * {@code @Home}. Otherwise what a type keeps is kept on each layer of a
-     * Coat kind when it, or the type whose parameters a redefinition shares,
-     * is that kind, is declared in it, or is a shape one per its layers; and
-     * on the Cat's own Coat when not.
+     * {@code @Home}. Otherwise what a type keeps is kept on each one a Cat
+     * holds of a patch when it, or the type whose parameters a redefinition
+     * shares, is that patch, is declared in it, or is a shape one per patch;
+     * and on the Cat's own Coat when not.
      *
      * @param type the type, as a reader sees it
      * @return what it keeps
@@ -128,10 +127,10 @@ public interface Metatabbie {
         return new Retained(true, key(type), Optional.of(Place.HOME), Optional.empty(), false);
       }
       Declaration.Type holder = metatabbie ? type : holder(type);
-      Optional<Declaration.Type> layer = holder.is(Coat.class) && Layout.of(holder).kind().isEmpty()
+      Optional<Declaration.Type> patch = holder.is(Patch.class) && Layout.of(holder).kind().isEmpty()
           ? Optional.of(holder)
-          : Layout.of(holder).layer();
-      return new Retained(metatabbie, key(holder), Optional.of(Place.COAT), layer,
+          : Layout.of(holder).patch();
+      return new Retained(metatabbie, key(holder), Optional.of(Place.COAT), patch,
           !metatabbie && !holder.qualified().equals(type.qualified()));
     }
 

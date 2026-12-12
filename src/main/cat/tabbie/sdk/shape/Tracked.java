@@ -16,8 +16,8 @@ import lombok.NonNull;
 
 /**
  * Keeps what it marks in the Coat's history: a shape with the Coat, or with
- * its layer inside a Coat kind's folder. Tracking is declared only, like
- * {@code git add}: outside a layer no shape is kept unless it says so, and
+ * the patch whose folder it is inside. Tracking is declared only, like
+ * {@code git add}: outside a patch no shape is kept unless it says so, and
  * everything beneath a tracked folder is kept too. A record the code keeps is
  * kept already, unless {@link Untracked @Untracked}. It is refused where it
  * changes nothing.

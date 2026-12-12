@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.form.Form;
-import cat.tabbie.sdk.metatabbie.Coat;
+import cat.tabbie.sdk.metatabbie.Patch;
 import cat.tabbie.sdk.moment.Install;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Registered;
@@ -22,8 +22,8 @@ import lombok.experimental.FieldDefaults;
 /**
  * How a shape is laid out, as its declaration says, worked out once by
  * {@link #of(Declaration.Type)} for both readers: its kind, its path and what
- * each placeholder in it stands for, how it is one per layer of a
- * {@link Coat} kind, whether it is kept, and the line summing it up. A type
+ * each placeholder in it stands for, how it is one per
+ * {@link Patch patch}, whether it is kept, and the line summing it up. A type
  * that is no shape has no kind, and says nothing a shape says.
  *
  * <p>
@@ -39,14 +39,14 @@ import lombok.experimental.FieldDefaults;
  *                  a shape it redefines, or has none
  * @param path      its own path, each part saying what its placeholder stands
  *                  for
- * @param located   its whole path from its root, the Cat's or its layer's:
+ * @param located   its whole path from its root, the Cat's or its patch's:
  *                  the path of the shape it is laid out inside, then its own;
  *                  for a redefinition keeping its path, the redefined shape's
  * @param redefines the shapes it redefines: those it extends directly that
  *                  have a path
- * @param within    what it is laid out inside that is one per layer
- *                  already: a Coat kind, or else a shape one per layer
- * @param layering  how it is one per layer
+ * @param within    what it is laid out inside that is one per patch
+ *                  already: a patch, or else a shape one per patch
+ * @param patching  how it is one per patch
  * @param kept      whether what is around it keeps it, and what decided it,
  *                  for when it says nothing itself
  * @param form      the type it reads: {@code F} in its own {@code Of<F>}, or
@@ -62,7 +62,7 @@ public record Layout(
     @NonNull Path located,
     @NonNull List<Layout> redefines,
     @NonNull Optional<Layout> within,
-    @NonNull Layering layering,
+    @NonNull Patching patching,
     @NonNull Kept kept,
     @NonNull Optional<Declaration.Type> form,
     @NonNull Optional<String> extension) {
@@ -191,15 +191,15 @@ public record Layout(
     EACH,
 
     /**
-     * A layer's name: a Coat kind's placeholder, such as {@code {world}}.
+     * A patch's name: its placeholder, such as {@code {world}}.
      */
-    LAYER
+    PATCH
   }
 
   /**
-   * How a place is one per layer of a Coat kind.
+   * How a place is one per patch.
    */
-  public enum Layering {
+  public enum Patching {
 
     /**
      * Not at all: the Cat's, or its Coat's.
@@ -207,25 +207,25 @@ public record Layout(
     NONE,
 
     /**
-     * A Coat kind's placeholder in one node's path, such as
-     * <code>{world}_nether</code>: one node per layer.
+     * A patch's placeholder in one node's path, such as
+     * <code>{world}_nether</code>: one node per patch.
      */
     NODE,
 
     /**
-     * A Coat kind's placeholder in a list's path: one whole list per layer.
+     * A patch's placeholder in a list's path: one whole list per patch.
      */
     LIST,
 
     /**
-     * {@code Of<K>}, a Coat kind {@code K}: each node it holds is a layer of
+     * {@code Of<K>}, a patch {@code K}: each node it holds is one of
      * {@code K}, named by its {@value Shaped#NAME}.
      */
     EACH,
 
     /**
-     * Inside a Coat kind or a shape one per layer, or redefining such a part:
-     * part of each layer as it is.
+     * Inside a patch or a shape one per patch, or redefining such a part:
+     * part of each patch as it is.
      */
     PART
   }
@@ -258,12 +258,12 @@ public record Layout(
     }
 
     /**
-     * Returns the layer this part names: the word in the Coat kind's
+     * Returns the patch this part names: the word in the patch's
      * placeholder it holds.
      *
      * @return the word, such as {@code world}, or empty when it names none
      */
-    public Optional<String> layer() {
+    public Optional<String> patch() {
       return PLACEHOLDER.matcher(text).results()
           .map(result -> result.group(1))
           .filter(word -> !Shaped.NAME.equals(String.format("{%s}", word)))
@@ -318,7 +318,7 @@ public record Layout(
    *
    * @param kept whether it is kept
    * @param why  what decided it, as a clause, such as
-   *             {@code it's inside World, which is a Coat kind}
+   *             {@code it's inside World, which is a patch}
    */
   public record Kept(boolean kept, @NonNull String why) {
   }
@@ -344,15 +344,15 @@ public record Layout(
             .map(each -> new Path(Stream.concat(each.located().segments().stream(), path.segments().stream())
                 .toList()))
             .orElse(path);
-    Optional<Declaration.Type> kindAround = around(type, Layout::coat);
-    Optional<Declaration.Type> layerAround = around(type, Layout::perLayer);
-    Layering layering;
-    if (namesLayer(type)) {
-      layering = many ? Layering.LIST : Layering.NODE;
-    } else if (eachLayer(type)) {
-      layering = Layering.EACH;
+    Optional<Declaration.Type> kindAround = around(type, Layout::isPatch);
+    Optional<Declaration.Type> patchAround = around(type, Layout::perPatch);
+    Patching patching;
+    if (namesPatch(type)) {
+      patching = many ? Patching.LIST : Patching.NODE;
+    } else if (eachPatch(type)) {
+      patching = Patching.EACH;
     } else {
-      layering = partOfLayer(type) || layerAround.isPresent() ? Layering.PART : Layering.NONE;
+      patching = partOfPatch(type) || patchAround.isPresent() ? Patching.PART : Patching.NONE;
     }
     Optional<Declaration.Type> form = form(type);
     Optional<String> extension = type.annotation(Shaped.class)
@@ -360,7 +360,7 @@ public record Layout(
         .or(() -> redefines.stream().map(Layout::extension).flatMap(Optional::stream).findFirst())
         .or(() -> extensions(form).stream().findFirst());
     return new Layout(type, kind, written, path, located, redefines,
-        kindAround.or(() -> layerAround).map(Layout::of), layering, kept(type), form, extension);
+        kindAround.or(() -> patchAround).map(Layout::of), patching, kept(type), form, extension);
   }
 
   /**
@@ -423,18 +423,18 @@ public record Layout(
   }
 
   /**
-   * Whether each node it holds is a layer: it reads a Coat kind, itself or,
+   * Whether each node it holds is a patch: it reads a patch, itself or,
    * when it extends no {@code Of} itself, through a shape it extends.
    *
    * @return true when it does
    */
-  public boolean eachLayer() {
-    return eachLayer(type);
+  public boolean eachPatch() {
+    return eachPatch(type);
   }
 
   /**
-   * Whether it is one per layer through what it extends: a Coat kind's part,
-   * or a shape one per layer.
+   * Whether it is one per patch through what it extends: a patch's part,
+   * or a shape one per patch.
    *
    * @return true when it is
    */
@@ -443,41 +443,41 @@ public record Layout(
   }
 
   /**
-   * Returns the Coat kind it is one per layer of: the one its placeholder
-   * names, the one it reads, or the one it is part of.
+   * Returns the patch it is one per: the one its placeholder names, the one
+   * it reads, or the one it is part of.
    *
-   * @return the Coat kind, or empty when it is no layer's, or its placeholder
-   *         names no Coat kind its owner's shapes read
+   * @return the patch, or empty when it is no patch's, or its placeholder
+   *         names no patch its owner's shapes read
    */
-  public Optional<Declaration.Type> layer() {
-    return switch (layering) {
+  public Optional<Declaration.Type> patch() {
+    return switch (patching) {
       case NONE -> Optional.empty();
       case NODE, LIST -> named(type).flatMap(word -> worn(type).stream()
           .filter(each -> word.equals(word(each)))
           .findFirst());
       case EACH -> form;
-      case PART -> within.flatMap(each -> coat(each.type()) ? Optional.of(each.type()) : each.layer());
+      case PART -> within.flatMap(each -> isPatch(each.type()) ? Optional.of(each.type()) : each.patch());
     };
   }
 
   /**
-   * Returns a Coat kind's placeholder, by which a path names each of its
-   * layers: its simple name, its first letter lower case, in braces.
+   * Returns a patch's placeholder, by which a path names each one a Cat
+   * holds: its simple name, its first letter lower case, in braces.
    *
-   * @param coat the Coat kind
+   * @param patch the patch
    * @return the placeholder, such as {@code {world}} for {@code World}
    */
-  public static String placeholder(@NonNull Declaration.Type coat) {
-    return String.format("{%s}", word(coat));
+  public static String placeholder(@NonNull Declaration.Type patch) {
+    return String.format("{%s}", word(patch));
   }
 
   /**
-   * Lists the Coat kinds a type's owner holds layers of: those read by the
+   * Lists the patches a type's owner holds: those read by the
    * shapes of the outermost type it is written in, and of what that type
    * extends, nested at any depth.
    *
    * @param type the type
-   * @return the Coat kinds, each once
+   * @return the patches, each once
    */
   public static List<Declaration.Type> worn(@NonNull Declaration.Type type) {
     List<Declaration.Type> found = new ArrayList<>();
@@ -502,7 +502,7 @@ public record Layout(
         .filter(each -> !located.root())
         .map(each -> String.format("%s.%s", where, each))
         .orElse(where));
-    parts.add(layering.name().toLowerCase(Locale.ROOT));
+    parts.add(patching.name().toLowerCase(Locale.ROOT));
     parts.add(installed() ? "installed" : tracked() ? "kept" : "scratch");
     List<String> applies = new ArrayList<>();
     type.annotation(Applies.class).ifPresent(written -> {
@@ -539,7 +539,7 @@ public record Layout(
 
   /**
    * Works out a type's own path, each part saying what its placeholder stands
-   * for: a Coat kind's placeholder its layer's name, and {@value Shaped#NAME}
+   * for: a patch's placeholder each one's name, and {@value Shaped#NAME}
    * the one node there in a File or Folder, or each element's name in a list.
    *
    * @param written its path as written
@@ -548,8 +548,8 @@ public record Layout(
    */
   private static Path path(List<String> written, boolean many) {
     return new Path(written.stream()
-        .map(part -> new Segment(part, new Segment(part, Optional.empty()).layer().isPresent()
-            ? Optional.of(Stands.LAYER)
+        .map(part -> new Segment(part, new Segment(part, Optional.empty()).patch().isPresent()
+            ? Optional.of(Stands.PATCH)
             : part.contains(Shaped.NAME) ? Optional.of(many ? Stands.EACH : Stands.ONE) : Optional.empty()))
         .toList());
   }
@@ -572,7 +572,7 @@ public record Layout(
    * that of the first shape it extends that reads one.
    *
    * @param type the type
-   * @return the form or Coat kind, or empty when it reads none
+   * @return the form or patch, or empty when it reads none
    */
   private static Optional<Declaration.Type> form(Declaration.Type type) {
     return reads(type).flatMap(Declaration.Use::type)
@@ -593,30 +593,30 @@ public record Layout(
   }
 
   /**
-   * Whether a type is a Coat kind: one extending {@link Coat}.
+   * Whether a type is a patch: one extending {@link Patch}.
    *
    * @param type the type
    * @return true when it is
    */
-  private static boolean coat(Declaration.Type type) {
-    return type.is(Coat.class) && !type.isExactly(Coat.class);
+  private static boolean isPatch(Declaration.Type type) {
+    return type.is(Patch.class) && !type.isExactly(Patch.class);
   }
 
   /**
-   * Returns the word a Coat kind's placeholder holds: its simple name, its
+   * Returns the word a patch's placeholder holds: its simple name, its
    * first letter lower case.
    *
-   * @param coat the Coat kind
+   * @param patch the patch
    * @return the word, such as {@code world}
    */
-  private static String word(Declaration.Type coat) {
-    String name = coat.name();
+  private static String word(Declaration.Type patch) {
+    String name = patch.name();
     return String.format("%s%s", name.substring(0, 1).toLowerCase(Locale.ROOT), name.substring(1));
   }
 
   /**
-   * Returns the layer a type's path, or the path of anything in its lineage,
-   * names with a Coat kind's placeholder.
+   * Returns the patch a type's path, or the path of anything in its lineage,
+   * names with a patch's placeholder.
    *
    * @param type the type
    * @return the placeholder's word, or empty when none is written
@@ -624,78 +624,78 @@ public record Layout(
   private static Optional<String> named(Declaration.Type type) {
     return type.lineage().stream()
         .flatMap(each -> written(each).stream())
-        .map(part -> new Segment(part, Optional.empty()).layer())
+        .map(part -> new Segment(part, Optional.empty()).patch())
         .flatMap(Optional::stream)
         .findFirst();
   }
 
   /**
    * Whether a type's path, or the path of anything in its lineage, names a
-   * layer with a Coat kind's placeholder.
+   * patch with its placeholder.
    *
    * @param type the type
    * @return true when it does
    */
-  private static boolean namesLayer(Declaration.Type type) {
+  private static boolean namesPatch(Declaration.Type type) {
     return named(type).isPresent();
   }
 
   /**
-   * Whether each node a type holds is a layer: it reads a Coat kind, itself
+   * Whether each node a type holds is a patch: it reads a patch, itself
    * or, when it extends no {@code Of} itself, through a type it extends.
    *
    * @param type the type
    * @return true when it does
    */
-  private static boolean eachLayer(Declaration.Type type) {
-    return reads(type).flatMap(Declaration.Use::type).map(Layout::coat)
-        .orElseGet(() -> type.supertypes().stream().anyMatch(Layout::eachLayer));
+  private static boolean eachPatch(Declaration.Type type) {
+    return reads(type).flatMap(Declaration.Use::type).map(Layout::isPatch)
+        .orElseGet(() -> type.supertypes().stream().anyMatch(Layout::eachPatch));
   }
 
   /**
-   * Whether a type is one per layer by itself: it names a layer, or each node
+   * Whether a type is one per patch by itself: it names a patch, or each node
    * it holds is one.
    *
    * @param type the type
    * @return true when it is
    */
-  private static boolean perLayer(Declaration.Type type) {
-    return namesLayer(type) || eachLayer(type);
+  private static boolean perPatch(Declaration.Type type) {
+    return namesPatch(type) || eachPatch(type);
   }
 
   /**
-   * Whether a type is a Coat kind's own part, or redefines one.
+   * Whether a type is a patch's own part, or redefines one.
    *
    * @param type the type
    * @return true when it is
    */
-  private static boolean partOfLayer(Declaration.Type type) {
-    return around(type, Layout::coat).isPresent()
-        || type.supertypes().stream().filter(Layout::placed).anyMatch(Layout::partOfLayer);
+  private static boolean partOfPatch(Declaration.Type type) {
+    return around(type, Layout::isPatch).isPresent()
+        || type.supertypes().stream().filter(Layout::placed).anyMatch(Layout::partOfPatch);
   }
 
   /**
-   * Whether a type is one per layer through what it extends: a Coat kind's
-   * part, or a shape one per layer.
+   * Whether a type is one per patch through what it extends: a patch's
+   * part, or a shape one per patch.
    *
    * @param type the type
    * @return true when it is
    */
   private static boolean oneEach(Declaration.Type type) {
     return type.supertypes().stream()
-        .anyMatch(each -> partOfLayer(each) || namesLayer(each) || oneEach(each));
+        .anyMatch(each -> partOfPatch(each) || namesPatch(each) || oneEach(each));
   }
 
   /**
-   * Collects the Coat kinds the shapes nested in a type read, at any depth.
+   * Collects the patches the shapes nested in a type read, at any depth.
    *
    * @param type  the type
-   * @param found the Coat kinds found so far
+   * @param found the patches found so far
    */
   private static void collect(Declaration.Type type, List<Declaration.Type> found) {
     for (Declaration.Type each : type.nested()) {
       reads(each).flatMap(Declaration.Use::type)
-          .filter(Layout::coat)
+          .filter(Layout::isPatch)
           .filter(read -> found.stream().noneMatch(seen -> seen.qualified().equals(read.qualified())))
           .ifPresent(found::add);
       collect(each, found);
@@ -705,7 +705,7 @@ public record Layout(
   /**
    * Decides whether a type is kept when it says nothing itself: the nearest
    * type in its lineage that says, else the nearest type it is laid out
-   * inside that says, else kept only as part of each layer.
+   * inside that says, else kept only as part of each patch.
    *
    * @param type the type
    * @return whether it is kept, and what decided it
@@ -720,15 +720,15 @@ public record Layout(
             : new Kept(false, String.format("it extends %s, which is untracked", each.display())));
     Optional<Kept> inside = extended.isPresent()
         ? extended
-        : around(type, each -> coat(each) || namesLayer(each) || each.has(Tracked.class)
+        : around(type, each -> isPatch(each) || namesPatch(each) || each.has(Tracked.class)
             || each.has(Untracked.class))
             .map(each -> {
               String display = each.display();
-              if (coat(each)) {
-                return new Kept(true, String.format("it's inside %s, which is a Coat kind", display));
+              if (isPatch(each)) {
+                return new Kept(true, String.format("it's inside %s, which is a patch", display));
               }
-              if (namesLayer(each)) {
-                return new Kept(true, String.format("it's inside %s, which is one per layer", display));
+              if (namesPatch(each)) {
+                return new Kept(true, String.format("it's inside %s, which is one per patch", display));
               }
               return each.has(Tracked.class)
                   ? new Kept(true, String.format("it's inside %s, which is tracked", display))
@@ -737,8 +737,8 @@ public record Layout(
     if (inside.isPresent()) {
       return inside.get();
     }
-    return namesLayer(type) || oneEach(type) || eachLayer(type)
-        ? new Kept(true, "it's part of each layer")
+    return namesPatch(type) || oneEach(type) || eachPatch(type)
+        ? new Kept(true, "it's part of each patch")
         : new Kept(false, "nothing around it is kept");
   }
 

@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.form.Form;
-import cat.tabbie.sdk.metatabbie.Coat;
+import cat.tabbie.sdk.metatabbie.Patch;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
@@ -29,14 +29,14 @@ import lombok.NonNull;
  * interface extending one of the four kinds here. A shape is declared only to
  * say something about its place: that the lock's files go there
  * ({@link cat.tabbie.sdk.moment.Install @Install}), that it is kept
- * ({@link Tracked @Tracked}), or that it is one per layer of a Coat kind, by
- * naming the layer in its path. Anything no shape mentions is scratch.
+ * ({@link Tracked @Tracked}), or that it is one per patch, by naming the
+ * patch in its path. Anything no shape mentions is scratch.
  *
  * <p>
  * A shape's path continues the path of the shape it is nested in. A shape
  * nested directly in a registered type, or in a plain interface grouping
  * declarations, starts at its root: a Cat's folder for a distribution or a
- * family, or a layer's folder for a {@link Coat} kind.
+ * family, or each one's folder for a {@link Patch patch}.
  * A shape extending another redefines it, by identity: where it is, how it is
  * kept, when it applies. Every redefinition says so with {@code @Shaped}: with
  * a path where it moves, and bare where it stays.
@@ -51,8 +51,8 @@ import lombok.NonNull;
 @Target(ElementType.TYPE)
 @Ruled({Shaped.RedefinitionSaysShaped.class, Shaped.BareOnlyOnRedefinition.class, Shaped.DefinitionHasPath.class,
     Shaped.RedefinitionChangesSomething.class, Shaped.PathNamesEachFolder.class, Shaped.PathStaysInside.class,
-    Shaped.PlaceholdersKnown.class, Shaped.MovedPartNamesLayer.class, Shaped.ReadsFormOrCoat.class,
-    Shaped.CoatReadByFolder.class, Shaped.LayerNotNested.class, Shaped.ListPerLayerNamesLayerAndEach.class,
+    Shaped.PlaceholdersKnown.class, Shaped.MovedPartNamesPatch.class, Shaped.ReadsFormOrPatch.class,
+    Shaped.PatchReadByFolder.class, Shaped.PatchNotNested.class, Shaped.ListPerPatchNamesPatchAndEach.class,
     Shaped.OnePlaceholderAtMost.class, Shaped.PlaceholderInLastPart.class, Shaped.ManyNamesEach.class,
     Shaped.NameLeavesOutExtension.class, Shaped.ExtensionReadByForm.class})
 public @interface Shaped {
@@ -67,11 +67,11 @@ public @interface Shaped {
    * File or Folder, whatever the one node there is called; in Files or
    * Folders, each one's, by which it is told apart; in an {@code @Install}
    * shape, the add-on's or build's file name;</li>
-   * <li>a Coat kind's, its simple name with a lower-case first letter in
-   * braces, such as {@code {world}}, makes the shape one per layer of that
-   * kind, and is the layer's name. It names a kind whose layers the shape's
-   * owner holds: one its shapes read, such as
-   * {@code Shaped.Folders.Of<World>}, whose folders are each a layer, named
+   * <li>a patch's, its simple name with a lower-case first letter in
+   * braces, such as {@code {world}}, makes the shape one per patch, and is
+   * each one's name. It names a patch the shape's owner holds: one its
+   * shapes read, such as
+   * {@code Shaped.Folders.Of<World>}, whose folders are each a patch, named
    * by {@value Shaped#NAME}.</li>
    * </ul>
    *
@@ -172,8 +172,8 @@ public @interface Shaped {
     /**
      * One folder read in a form.
      *
-     * @param <Interpreted> the form it is read in, or the Coat kind whose
-     *                      layer it is
+     * @param <Interpreted> the form it is read in, or the patch it is one
+     *                      of
      */
     interface Of<Interpreted> extends Folder {
 
@@ -256,10 +256,10 @@ public @interface Shaped {
 
     /**
      * Every folder its {@value Shaped#NAME} matches, each read in a form, or
-     * each a layer of a Coat kind.
+     * each one of a patch.
      *
-     * @param <Interpreted> the form each is read in, or the Coat kind each is a
-     *                      layer of
+     * @param <Interpreted> the form each is read in, or the patch each is one
+     *                      of
      */
     interface Of<Interpreted> extends Folders {
 
@@ -408,7 +408,7 @@ public @interface Shaped {
 
   /**
    * A path's only placeholders are {@value Shaped#NAME} and those of the Coat
-   * kinds whose layers the shape's owner holds, such as {@code {world}}.
+   * kinds whose patches the shape's owner holds, such as {@code {world}}.
    *
    * @param type   the declared type
    * @param layout its layout
@@ -434,7 +434,7 @@ public @interface Shaped {
               "%s's path \"%s\" has %s, which isn't a placeholder.", joined, each)
               .withFix(new Fix.Help(known.isEmpty()
                   ? "Write {name} for the node's own name."
-                  : String.format("Write {name} for the node's own name, or %s for each layer's.",
+                  : String.format("Write {name} for the node's own name, or %s for each patch's.",
                       String.join(" or ", known)))));
         }
       }
@@ -443,91 +443,90 @@ public @interface Shaped {
   }
 
   /**
-   * A layer's part given a path of its own names the layer with its Coat
-   * kind's placeholder, so it is still one per layer.
+   * A patch's part given a path of its own names the patch with its Coat
+   * kind's placeholder, so it is still one per patch.
    *
    * @param type   the declared type
    * @param layout its layout
    */
   @Rule.After(PlaceholdersKnown.class)
-  record MovedPartNamesLayer(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record MovedPartNamesPatch(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      boolean named = layout.layering() == Layout.Layering.NODE || layout.layering() == Layout.Layering.LIST;
+      boolean named = layout.patching() == Layout.Patching.NODE || layout.patching() == Layout.Patching.LIST;
       return layout.redefines().stream()
           .findFirst()
           .filter(moved -> !layout.written().isEmpty() && !named && layout.oneEach())
-          .map(moved -> Reason.Declaration.of(MovedPartNamesLayer.class, type.display(),
-              "%1$s gives %2$s a path of its own, and %2$s is part of each layer.", moved.type().display())
-              .withFix(new Fix.Help(moved.layer()
-                  .map(kind -> String.format("Name the layer in its path with %s.", Layout.placeholder(kind)))
-                  .orElse("Name the layer in its path with its Coat kind's placeholder."))));
+          .map(moved -> Reason.Declaration.of(MovedPartNamesPatch.class, type.display(),
+              "%1$s gives %2$s a path of its own, and %2$s is part of each patch.", moved.type().display())
+              .withFix(new Fix.Help(moved.patch()
+                  .map(kind -> String.format("Name the patch in its path with %s.", Layout.placeholder(kind)))
+                  .orElse("Name the patch in its path with its placeholder."))));
     }
   }
 
   /**
-   * What a shape reads is a form or a Coat kind.
+   * What a shape reads is a form or a patch.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  record ReadsFormOrCoat(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record ReadsFormOrPatch(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return layout.reads()
           .flatMap(Declaration.Use::type)
-          .filter(read -> !read.is(Form.class) && !read.is(Coat.class))
-          .map(read -> Reason.Declaration.of(ReadsFormOrCoat.class, type.display(),
-              "%s reads %s, which is neither a form nor a Coat kind.", read.display())
-              .withFix(new Fix.Help("Read a type extending Form, or one extending Coat.")));
+          .filter(read -> !read.is(Form.class) && !read.is(Patch.class))
+          .map(read -> Reason.Declaration.of(ReadsFormOrPatch.class, type.display(),
+              "%s reads %s, which is neither a form nor a patch.", read.display())
+              .withFix(new Fix.Help("Read a type extending Form, or one extending Patch.")));
     }
   }
 
   /**
-   * Only a folder reads a Coat kind, since each layer is a folder.
+   * Only a folder reads a patch, since each one is a folder.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(ReadsFormOrCoat.class)
-  record CoatReadByFolder(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(ReadsFormOrPatch.class)
+  record PatchReadByFolder(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       return layout.reads()
           .flatMap(Declaration.Use::type)
-          .filter(read -> read.is(Coat.class) && layout.kind().filter(kind -> !kind.folder()).isPresent())
-          .map(read -> Reason.Declaration.of(CoatReadByFolder.class, type.display(),
-              "%s reads %s, a Coat kind, but it's a file, and each layer is a folder.", read.name())
+          .filter(read -> read.is(Patch.class) && layout.kind().filter(kind -> !kind.folder()).isPresent())
+          .map(read -> Reason.Declaration.of(PatchReadByFolder.class, type.display(),
+              "%s reads %s, a patch, but it's a file, and each patch is a folder.", read.name())
               .withFix(new Fix.Help(String.format("Extend Shaped.Folder.Of<%1$s>, or Shaped.Folders.Of<%1$s>.",
                   read.name()))));
     }
   }
 
   /**
-   * A shape makes itself one per layer of a Coat kind only outside that
-   * kind's layers: inside the kind, or a shape one per its layers, it is part
-   * of each already.
+   * A shape makes itself one per patch only outside that patch: inside it,
+   * or inside a shape one per patch of it, it is part of each one already.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({MovedPartNamesLayer.class, CoatReadByFolder.class})
-  record LayerNotNested(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After({MovedPartNamesPatch.class, PatchReadByFolder.class})
+  record PatchNotNested(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      boolean named = (layout.layering() == Layout.Layering.NODE || layout.layering() == Layout.Layering.LIST)
+      boolean named = (layout.patching() == Layout.Patching.NODE || layout.patching() == Layout.Patching.LIST)
           && !layout.written().isEmpty();
-      boolean each = layout.eachLayer() && layout.many();
-      Optional<Declaration.Type> kind = named || each ? layout.layer() : Optional.empty();
+      boolean each = layout.eachPatch() && layout.many();
+      Optional<Declaration.Type> kind = named || each ? layout.patch() : Optional.empty();
       return layout.within()
           .filter(around -> kind.isPresent() && kind(around).filter(same -> same.is(kind.get())).isPresent())
-          .map(around -> Reason.Declaration.of(LayerNotNested.class, type.display(),
+          .map(around -> Reason.Declaration.of(PatchNotNested.class, type.display(),
               "%s is inside %s, which is %s, so it's already part of each %s.", around.type().display(),
-              around.type().is(Coat.class) && around.kind().isEmpty() ? "a Coat kind" : "one per layer",
+              around.type().is(Patch.class) && around.kind().isEmpty() ? "a patch" : "one per patch",
               kind.get().name())
               .withFix(named
                   ? new Fix.Help(String.format("Remove %s from its path.", Layout.placeholder(kind.get())))
@@ -535,46 +534,46 @@ public @interface Shaped {
     }
 
     /**
-     * Returns the Coat kind a layout is one per layer of: the kind itself, or
-     * the one a shape is one per layer of.
+     * Returns the patch a layout is one per: the patch itself, or the one a
+     * shape is one per.
      *
      * @param around the layout
-     * @return the Coat kind, or empty when it is none
+     * @return the patch, or empty when it is none
      */
     private static Optional<Declaration.Type> kind(Layout around) {
-      return around.type().is(Coat.class) && around.kind().isEmpty()
+      return around.type().is(Patch.class) && around.kind().isEmpty()
           ? Optional.of(around.type())
-          : around.layer();
+          : around.patch();
     }
   }
 
   /**
-   * A list one per layer names the layer in a folder before its path's last
+   * A list one per patch names the patch in a folder before its path's last
    * part, and each element with {@value Shaped#NAME} in the last.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(LayerNotNested.class)
-  record ListPerLayerNamesLayerAndEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  @Rule.After(PatchNotNested.class)
+  record ListPerPatchNamesPatchAndEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
       List<String> written = layout.written();
       List<Layout.Segment> segments = layout.path().segments();
-      Optional<String> layer = segments.stream().map(Layout.Segment::layer).flatMap(Optional::stream).findFirst();
-      if (written.isEmpty() || layer.isEmpty() || !layout.many()) {
+      Optional<String> patch = segments.stream().map(Layout.Segment::patch).flatMap(Optional::stream).findFirst();
+      if (written.isEmpty() || patch.isEmpty() || !layout.many()) {
         return Optional.empty();
       }
       boolean named = written.getLast().contains(NAME)
-          && segments.subList(0, segments.size() - 1).stream().anyMatch(each -> each.layer().isPresent());
-      String placeholder = String.format("{%s}", layer.get());
+          && segments.subList(0, segments.size() - 1).stream().anyMatch(each -> each.patch().isPresent());
+      String placeholder = String.format("{%s}", patch.get());
       String base = written.getFirst().replace(NAME, "").replace(placeholder, "").replaceAll("^_+|_+$", "");
       String example = String.format("\"%s_%s\", \"%s\"", placeholder, base.isEmpty() ? "list" : base, NAME);
       return named
           ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(ListPerLayerNamesLayerAndEach.class, type.display(), """
-              %s is one list per layer, so its path names the layer with %s in a folder before the last part, and \
+          : Optional.of(Reason.Declaration.of(ListPerPatchNamesPatchAndEach.class, type.display(), """
+              %s is one list per patch, so its path names the patch with %s in a folder before the last part, and \
               each %s with {name} in the last, such as {%s}.""", placeholder, layout.kind().orElseThrow().noun(),
               example));
     }
@@ -586,7 +585,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesLayer.class)
+  @Rule.After(MovedPartNamesPatch.class)
   record OnePlaceholderAtMost(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     /**
@@ -616,7 +615,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesLayer.class)
+  @Rule.After(MovedPartNamesPatch.class)
   record PlaceholderInLastPart(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -633,19 +632,19 @@ public @interface Shaped {
 
   /**
    * A shape holding many names each in its path's last part, to tell them
-   * apart, with {@value Shaped#NAME}: each layer's name, where each is a
-   * layer.
+   * apart, with {@value Shaped#NAME}: each patch's name, where each is a
+   * patch.
    *
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesLayer.class)
+  @Rule.After(MovedPartNamesPatch.class)
   record ManyNamesEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
     public Optional<Reason.Declaration> refusal() {
-      boolean perLayer = layout.path().segments().stream().anyMatch(each -> each.layer().isPresent());
-      if (layout.written().isEmpty() || perLayer || !layout.many()) {
+      boolean perPatch = layout.path().segments().stream().anyMatch(each -> each.patch().isPresent());
+      if (layout.written().isEmpty() || perPatch || !layout.many()) {
         return Optional.empty();
       }
       String placeholder = NAME;
@@ -663,7 +662,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesLayer.class)
+  @Rule.After(MovedPartNamesPatch.class)
   record NameLeavesOutExtension(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -694,7 +693,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesLayer.class)
+  @Rule.After(MovedPartNamesPatch.class)
   record ExtensionReadByForm(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
