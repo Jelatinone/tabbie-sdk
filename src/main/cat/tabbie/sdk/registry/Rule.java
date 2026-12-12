@@ -1,11 +1,6 @@
 package cat.tabbie.sdk.registry;
 
 import java.lang.annotation.Annotation;
-import java.lang.annotation.Documented;
-import java.lang.annotation.ElementType;
-import java.lang.annotation.Retention;
-import java.lang.annotation.RetentionPolicy;
-import java.lang.annotation.Target;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
@@ -58,10 +53,10 @@ import lombok.NonNull;
  * run, and each sits beside it. A declaration is under the rules named on the
  * annotations written on it and its methods, and on every type it extends, on
  * those annotations' own annotations, and on the types it extends themselves.
- * Every rule runs, but one marked {@link After} runs at a place only once the
- * rules it waits for passed there.
+ * Every rule runs, but one marked {@link Require @Require} runs at a place
+ * only once the rules it requires passed there.
  */
-@Ruled({Rule.IsRecord.class, Rule.AsksForHandedComponents.class, Rule.AfterWithoutCycle.class})
+@Ruled({Rule.IsRecord.class, Rule.AsksForHandedComponents.class})
 public interface Rule {
 
   /**
@@ -71,24 +66,6 @@ public interface Rule {
    */
   @NonNull
   Optional<Reason.Declaration> refusal();
-
-  /**
-   * Makes a rule wait for others at its place: it runs there only once each
-   * of them passed there, or at the wider place it lies in, such as the type
-   * around a method. A rule without it always runs.
-   */
-  @Documented
-  @Retention(RetentionPolicy.RUNTIME)
-  @Target(ElementType.TYPE)
-  @interface After {
-
-    /**
-     * Returns the rules it waits for.
-     *
-     * @return the rules
-     */
-    Class<? extends Rule>[] value();
-  }
 
   /**
    * A rule is a record of what it asks for, so the walk can build it.
@@ -143,50 +120,6 @@ public interface Rule {
   }
 
   /**
-   * A rule's {@link After @After} waits never lead back to it, so the walk can
-   * order it.
-   *
-   * @param type the declared type
-   */
-  record AfterWithoutCycle(@NonNull Declaration.Type type) implements Rule {
-
-    @Override
-    public Optional<Reason.Declaration> refusal() {
-      return cycle(type, List.of(type.display()), new HashSet<>())
-          .map(path -> Reason.Declaration.of(AfterWithoutCycle.class, type.display(),
-              "%s waits on itself through @Rule.After: %s.", path)
-              .withFix(new Fix.Help("Remove one of the waits.")));
-    }
-
-    /**
-     * Follows the waits from a rule, depth first, looking for the way back to
-     * the rule this checks.
-     *
-     * @param from the rule followed from
-     * @param path the rules followed so far, the checked one first
-     * @param seen the rules already followed, so none is twice
-     * @return the way back, as the rules' names, or empty when there is none
-     */
-    private Optional<String> cycle(Declaration.Type from, List<String> path, Set<String> seen) {
-      for (Declaration.Type waited : from.annotation(After.class).stream()
-          .flatMap(after -> after.types("value").stream())
-          .toList()) {
-        List<String> through = Stream.concat(path.stream(), Stream.of(waited.display())).toList();
-        if (waited.qualified().equals(type.qualified())) {
-          return Optional.of(String.join(", ", through));
-        }
-        if (seen.add(waited.qualified())) {
-          Optional<String> found = cycle(waited, through, seen);
-          if (found.isPresent()) {
-            return found;
-          }
-        }
-      }
-      return Optional.empty();
-    }
-  }
-
-  /**
    * Checks a declaration as written by every rule it is under, as the
    * processor does while a module compiles and the registry when it loads
    * one.
@@ -214,8 +147,8 @@ public interface Rule {
 
   /**
    * Walks a declaration: builds every rule it is under, at each place each
-   * judges, and runs them in order, each marked {@link After} only where
-   * what it waits for passed.
+   * judges, and runs them in order, each marked {@link Require} only where
+   * what it requires passed.
    *
    * @param declaration the declaration
    * @param loading     what loading hands over, empty while a module
@@ -237,7 +170,7 @@ public interface Rule {
         return;
       }
       places(type, asks, subjects).forEach((place, handed) -> {
-        if (waits(rule, place, stopped)) {
+        if (held(rule, place, stopped)) {
           stopped.computeIfAbsent(place, _ -> new HashSet<>()).add(rule);
           return;
         }
@@ -251,23 +184,23 @@ public interface Rule {
   }
 
   /**
-   * Orders rules as they are named, moving each after the rules it waits for,
-   * so what it waits for has run at each place before it.
+   * Orders rules as they are named, moving each after the rules it
+   * requires, so what it requires has run at each place before it.
    *
    * @param rules the rules, as named
    * @return the rules, in the order they run
-   * @throws IllegalStateException when rules wait on each other, which
-   *                               {@link AfterWithoutCycle} refuses while the
-   *                               SDK compiles
+   * @throws IllegalStateException when rules require each other, which
+   *                               {@link Require.WithoutCycle} refuses while
+   *                               the SDK compiles
    */
   private static List<Class<? extends Rule>> ordered(Set<Class<? extends Rule>> rules) {
     List<Class<? extends Rule>> pending = new ArrayList<>(rules);
     List<Class<? extends Rule>> ordered = new ArrayList<>();
     while (!pending.isEmpty()) {
       Class<? extends Rule> next = pending.stream()
-          .filter(rule -> waited(rule).stream().noneMatch(pending::contains))
+          .filter(rule -> required(rule).stream().noneMatch(pending::contains))
           .findFirst()
-          .orElseThrow(() -> new IllegalStateException(String.format("%s wait on each other through @Rule.After.",
+          .orElseThrow(() -> new IllegalStateException(String.format("%s require each other through @Require.",
               pending.stream().map(Class::getName).collect(Collectors.joining(", ")))));
       pending.remove(next);
       ordered.add(next);
@@ -276,14 +209,14 @@ public interface Rule {
   }
 
   /**
-   * Returns the rules a rule waits for, by its {@link After}.
+   * Returns the rules a rule requires, by its {@link Require}.
    *
    * @param rule the rule
-   * @return the rules, empty when it waits for none
+   * @return the rules, empty when it requires none
    */
-  private static List<Class<? extends Rule>> waited(Class<? extends Rule> rule) {
-    return Optional.ofNullable(rule.getAnnotation(After.class))
-        .map(after -> List.of(after.value()))
+  private static List<Class<? extends Rule>> required(Class<? extends Rule> rule) {
+    return Optional.ofNullable(rule.getAnnotation(Require.class))
+        .map(require -> List.of(require.value()))
         .orElse(List.of());
   }
 
@@ -414,18 +347,18 @@ public interface Rule {
   }
 
   /**
-   * Whether a rule waits at a place: it is marked {@link After}, and a rule
-   * it waits for refused, or itself waited, there or at a wider place.
+   * Whether a rule is held at a place: it is marked {@link Require}, and a
+   * rule it requires refused, or was itself held, there or at a wider place.
    *
    * @param rule    the rule
    * @param place   the place's key
-   * @param stopped the rules that refused or waited, by place
-   * @return true when it waits
+   * @param stopped the rules that refused or were held, by place
+   * @return true when it is held
    */
-  private static boolean waits(Class<? extends Rule> rule, String place, Map<String, Set<Class<?>>> stopped) {
-    List<Class<? extends Rule>> after = waited(rule);
-    return widening(place).anyMatch(each -> after.stream()
-        .anyMatch(waited -> stopped.getOrDefault(each, Set.of()).contains(waited)));
+  private static boolean held(Class<? extends Rule> rule, String place, Map<String, Set<Class<?>>> stopped) {
+    List<Class<? extends Rule>> requires = required(rule);
+    return widening(place).anyMatch(each -> requires.stream()
+        .anyMatch(required -> stopped.getOrDefault(each, Set.of()).contains(required)));
   }
 
   /**

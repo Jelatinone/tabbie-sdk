@@ -23,6 +23,7 @@ import cat.tabbie.sdk.form.Properties;
 import cat.tabbie.sdk.moment.Command;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.registry.Require;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.shape.Layout;
@@ -68,7 +69,7 @@ import lombok.NonNull;
     Parameter.HasRegisteredOwner.class, Parameter.OverrideNotRestated.class, Parameter.HasDefault.class,
     Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.OnlyNumbersBounded.class,
     Parameter.BoundsInOrder.class, Parameter.RecordMarksFields.class, Parameter.LoneFieldNamesNoKey.class,
-    Parameter.KeysUnique.class, Parameter.CommandRecordsUnique.class, Parameter.DefaultsWithinBounds.class})
+    Parameter.KeysUnique.class, Command.RecordsUnique.class, Parameter.DefaultsWithinBounds.class})
 public @interface Parameter {
 
   /**
@@ -262,7 +263,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(OnKeyedShapeOrRegistered.class)
+  @Require(OnKeyedShapeOrRegistered.class)
   record FileKeepsKeys(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -288,7 +289,7 @@ public @interface Parameter {
    *
    * @param type the declared type
    */
-  @Rule.After(FileKeepsKeys.class)
+  @Require(FileKeepsKeys.class)
   record NotUntracked(@NonNull Declaration.Type type) implements Rule {
 
     @Override
@@ -307,7 +308,7 @@ public @interface Parameter {
    * @param type     the declared type
    * @param retained what it keeps
    */
-  @Rule.After(FileKeepsKeys.class)
+  @Require(FileKeepsKeys.class)
   record HasRegisteredOwner(@NonNull Declaration.Type type, @NonNull Metatabbie.Retained retained) implements Rule {
 
     @Override
@@ -325,7 +326,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After({OnKeyedShapeOrRegistered.class, FileKeepsKeys.class})
+  @Require({OnKeyedShapeOrRegistered.class, FileKeepsKeys.class})
   record OverrideNotRestated(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -350,7 +351,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After(OverrideNotRestated.class)
+  @Require(OverrideNotRestated.class)
   record HasDefault(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -370,7 +371,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After(OverrideNotRestated.class)
+  @Require(OverrideNotRestated.class)
   record DefaultMethodTakingNothing(@NonNull Declaration.Type type,
       @NonNull Declaration.Method method) implements Rule {
 
@@ -393,7 +394,7 @@ public @interface Parameter {
    * @param method the parameter's method
    * @param layout the type's layout
    */
-  @Rule.After(OverrideNotRestated.class)
+  @Require(OverrideNotRestated.class)
   record TypeAllowed(@NonNull Declaration.Type type, @NonNull Declaration.Method method, @NonNull Layout layout)
       implements Rule {
 
@@ -425,7 +426,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After(OverrideNotRestated.class)
+  @Require(OverrideNotRestated.class)
   record OnlyNumbersBounded(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -450,7 +451,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After(OnlyNumbersBounded.class)
+  @Require(OnlyNumbersBounded.class)
   record BoundsInOrder(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -474,7 +475,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After(OverrideNotRestated.class)
+  @Require(OverrideNotRestated.class)
   record RecordMarksFields(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -498,7 +499,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param method the parameter's method
    */
-  @Rule.After(OverrideNotRestated.class)
+  @Require(OverrideNotRestated.class)
   record LoneFieldNamesNoKey(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -529,7 +530,7 @@ public @interface Parameter {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(FileKeepsKeys.class)
+  @Require(FileKeepsKeys.class)
   record KeysUnique(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -579,42 +580,6 @@ public @interface Parameter {
           .map(entry -> Reason.Declaration.of(KeysUnique.class, name, "%1$s keeps %3$s and %4$s under one key, %2$s.",
               entry.getKey(), entry.getValue().get(0), entry.getValue().get(1))
               .withFix(new Fix.Help("Give each its own key.")));
-    }
-  }
-
-  /**
-   * No two of a type's parameters, inherited or its own, return the same
-   * record with commands, since a command names the record it belongs to.
-   *
-   * @param type the declared type
-   */
-  @Rule.After(FileKeepsKeys.class)
-  record CommandRecordsUnique(@NonNull Declaration.Type type) implements Rule {
-
-    @Override
-    public Optional<Reason.Declaration> refusal() {
-      List<Declared> declared = Declared.declaredOn(type);
-      if (declared.isEmpty()) {
-        return Optional.empty();
-      }
-      Map<String, Declared> inherited = new LinkedHashMap<>();
-      Declared.inheritedBy(type).forEach(parameter -> inherited.put(parameter.name(), parameter));
-      Map<String, List<String>> bundles = new LinkedHashMap<>();
-      Stream.concat(inherited.values().stream(), declared.stream()
-          .filter(parameter -> !inherited.containsKey(parameter.name())))
-          .filter(parameter -> parameter.type().type()
-              .filter(each -> each.record() && each.methods().stream().anyMatch(method -> method.has(Command.class)))
-              .isPresent())
-          .forEach(parameter -> bundles.computeIfAbsent(parameter.type().qualified(), _ -> new ArrayList<>())
-              .add(parameter.name()));
-      return bundles.entrySet().stream()
-          .filter(entry -> entry.getValue().size() > 1)
-          .findFirst()
-          .map(entry -> Reason.Declaration.of(CommandRecordsUnique.class, type.display(), """
-              %1$s declares two parameters of %2$s, %3$s and %4$s, so a command on %2$s couldn't tell which it \
-              changes.""", entry.getKey().substring(entry.getKey().lastIndexOf('.') + 1), entry.getValue().get(0),
-              entry.getValue().get(1))
-              .withFix(new Fix.Help("Give each its own record type.")));
     }
   }
 

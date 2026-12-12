@@ -17,6 +17,7 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.registry.Require;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.shape.Layout;
@@ -154,7 +155,7 @@ public @interface Hook {
    * @param type   the declared type
    * @param method the hook's method
    */
-  @Rule.After(OnRegisteredShapeOrRecord.class)
+  @Require(OnRegisteredShapeOrRecord.class)
   record PublicOnRecord(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -175,7 +176,7 @@ public @interface Hook {
    * @param type   the declared type
    * @param method the hook's method
    */
-  @Rule.After(PublicOnRecord.class)
+  @Require(PublicOnRecord.class)
   record ReturnsNothingOrVerdict(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -201,7 +202,7 @@ public @interface Hook {
    * @param method   the verb's or hook's method
    * @param argument one of its arguments, as written
    */
-  @Rule.After({OnRegisteredShapeOrRecord.class, PublicOnRecord.class, Distribution.VerbsOnDistribution.class})
+  @Require({OnRegisteredShapeOrRecord.class, PublicOnRecord.class, Distribution.VerbsOnDistribution.class})
   record ArgumentsHandedOver(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
       @NonNull Declaration.Use argument) implements Rule {
 
@@ -259,7 +260,7 @@ public @interface Hook {
    * @param method   the verb's or hook's method
    * @param argument one of its arguments, as written
    */
-  @Rule.After(ArgumentsHandedOver.class)
+  @Require(ArgumentsHandedOver.class)
   record ReadsOwnShapesAndRecords(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
       @NonNull Declaration.Use argument) implements Rule {
 
@@ -370,7 +371,7 @@ public @interface Hook {
    * @param type   the declared type
    * @param method the hook's method
    */
-  @Rule.After(OrderAtLeastOne.class)
+  @Require(OrderAtLeastOne.class)
   record ReadsAfterWrite(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override

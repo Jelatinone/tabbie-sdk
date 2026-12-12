@@ -5,11 +5,18 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
+import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Require;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import lombok.NonNull;
@@ -64,7 +71,7 @@ public @interface Command {
    * @param type   the declared type
    * @param method the command
    */
-  @Rule.After(OnBundle.class)
+  @Require(OnBundle.class)
   record PublicReturningBundle(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -84,7 +91,7 @@ public @interface Command {
    * @param type   the declared type
    * @param method the command
    */
-  @Rule.After(OnBundle.class)
+  @Require(OnBundle.class)
   record ArgumentsAreWords(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override
@@ -108,4 +115,40 @@ public @interface Command {
     }
   }
 
+  /**
+   * No two of a type's parameters, inherited or its own, return the same
+   * record with commands, since a command names the record it belongs to.
+   * {@code @Parameter} names it, since it judges the type declaring them.
+   *
+   * @param type the declared type
+   */
+  @Require(Parameter.FileKeepsKeys.class)
+  record RecordsUnique(@NonNull Declaration.Type type) implements Rule {
+
+    @Override
+    public Optional<Reason.Declaration> refusal() {
+      List<Parameter.Declared> declared = Parameter.Declared.declaredOn(type);
+      if (declared.isEmpty()) {
+        return Optional.empty();
+      }
+      Map<String, Parameter.Declared> inherited = new LinkedHashMap<>();
+      Parameter.Declared.inheritedBy(type).forEach(parameter -> inherited.put(parameter.name(), parameter));
+      Map<String, List<String>> bundles = new LinkedHashMap<>();
+      Stream.concat(inherited.values().stream(), declared.stream()
+          .filter(parameter -> !inherited.containsKey(parameter.name())))
+          .filter(parameter -> parameter.type().type()
+              .filter(each -> each.record() && each.methods().stream().anyMatch(method -> method.has(Command.class)))
+              .isPresent())
+          .forEach(parameter -> bundles.computeIfAbsent(parameter.type().qualified(), _ -> new ArrayList<>())
+              .add(parameter.name()));
+      return bundles.entrySet().stream()
+          .filter(entry -> entry.getValue().size() > 1)
+          .findFirst()
+          .map(entry -> Reason.Declaration.of(RecordsUnique.class, type.display(), """
+              %1$s declares two parameters of %2$s, %3$s and %4$s, so a command on %2$s couldn't tell which it \
+              changes.""", entry.getKey().substring(entry.getKey().lastIndexOf('.') + 1), entry.getValue().get(0),
+              entry.getValue().get(1))
+              .withFix(new Fix.Help("Give each its own record type.")));
+    }
+  }
 }

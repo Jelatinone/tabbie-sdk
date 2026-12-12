@@ -16,6 +16,7 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Require;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import lombok.NonNull;
@@ -179,7 +180,7 @@ public interface Change<Value> {
    * @param type   the declared type
    * @param method the change method
    */
-  @Rule.After(WatchesKnownParameter.class)
+  @Require(WatchesKnownParameter.class)
   record TakesItsChange(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override

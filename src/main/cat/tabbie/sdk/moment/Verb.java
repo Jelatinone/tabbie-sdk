@@ -10,6 +10,7 @@ import java.util.Optional;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Require;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import lombok.NonNull;
@@ -44,7 +45,7 @@ public @interface Verb {
    * @param type   the declared type
    * @param method the verb's method
    */
-  @Rule.After(Distribution.VerbsOnDistribution.class)
+  @Require(Distribution.VerbsOnDistribution.class)
   record ReturnsWhatVerbNames(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
 
     @Override

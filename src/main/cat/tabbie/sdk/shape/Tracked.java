@@ -10,6 +10,7 @@ import java.util.Optional;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Require;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import lombok.NonNull;
@@ -54,7 +55,7 @@ public @interface Tracked {
    * @param layout   its layout
    * @param retained what it keeps
    */
-  @Rule.After(NotAlsoUntracked.class)
+  @Require(NotAlsoUntracked.class)
   record ChangesSomething(@NonNull Declaration.Type type, @NonNull Layout layout, @NonNull Metatabbie.Retained retained)
       implements Rule {
 

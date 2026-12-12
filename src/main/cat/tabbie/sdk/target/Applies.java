@@ -24,6 +24,7 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.registry.Require;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.shape.Layout;
@@ -553,7 +554,7 @@ public @interface Applies {
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
-  @Rule.After(NamesRegisteredDistributions.class)
+  @Require(NamesRegisteredDistributions.class)
   record DistributionsReadBoundsLine(@NonNull Declaration.Type type, @NonNull Class<?> loaded,
       @NonNull Registry registry) implements Rule {
 
@@ -586,7 +587,7 @@ public @interface Applies {
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
-  @Rule.After(DistributionsReadBoundsLine.class)
+  @Require(DistributionsReadBoundsLine.class)
   record BoundsAreVersions(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
       implements Rule {
 
@@ -622,7 +623,7 @@ public @interface Applies {
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
-  @Rule.After(BoundsAreVersions.class)
+  @Require(BoundsAreVersions.class)
   record RangeNotEmpty(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
       implements Rule {
 

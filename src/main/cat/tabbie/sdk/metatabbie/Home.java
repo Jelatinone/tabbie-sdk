@@ -9,6 +9,7 @@ import java.util.Optional;
 
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Require;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.shape.Untracked;
@@ -49,7 +50,7 @@ public @interface Home {
    *
    * @param type the declared type
    */
-  @Rule.After(OnKeptRecord.class)
+  @Require(OnKeptRecord.class)
   record NotUntracked(@NonNull Declaration.Type type) implements Rule {
 
     @Override

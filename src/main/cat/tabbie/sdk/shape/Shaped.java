@@ -18,6 +18,7 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Patch;
 import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Require;
 import cat.tabbie.sdk.registry.Rule;
 import cat.tabbie.sdk.registry.Ruled;
 import cat.tabbie.sdk.tree.Node;
@@ -321,7 +322,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(BareOnlyOnRedefinition.class)
+  @Require(BareOnlyOnRedefinition.class)
   record DefinitionHasPath(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -413,7 +414,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({PathNamesEachFolder.class, PathStaysInside.class})
+  @Require({PathNamesEachFolder.class, PathStaysInside.class})
   record PlaceholdersKnown(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     /**
@@ -449,7 +450,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(PlaceholdersKnown.class)
+  @Require(PlaceholdersKnown.class)
   record MovedPartNamesPatch(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -491,7 +492,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(ReadsFormOrPatch.class)
+  @Require(ReadsFormOrPatch.class)
   record PatchReadByFolder(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -513,7 +514,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After({MovedPartNamesPatch.class, PatchReadByFolder.class})
+  @Require({MovedPartNamesPatch.class, PatchReadByFolder.class})
   record PatchNotNested(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -554,7 +555,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(PatchNotNested.class)
+  @Require(PatchNotNested.class)
   record ListPerPatchNamesPatchAndEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -585,7 +586,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesPatch.class)
+  @Require(MovedPartNamesPatch.class)
   record OnePlaceholderAtMost(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     /**
@@ -615,7 +616,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesPatch.class)
+  @Require(MovedPartNamesPatch.class)
   record PlaceholderInLastPart(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -638,7 +639,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesPatch.class)
+  @Require(MovedPartNamesPatch.class)
   record ManyNamesEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -662,7 +663,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesPatch.class)
+  @Require(MovedPartNamesPatch.class)
   record NameLeavesOutExtension(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
@@ -693,7 +694,7 @@ public @interface Shaped {
    * @param type   the declared type
    * @param layout its layout
    */
-  @Rule.After(MovedPartNamesPatch.class)
+  @Require(MovedPartNamesPatch.class)
   record ExtensionReadByForm(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
 
     @Override
