@@ -13,7 +13,7 @@ import lombok.NonNull;
 
 /**
  * Immutable unevaluated work that collapses into a checked result when
- * supplied with a {@link Plate}.
+ * supplied with a {@link Workspace}.
  *
  * <p>
  * Construction and inspection never invoke callbacks or perform I/O. Collapsing
@@ -34,7 +34,7 @@ public sealed interface Intermediate<Result> {
    * @return pass carrying the result, or failure when a check ran and refused
    * @throws IOException when an effect fails or a check cannot be made
    */
-  Scrutiny<Result> collapse(@NonNull Plate plate) throws IOException;
+  Scrutiny<Result> collapse(@NonNull Workspace plate) throws IOException;
 
   /**
    * Describes an already available value.
@@ -141,7 +141,7 @@ public sealed interface Intermediate<Result> {
      * @return effect result
      * @throws IOException when the effect fails
      */
-    Result run(@NonNull Plate plate) throws IOException;
+    Result run(@NonNull Workspace plate) throws IOException;
   }
 
   /**
@@ -153,7 +153,7 @@ public sealed interface Intermediate<Result> {
   record Value<Result>(Result value) implements Intermediate<Result> {
 
     @Override
-    public Scrutiny<Result> collapse(@NonNull Plate plate) {
+    public Scrutiny<Result> collapse(@NonNull Workspace plate) {
       return new Scrutiny.Pass<>(value);
     }
   }
@@ -174,7 +174,7 @@ public sealed interface Intermediate<Result> {
       @NonNull Function<? super Source, ? extends Mapped> mapper) implements Intermediate<Mapped> {
 
     @Override
-    public Scrutiny<Mapped> collapse(@NonNull Plate plate) throws IOException {
+    public Scrutiny<Mapped> collapse(@NonNull Workspace plate) throws IOException {
       return switch (source.collapse(plate)) {
         case Scrutiny.Pass<Source> pass -> new Scrutiny.Pass<>(mapper.apply(pass.result()));
         case Scrutiny.Fail<Source> fail -> new Scrutiny.Fail<>(fail.reason());
@@ -196,7 +196,7 @@ public sealed interface Intermediate<Result> {
       @NonNull Function<? super Source, ? extends Intermediate<Mapped>> mapper) implements Intermediate<Mapped> {
 
     @Override
-    public Scrutiny<Mapped> collapse(@NonNull Plate plate) throws IOException {
+    public Scrutiny<Mapped> collapse(@NonNull Workspace plate) throws IOException {
       return switch (source.collapse(plate)) {
         case Scrutiny.Pass<Source> pass -> mapper.apply(pass.result()).collapse(plate);
         // Dependent work cannot be built without the source's result
@@ -223,7 +223,7 @@ public sealed interface Intermediate<Result> {
     }
 
     @Override
-    public Scrutiny<List<Element>> collapse(@NonNull Plate plate) throws IOException {
+    public Scrutiny<List<Element>> collapse(@NonNull Workspace plate) throws IOException {
       List<Element> results = new ArrayList<>(elements.size());
       for (Intermediate<? extends Element> element : elements) {
         switch (element.collapse(plate)) {
@@ -262,7 +262,7 @@ public sealed interface Intermediate<Result> {
     }
 
     @Override
-    public Scrutiny<Result> collapse(@NonNull Plate plate) throws IOException {
+    public Scrutiny<Result> collapse(@NonNull Workspace plate) throws IOException {
       IOException failure = null;
       Reason refused = null;
       for (Intermediate<? extends Result> alternative : alternatives) {
@@ -293,7 +293,7 @@ public sealed interface Intermediate<Result> {
    * A named effectful intermediate.
    *
    * <p>
-   * The step itself implements its effect through {@link #collapse(Plate)},
+   * The step itself implements its effect through {@link #collapse(Workspace)},
    * reaching its targets only through the plate. Effects that nothing later
    * reads back, such as starting a process, are not performed by the step: it
    * returns a description of them, which whoever acts carries out.
@@ -329,7 +329,7 @@ public sealed interface Intermediate<Result> {
     record Effect<Result>(@NonNull Action<Result> action) implements Step<Result> {
 
       @Override
-      public Scrutiny<Result> collapse(@NonNull Plate plate) throws IOException {
+      public Scrutiny<Result> collapse(@NonNull Workspace plate) throws IOException {
         try {
           return new Scrutiny.Pass<>(action.run(plate));
         } catch (Violation violation) {

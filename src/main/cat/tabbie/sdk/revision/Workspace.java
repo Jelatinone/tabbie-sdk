@@ -31,7 +31,7 @@ import lombok.NonNull;
  *          thread-safe. Work holds a lease on a path at most once at a time,
  *          and must not hold leases it would wait on in different orders.
  */
-public interface Plate {
+public interface Workspace {
 
   /**
    * Returns the directory standing for the root the work changes.

@@ -5,7 +5,7 @@
  * whole content or a {@link Revision.Diff diff} of positioned {@link Hunk}s.
  * Images compose and reduce, and each has a preimage that undoes it, all
  * without touching a filesystem. An {@link Intermediate} is unevaluated work
- * that performs its effects only when collapsed on a {@link Plate}.
+ * that performs its effects only when collapsed on a {@link Workspace}.
  *
  * <p>
  * Exposing an image carries its change out on a plate, after checking that its

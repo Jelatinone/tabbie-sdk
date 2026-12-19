@@ -6,7 +6,8 @@ import lombok.NonNull;
 
 /**
  * The checked outcome of collapsing an {@link Intermediate} or exposing an
- * {@link Image} on a {@link Plate}. It is the same whether the plate rehearses
+ * {@link Image} on a {@link Workspace}. It is the same whether the plate
+ * rehearses
  * or acts: work passes when every check succeeded, and fails with the
  * {@link Reason} a check gave when it ran and refused. A check that cannot be
  * made at all throws instead, so a failed check is never disguised as a pass

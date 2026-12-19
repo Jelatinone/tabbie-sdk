@@ -36,10 +36,11 @@ import lombok.NonNull;
  * {@link Node.File#delete() delete}.
  *
  * <p>
- * An image is a {@link Intermediate.Step step}: exposing it on a
- * {@link Plate} carries its change out through the plate's leases, after
- * checking its file still holds its side before, and passes with its side
- * after. It fails with {@link Reason.Place.Changed} when the file holds
+ * Exposing it on a {@link Workspace} carries its change out through the plate's
+ * leases, after checking its file still holds its side before, and passes with
+ * its side after.
+ * 
+ * It fails with {@link Reason.Place.Changed} when the file holds
  * something else, changing nothing. Bytes are named by
  * {@link Describe descriptions}, and an image reads them through the shapes
  * they are bound to when it is exposed.
@@ -51,8 +52,7 @@ import lombok.NonNull;
  *
  * @param <Side> what each side of the image is
  */
-public sealed interface Image<Side extends Image.Alteration> extends Intermediate.Step<Side>
-    permits Image.Installation, Image.Configuration {
+public sealed interface Image<Side extends Image.Alteration> permits Image.Installation, Image.Configuration {
 
   /**
    * Returns the changed file.
@@ -96,12 +96,7 @@ public sealed interface Image<Side extends Image.Alteration> extends Intermediat
    * @throws IOException when the file cannot be inspected or changed, or a
    *                     refusal may pass when tried again
    */
-  Scrutiny<Side> expose(@NonNull Plate plate) throws IOException;
-
-  @Override
-  default Scrutiny<Side> collapse(@NonNull Plate plate) throws IOException {
-    return expose(plate);
-  }
+  Scrutiny<Side> expose(@NonNull Workspace plate) throws IOException;
 
   /**
    * Checks that images may be exposed together in any order: each file is
@@ -376,7 +371,7 @@ public sealed interface Image<Side extends Image.Alteration> extends Intermediat
     }
 
     @Override
-    public Scrutiny<File> expose(@NonNull Plate plate) throws IOException {
+    public Scrutiny<File> expose(@NonNull Workspace plate) throws IOException {
       Node.File node = plate.root().file(address);
       try (Lease.Write file = node.write()) {
         State held = node.state();
@@ -445,7 +440,7 @@ public sealed interface Image<Side extends Image.Alteration> extends Intermediat
     }
 
     @Override
-    public Scrutiny<Side> expose(@NonNull Plate plate) throws IOException {
+    public Scrutiny<Side> expose(@NonNull Workspace plate) throws IOException {
       Node.File node = plate.root().file(address);
       try (Lease.Write file = node.write()) {
         State held = node.state();
