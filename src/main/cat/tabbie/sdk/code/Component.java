@@ -1,5 +1,8 @@
 package cat.tabbie.sdk.code;
 
+import java.lang.reflect.RecordComponent;
+import java.util.Optional;
+
 import lombok.NonNull;
 
 /**
@@ -15,4 +18,12 @@ public sealed interface Component extends Element permits Compile.OfComponent, R
    */
   @NonNull
   Use type();
+
+  /**
+   * Returns the component, as loaded.
+   *
+   * @return the component, or empty while its module compiles
+   */
+  @NonNull
+  Optional<RecordComponent> reflected();
 }

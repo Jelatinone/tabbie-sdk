@@ -1,12 +1,15 @@
 /**
- * Rules, and the walk that runs them. An annotation or type names its rules
- * with {@link cat.tabbie.sdk.rule.Ruled}; each {@link cat.tabbie.sdk.rule.Rule}
- * is a record of what it reads, and declares its part of processing as an
- * {@link cat.tabbie.sdk.rule.Outcome}: nothing, a part other rules read, or a
- * refusal saying what is wrong and how to put it right. A compile rule is
- * about the declaration alone, and runs while a module compiles and again as
- * it loads; a runtime rule needs what only a running tabbie hands it.
- * {@link cat.tabbie.sdk.rule.Ruling} finds the rules a type is under and runs
- * them, working out each outcome once.
+ * Facts about code, and the rules giving them. An annotation or type names its
+ * rules with {@link cat.tabbie.sdk.rule.Ruled}. Each
+ * {@link cat.tabbie.sdk.rule.Rule} is a record processing the elements it is
+ * named for, and what follows is an {@link cat.tabbie.sdk.rule.Outcome}: a
+ * {@link cat.tabbie.sdk.rule.Fact} other rules may take, a refusal saying what
+ * is wrong and how to put it right, or nothing. A rule taking a fact says which
+ * rule gives it with {@link cat.tabbie.sdk.rule.Require}.
+ *
+ * <p>
+ * A {@link cat.tabbie.sdk.rule.Reading} reads a module's code together, or
+ * every loaded module's, and runs each rule once, after those it requires, so
+ * all it keeps is what the rules gave and refused.
  */
 package cat.tabbie.sdk.rule;

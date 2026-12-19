@@ -6,8 +6,8 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -24,8 +24,9 @@ import javax.tools.Diagnostic;
 import javax.tools.StandardLocation;
 
 import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registration;
-import cat.tabbie.sdk.rule.Ruling;
+import cat.tabbie.sdk.rule.Reading;
 import lombok.AccessLevel;
 import lombok.NonNull;
 import lombok.experimental.FieldDefaults;
@@ -33,20 +34,17 @@ import lombok.experimental.NonFinal;
 
 /**
  * Checks a module's declarations while it compiles, and writes its
- * registration index. Each type the compiler reads, and every type nested in
- * it, is read as a {@link Type} and checked by its compile rules, each refusal
- * reported on the type with its reason's message, as the registry checks it
- * again when it loads the module. The index lists the
- * {@link Registration.Entry entries} the rules declare, such as each
- * registered type: the SDK's version, then each entry's binary name, one per
- * line.
+ * registration index. Every type the compiler reads, and every type nested in
+ * it, goes into one {@link Reading}, and each refusal is reported on the type
+ * it is about with its reason's message, as the registry checks it again when
+ * it loads the module. The index lists the {@link Registered registered}
+ * types: the SDK's version, then each one's binary name, one per line.
  *
  * <p>
- * It knows no annotation. It reads every type, since a declaration may carry
- * none of the SDK's annotations, as a shape's redefinition may, and refuses
- * two entries naming one identifier. Every entry is listed together in the
- * first round with anything to list, so a type another processor generates
- * can't be listed.
+ * It reads every type, since a declaration may carry none of the SDK's
+ * annotations, as a shape's redefinition may. Every registered type is listed
+ * together in the first round with any, so a type another processor generates
+ * can't be registered.
  */
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public final class RuleProcessor extends AbstractProcessor {
@@ -56,11 +54,6 @@ public final class RuleProcessor extends AbstractProcessor {
    * is built.
    */
   static String VERSION = "/META-INF/tabbie/sdk.version";
-
-  /**
-   * The types listed so far, by the identifier each is registered by.
-   */
-  Map<String, TypeElement> identifiers = new HashMap<>();
 
   /**
    * The compiler's utilities for elements, set when the compiler starts the
@@ -103,33 +96,26 @@ public final class RuleProcessor extends AbstractProcessor {
     if (round.processingOver()) {
       return false;
     }
-    Map<Registration.Entry, TypeElement> listed = new LinkedHashMap<>();
-    nested(round.getRootElements()).forEach(element -> {
-      Ruling ruling = Ruling.of(Type.of(element, elements));
-      ruling.check().forEach(reason -> error(element, "%s", reason.message()));
-      try {
-        ruling.declared(Map.of(), Registration.Entry.class).forEach(entry -> listed.put(entry, element));
-      } catch (IOException exception) {
-        error(element, "%s can't be read: %s", element.getQualifiedName(), exception.getMessage());
-      }
-    });
-    if (listed.isEmpty()) {
+    Map<Type, TypeElement> types = new LinkedHashMap<>();
+    nested(round.getRootElements()).forEach(element -> types.put(Type.of(element, elements), element));
+    Reading reading = Reading.compiling(types.keySet());
+    reading.refused().stream()
+        .map(refused -> Map.entry(refused.about().around().getFirst(), refused.reason().message()))
+        .distinct()
+        .forEach(refused -> error(types.get(refused.getKey()), "%s", refused.getValue()));
+    List<Type> registered = reading.facts(Registered.NamesIdentifier.class).stream()
+        .map(Registered.Named::about)
+        .toList();
+    if (registered.isEmpty()) {
       return false;
     }
     if (written) {
-      listed.values().forEach(type -> error(type, """
+      registered.forEach(type -> error(types.get(type), """
           %s is registered after this module's index was written; a registered type cannot be generated.""",
-          type.getQualifiedName()));
+          type.qualified()));
       return false;
     }
-    listed.forEach((entry, type) -> {
-      TypeElement other = identifiers.putIfAbsent(entry.identity(), type);
-      if (other != null) {
-        error(type, "%s and %s are both registered as %s.", other.getQualifiedName(), type.getQualifiedName(),
-            entry.identity());
-      }
-    });
-    write(listed);
+    write(registered, registered.stream().map(types::get).toArray(Element[]::new));
     written = true;
     return false;
   }
@@ -146,22 +132,22 @@ public final class RuleProcessor extends AbstractProcessor {
   }
 
   /**
-   * Writes the module's index: the SDK's version, then each entry's binary
-   * name, in the order of their canonical names.
+   * Writes the module's index: the SDK's version, then each registered type's
+   * binary name, in the order of their names.
    *
-   * @param listed the entries, each with the type declaring it
+   * @param registered  the registered types
+   * @param originating their elements, which the index is written for
    */
-  private void write(Map<Registration.Entry, TypeElement> listed) {
-    Element[] originating = listed.values().toArray(Element[]::new);
+  private void write(List<Type> registered, Element[] originating) {
     try (Writer writer = processingEnv.getFiler()
         .createResource(StandardLocation.CLASS_OUTPUT, "", Registration.INDEX, originating)
         .openWriter()) {
-      writer.write(Stream.concat(Stream.of(version()), listed.keySet().stream()
-          .sorted(Comparator.comparing(Registration.Entry::qualified))
-          .map(Registration.Entry::binary))
+      writer.write(Stream.concat(Stream.of(version()), registered.stream()
+          .sorted(Comparator.comparing(Type::qualified))
+          .map(Type::binary))
           .collect(Collectors.joining("\n", "", "\n")));
     } catch (IOException exception) {
-      error(listed.values().iterator().next(), "Could not write %s: %s", Registration.INDEX, exception.getMessage());
+      error(originating[0], "Could not write %s: %s", Registration.INDEX, exception.getMessage());
     }
   }
 

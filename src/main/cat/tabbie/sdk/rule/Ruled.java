@@ -29,8 +29,8 @@ import lombok.NonNull;
  * instead of a rule: its rules are inherited, added where it is named, as
  * the kinds of shape inherit {@code @Shaped}'s with
  * {@code @Ruled(Shaped.class)}. One list may name rules and inherit others.
- * It names every rule each of its rules requires, so a rule runs wherever
- * what it requires does.
+ * It names every rule each of its rules requires at the same element, so a
+ * rule runs wherever those do.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -48,9 +48,10 @@ public @interface Ruled {
   Class<?>[] value();
 
   /**
-   * An annotation or type naming a rule names every rule it requires, itself
-   * or through what it inherits rules from: a rule reads what it requires at
-   * the same element, so they run at the same elements.
+   * An annotation or type naming a rule names every rule it requires at the
+   * same element, itself or through what it inherits rules from, so they run
+   * at the same elements. A rule giving it an {@code Optional} or a
+   * {@link Relation} runs wherever that one is named.
    */
   record NamesRequired() implements Rule.Compile.Check {
 
@@ -59,14 +60,11 @@ public @interface Ruled {
       if (!(element instanceof Type type)) {
         return Optional.empty();
       }
-      Set<String> named = new LinkedHashSet<>();
       Set<Type> rules = new LinkedHashSet<>();
-      named(type, rules, named);
-      Set<String> names = new LinkedHashSet<>();
-      rules.forEach(rule -> names.add(rule.qualified()));
+      named(type, rules, new LinkedHashSet<>());
       for (Type rule : rules) {
-        Optional<Type> missing = Require.WithoutCycle.required(rule).stream()
-            .filter(required -> !names.contains(required.qualified()))
+        Optional<Type> missing = Require.WithoutCycle.beside(rule).stream()
+            .filter(required -> !rules.contains(required))
             .findFirst();
         if (missing.isPresent()) {
           return Optional.of(Reason.Declaration.of(NamesRequired.class, type.display(),
@@ -84,8 +82,8 @@ public @interface Ruled {
      * @param rules  the rules found so far, which this adds to
      * @param seen   the annotations and types followed, so none is twice
      */
-    private static void named(Type naming, Set<Type> rules, Set<String> seen) {
-      if (!seen.add(naming.qualified())) {
+    private static void named(Type naming, Set<Type> rules, Set<Type> seen) {
+      if (!seen.add(naming)) {
         return;
       }
       naming.annotation(Ruled.class).stream()

@@ -7,11 +7,10 @@ import java.util.stream.Collectors;
 import cat.tabbie.sdk.catalog.Coordinate;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Release;
+import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.moment.Install;
 import cat.tabbie.sdk.registry.Registry;
-import cat.tabbie.sdk.shape.Layout;
-import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Compatibility;
 import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Parity;
@@ -53,15 +52,15 @@ public interface Artifact extends Release.Payload {
       @NonNull Identity<Distribution> distribution,
       @NonNull Environment environment,
       @NonNull Class<?> family) {
-    Set<String> names = Distribution.names(registry, distribution);
-    return registry.declarations().entrySet().stream()
-        .filter(entry -> Layout.of(entry.getValue()).installed())
-        .filter(entry -> Registered.Id.owner(registry, entry.getKey())
-            .filter(owner -> owner.isAssignableFrom(family) || family.isAssignableFrom(owner))
-            .filter(Artifact.class::isAssignableFrom)
-            .isPresent())
-        .anyMatch(entry -> Applies.Region.read(entry.getKey()).stream()
-            .anyMatch(region -> region.appliesTo(names) && region.appliesTo(environment)));
+    Set<String> names = registry.about(distribution, Distribution.GoesBy.class)
+        .map(Distribution.Names::names)
+        .orElse(Set.of());
+    Type kind = Type.of(family);
+    return registry.reading().facts(Install.Installs.class).stream()
+        .filter(installed -> installed.owner().about().is(Artifact.class))
+        .filter(installed -> kind.is(installed.owner().about()) || installed.owner().about().is(kind))
+        .flatMap(installed -> installed.regions().stream())
+        .anyMatch(region -> region.appliesTo(names) && region.appliesTo(environment));
   }
 
   /**

@@ -38,8 +38,7 @@ public @interface Home {
       if (!(element instanceof Type type)) {
         return Optional.empty();
       }
-      Metatabbie.Retained retained = Metatabbie.Retained.of(type);
-      return type.has(Home.class) && !retained.metatabbie()
+      return type.has(Home.class) && !(type instanceof Type.Record && type.is(Metatabbie.class))
           ? Optional.of(Reason.Declaration.displaced(OnKeptRecord.class, type.display(), "Home",
               "a record the code keeps"))
           : Optional.empty();

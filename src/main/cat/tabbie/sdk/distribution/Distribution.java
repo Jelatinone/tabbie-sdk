@@ -1,7 +1,6 @@
 package cat.tabbie.sdk.distribution;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,10 +18,13 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.moment.Verb;
 import cat.tabbie.sdk.registry.Registered;
-import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.rule.Fact;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Relation;
+import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
-import cat.tabbie.sdk.shape.Layout;
+import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.target.Applies;
 import lombok.NonNull;
 
@@ -60,52 +62,69 @@ import lombok.NonNull;
  * an interface. These rules are a distribution's, beside it here.
  */
 @Ruled({Distribution.IsInterface.class, Distribution.EachVerbOnce.class, Distribution.HoldPairsWithResume.class,
-    Catalog.OneNearest.class})
+    Distribution.GoesBy.class, Catalog.OneNearest.class, Applies.OneNearestEnvironments.class})
 public interface Distribution {
 
   /**
-   * Returns every name a distribution goes by: its identifier and the
-   * identifier of every registered type it extends, as the text
-   * {@link Applies} names them by.
+   * Returns a distribution and the distributions it extends, level by level:
+   * itself, then those it extends directly, then theirs, each once, nearest
+   * first.
    *
-   * @param registry the registry
-   * @param id       the distribution's identifier
-   * @return its names, empty when none is registered by it
-   */
-  static Set<String> names(@NonNull Registry registry, @NonNull Identity<Distribution> id) {
-    return Registered.Id.named(registry, id, Distribution.class)
-        .map(type -> levels(type).stream()
-            .flatMap(List::stream)
-            .map(each -> Registered.Id.of(registry, each))
-            .flatMap(Optional::stream)
-            .map(Identity::canonical)
-            .collect(Collectors.toUnmodifiableSet()))
-        .orElse(Set.of());
-  }
-
-  /**
-   * Returns a distribution's type and the distributions it extends, level by
-   * level: itself, then the distributions it extends directly, then theirs,
-   * each once, nearest first.
-   *
-   * @param type the distribution's type
+   * @param type the distribution
    * @return the levels, itself alone first
    */
-  static List<List<Class<?>>> levels(@NonNull Class<?> type) {
-    List<List<Class<?>>> levels = new ArrayList<>();
-    Set<Class<?>> seen = new HashSet<>();
-    List<Class<?>> level = List.of(type);
+  static List<List<Type>> levels(@NonNull Type type) {
+    List<List<Type>> levels = new ArrayList<>();
+    Set<Type> seen = new HashSet<>();
+    List<Type> level = List.of(type);
     while (!level.isEmpty()) {
       levels.add(level);
       seen.addAll(level);
       level = level.stream()
-          .flatMap(each -> Arrays.stream(each.getInterfaces()))
-          .filter(Distribution.class::isAssignableFrom)
-          .filter(parent -> !seen.contains(parent))
+          .flatMap(each -> each.supertypes().stream())
+          .filter(each -> each.is(Distribution.class) && !seen.contains(each))
           .distinct()
           .toList();
     }
     return levels;
+  }
+
+  /**
+   * Every name a distribution goes by: its own identifier and that of every
+   * registered type it extends, as {@link Applies} names them.
+   *
+   * @param about the distribution
+   * @param names the identifiers
+   */
+  record Names(@NonNull Type about, @NonNull Set<String> names) implements Fact {
+
+    /**
+     * Copies the names.
+     */
+    public Names {
+      names = Set.copyOf(names);
+    }
+  }
+
+  /**
+   * Gives every name each distribution goes by. What it extends may be
+   * another module's, so this waits until every module is loaded.
+   *
+   * @param named every registered type
+   */
+  record GoesBy(@Require(Registered.NamesIdentifier.class) @NonNull Relation<Registered.Named> named)
+      implements Rule.Runtime<Names> {
+
+    @Override
+    public Outcome<Names> process(@NonNull Element element) {
+      return element instanceof Type type
+          ? Outcome.of(new Names(type, levels(type).stream()
+              .flatMap(List::stream)
+              .flatMap(each -> named.about(each).stream())
+              .map(each -> each.identity().canonical())
+              .collect(Collectors.toSet())))
+          : Outcome.holds();
+    }
   }
 
   /**
@@ -138,8 +157,7 @@ public interface Distribution {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
         return Optional.empty();
       }
-      Layout layout = Layout.of(type);
-      boolean distribution = layout.kind().isEmpty() && type.is(Distribution.class);
+      boolean distribution = type.is(Distribution.class) && !type.is(Shaped.Kind.class);
       return method.marked(Verb.class).stream()
           .filter(verb -> !distribution)
           .findFirst()

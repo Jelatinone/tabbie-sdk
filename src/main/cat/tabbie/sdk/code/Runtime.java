@@ -76,6 +76,11 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     java.lang.Class<?> loaded();
 
     @Override
+    default Optional<java.lang.Class<?>> reflected() {
+      return Optional.of(loaded());
+    }
+
+    @Override
     default String name() {
       return loaded().getSimpleName();
     }
@@ -208,6 +213,11 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
   record OfMethod(java.lang.reflect.@NonNull Method loaded) implements Runtime, Method {
 
     @Override
+    public Optional<java.lang.reflect.Method> reflected() {
+      return Optional.of(loaded);
+    }
+
+    @Override
     public String name() {
       return loaded.getName();
     }
@@ -305,11 +315,18 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
   }
 
   /**
-   * A record's component, as reflection reads it.
+   * A record's component, as reflection reads it. Reflection makes a new
+   * component each time it is asked, so two are the same by the accessor they
+   * share.
    *
    * @param loaded the component
    */
   record OfComponent(@NonNull RecordComponent loaded) implements Runtime, Component {
+
+    @Override
+    public Optional<RecordComponent> reflected() {
+      return Optional.of(loaded);
+    }
 
     @Override
     public String name() {
@@ -334,6 +351,16 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     @Override
     public Use type() {
       return new OfUse(loaded.getAnnotatedType());
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof OfComponent component && loaded.getAccessor().equals(component.loaded.getAccessor());
+    }
+
+    @Override
+    public int hashCode() {
+      return loaded.getAccessor().hashCode();
     }
   }
 

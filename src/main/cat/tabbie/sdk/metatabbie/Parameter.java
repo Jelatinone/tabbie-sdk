@@ -9,7 +9,6 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.AccessFlag;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
-import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,11 +28,13 @@ import cat.tabbie.sdk.failure.Violation;
 import cat.tabbie.sdk.form.Properties;
 import cat.tabbie.sdk.moment.Command;
 import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
-import cat.tabbie.sdk.shape.Layout;
+import cat.tabbie.sdk.shape.Interpreted;
+import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.shape.Untracked;
 import lombok.NonNull;
 
@@ -77,7 +78,7 @@ import lombok.NonNull;
     Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.OnlyNumbersBounded.class,
     Parameter.BoundsInOrder.class, Parameter.RecordMarksFields.class, Parameter.LoneFieldNamesNoKey.class,
     Parameter.KeysUnique.class, Command.RecordsUnique.class, Parameter.Declares.class,
-    Parameter.DefaultsWithinBounds.class, Metatabbie.Claims.class})
+    Parameter.DefaultsWithinBounds.class, Metatabbie.Retains.class, Metatabbie.KeptOnce.class})
 public @interface Parameter {
 
   /**
@@ -116,13 +117,23 @@ public @interface Parameter {
    * A parameter as declared: the method or record field carrying
    * {@code @Parameter}, with its key, type and bounds.
    *
-   * @param name the method's or field's name
-   * @param key  the key it names, its name when it names none
-   * @param type its type, as written
-   * @param min  its lower bound, negative infinity for none
-   * @param max  its upper bound, positive infinity for none
+   * @param about the method or field
+   * @param key   the key it names, its name when it names none
+   * @param type  its type, as written
+   * @param min   its lower bound, negative infinity for none
+   * @param max   its upper bound, positive infinity for none
    */
-  record Declared(@NonNull String name, @NonNull String key, @NonNull Use type, double min, double max) {
+  record Declared(@NonNull Element about, @NonNull String key, @NonNull Use type, double min, double max)
+      implements Fact {
+
+    /**
+     * Returns the method's or field's name.
+     *
+     * @return the name
+     */
+    public String name() {
+      return about.name();
+    }
 
     /**
      * Returns a record's fields users set: its components carrying
@@ -191,14 +202,13 @@ public @interface Parameter {
     /**
      * Reads a {@code @Parameter} as written on a method or a record's field.
      *
-     * @param name    the method's or field's name
+     * @param about   the method or field
      * @param type    its type, as written
      * @param written the annotation's values
      * @return the parameter
      */
-    public static Declared of(@NonNull String name, @NonNull Use type,
-        @NonNull Values written) {
-      return new Declared(name, written.string("value").orElse(name), type,
+    public static Declared of(@NonNull Element about, @NonNull Use type, @NonNull Values written) {
+      return new Declared(about, written.string("value").orElse(about.name()), type,
           written.strings("min").stream().findFirst().map(Double::parseDouble).orElse(Double.NEGATIVE_INFINITY),
           written.strings("max").stream().findFirst().map(Double::parseDouble).orElse(Double.POSITIVE_INFINITY));
     }
@@ -217,7 +227,7 @@ public @interface Parameter {
       }
       return type.methods().stream()
           .flatMap(method -> method.annotation(Parameter.class)
-              .map(written -> of(method.name(), method.returns(), written))
+              .map(written -> of(method, method.returns(), written))
               .stream())
           .toList();
     }
@@ -251,7 +261,7 @@ public @interface Parameter {
           .map(Declared::fields)
           .filter(fields -> fields.size() == 1)
           .map(List::getFirst)
-          .map(field -> of(field.name(), field.type(), field.annotation(Parameter.class).orElseThrow()));
+          .map(field -> of(field, field.type(), field.annotation(Parameter.class).orElseThrow()));
     }
 
     /**
@@ -266,7 +276,7 @@ public @interface Parameter {
       Map<String, Declared> parts = new LinkedHashMap<>();
       parts.put(at, this);
       type.type().filter(Type.Record.class::isInstance).ifPresent(record -> fields(record).forEach(field -> parts.put(
-          String.format("%s.%s", record.display(), field.name()), of(field.name(), field.type(),
+          String.format("%s.%s", record.display(), field.name()), of(field, field.type(),
               field.annotation(Parameter.class).orElseThrow()))));
       return parts;
     }
@@ -320,7 +330,7 @@ public @interface Parameter {
           || type instanceof Type.Record) {
         return Optional.empty();
       }
-      return Layout.of(type).kind().filter(Layout.Kind.FILE::equals).isPresent() || type.has(Registered.class)
+      return type.is(Shaped.File.class) || type.has(Registered.class)
           ? Optional.empty()
           : Optional.of(Reason.Declaration.displaced(OnKeyedShapeOrRegistered.class, method.display(), "Parameter",
               "a shape whose file keeps keys, or a registered type"));
@@ -340,9 +350,8 @@ public @interface Parameter {
           || type instanceof Type.Record) {
         return Optional.empty();
       }
-      Layout layout = Layout.of(type);
-      Optional<Type> form = layout.form();
-      if (layout.kind().filter(Layout.Kind.FILE::equals).isEmpty()
+      Optional<Type> form = Interpreted.of(type).map(Interpreted::as);
+      if (!type.is(Shaped.File.class)
           || form.filter(each -> each.is(Properties.class)).isPresent()) {
         return Optional.empty();
       }
@@ -379,18 +388,17 @@ public @interface Parameter {
 
   /**
    * A parameter is kept under a registered owner.
+   *
+   * @param retained what the type declaring it keeps
    */
   @Require(FileKeepsKeys.class)
-  record HasRegisteredOwner() implements Rule.Compile.Check {
+  record HasRegisteredOwner(@Require(Metatabbie.Retains.class) @NonNull Metatabbie.Retained retained)
+      implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)
-          || type instanceof Type.Record) {
-        return Optional.empty();
-      }
-      return Metatabbie.Retained.of(type).key().isEmpty()
-          ? Optional.of(Reason.Declaration.ownerless(HasRegisteredOwner.class, method.display()))
+      return !retained.metatabbie() && retained.key().isEmpty()
+          ? Optional.of(Reason.Declaration.ownerless(HasRegisteredOwner.class, element.display()))
           : Optional.empty();
     }
   }
@@ -474,12 +482,11 @@ public @interface Parameter {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
         return Optional.empty();
       }
-      Layout layout = Layout.of(type);
       if (type instanceof Type.Record) {
         return Optional.empty();
       }
-      boolean file = layout.kind().filter(Layout.Kind.FILE::equals).isPresent();
-      List<Map.Entry<String, Declared>> parts = List.copyOf(Declared.of(method.name(), method.returns(),
+      boolean file = type.is(Shaped.File.class);
+      List<Map.Entry<String, Declared>> parts = List.copyOf(Declared.of(method, method.returns(),
           method.annotation(Parameter.class).orElseThrow())
           .parts(type.display(method)).entrySet());
       for (int index = 0; index < parts.size(); index++) {
@@ -509,7 +516,7 @@ public @interface Parameter {
       if (type instanceof Type.Record) {
         return Optional.empty();
       }
-      return Declared.of(method.name(), method.returns(), method.annotation(Parameter.class).orElseThrow())
+      return Declared.of(method, method.returns(), method.annotation(Parameter.class).orElseThrow())
           .parts(type.display(method)).entrySet().stream()
           .filter(part -> part.getValue().bounded() && !Declared.numeric(part.getValue().type()))
           .findFirst()
@@ -534,7 +541,7 @@ public @interface Parameter {
       if (type instanceof Type.Record) {
         return Optional.empty();
       }
-      return Declared.of(method.name(), method.returns(), method.annotation(Parameter.class).orElseThrow())
+      return Declared.of(method, method.returns(), method.annotation(Parameter.class).orElseThrow())
           .parts(type.display(method)).entrySet().stream()
           .filter(part -> part.getValue().min() > part.getValue().max())
           .findFirst()
@@ -617,7 +624,7 @@ public @interface Parameter {
       if (inherited.containsKey(method.name())) {
         return Optional.empty();
       }
-      boolean file = Layout.of(type).kind().filter(Layout.Kind.FILE::equals).isPresent();
+      boolean file = type.is(Shaped.File.class);
       Map<String, List<String>> keys = new LinkedHashMap<>();
       Map<String, List<String>> owners = new LinkedHashMap<>();
       inherited.values().forEach(parameter -> held(keys, owners, parameter.key(), parameter.name(), ""));
@@ -633,7 +640,7 @@ public @interface Parameter {
         }
         Map<String, List<String>> fields = file ? keys : new LinkedHashMap<>();
         Map<String, List<String>> owning = file ? owners : new LinkedHashMap<>();
-        Declared.fields(bundle.get()).forEach(field -> held(fields, owning, Declared.of(field.name(), field.type(),
+        Declared.fields(bundle.get()).forEach(field -> held(fields, owning, Declared.of(field, field.type(),
             field.annotation(Parameter.class).orElseThrow()).key(), field.name(), parameter.name()));
         Optional<Reason.Declaration> shared = file || !parameter.name().equals(method.name())
             ? Optional.empty()
@@ -695,7 +702,7 @@ public @interface Parameter {
         return Outcome.holds();
       }
       return method.annotation(Parameter.class)
-          .<Outcome<Declared>>map(written -> Outcome.of(Declared.of(method.name(), method.returns(), written)))
+          .<Outcome<Declared>>map(written -> Outcome.of(Declared.of(method, method.returns(), written)))
           .orElseGet(Outcome::holds);
     }
 
@@ -712,16 +719,16 @@ public @interface Parameter {
    * overriding it.
    *
    * @param parameter the parameter, as declared or inherited
-   * @param loaded    the type, as loaded
    */
-  record DefaultsWithinBounds(@Require(Declares.class) Declared parameter, @NonNull Class<?> loaded)
-      implements Rule.Runtime.Check {
+  record DefaultsWithinBounds(@Require(Declares.class) @NonNull Declared parameter) implements Rule.Runtime.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!loaded.isInterface() || Patch.references(parameter.type())) {
+      if (!(element instanceof Method method) || !(method.declaring() instanceof Type.Interface type)
+          || Patch.references(parameter.type())) {
         return Optional.empty();
       }
+      Class<?> loaded = type.reflected().orElseThrow();
       Object defaults = Proxy.newProxyInstance(loaded.getClassLoader(), new Class<?>[] {loaded},
           (proxy, called, arguments) -> {
             if (called.isDefault()) {
@@ -730,14 +737,13 @@ public @interface Parameter {
             throw new IllegalStateException(String.format("%s.%s gives no default.", loaded.getName(),
                 called.getName()));
           });
-      String name = element.display();
       Object value;
       try {
-        value = loaded.getMethod(parameter.name()).invoke(defaults);
+        value = method.reflected().orElseThrow().invoke(defaults);
       } catch (ReflectiveOperationException | RuntimeException exception) {
-        throw new Violation(new Reason.Registry.Unreachable(name), exception);
+        throw new Violation(new Reason.Registry.Unreachable(method.display()), exception);
       }
-      return within(name, parameter, value)
+      return within(method.display(), parameter, value)
           .or(() -> value instanceof Record bundle ? bundled(bundle) : Optional.empty());
     }
 
@@ -751,25 +757,17 @@ public @interface Parameter {
      *                   can't be read
      */
     private static Optional<Reason.Declaration> bundled(Record bundle) {
-      Type read = Type.of(bundle.getClass());
-      List<Component> fields = ((Type.Record) read).components();
-      RecordComponent[] components = bundle.getClass().getRecordComponents();
-      for (int index = 0; index < components.length; index++) {
-        Component field = fields.get(index);
-        Optional<Declared> part = field.annotation(Parameter.class)
-            .map(written -> Declared.of(field.name(), field.type(), written));
-        if (part.isEmpty()) {
-          continue;
-        }
-        String within = String.format("%s.%s", read.display(), field.name());
+      for (Component field : Declared.fields(Type.of(bundle.getClass()))) {
+        Object value;
         try {
-          Optional<Reason.Declaration> outside = within(within, part.get(),
-              components[index].getAccessor().invoke(bundle));
-          if (outside.isPresent()) {
-            return outside;
-          }
+          value = field.reflected().orElseThrow().getAccessor().invoke(bundle);
         } catch (ReflectiveOperationException exception) {
-          throw new Violation(new Reason.Registry.Unreachable(within), exception);
+          throw new Violation(new Reason.Registry.Unreachable(field.display()), exception);
+        }
+        Optional<Reason.Declaration> outside = within(field.display(), Declared.of(field, field.type(),
+            field.annotation(Parameter.class).orElseThrow()), value);
+        if (outside.isPresent()) {
+          return outside;
         }
       }
       return Optional.empty();

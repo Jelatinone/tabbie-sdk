@@ -5,19 +5,16 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.Stream;
 
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
+import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -51,7 +48,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Registered.NamesIdentifier.class, Registered.Lists.class, Registered.Claims.class})
+@Ruled({Registered.NamesIdentifier.class, Registered.NamedOnce.class})
 public @interface Registered {
 
   /**
@@ -73,153 +70,55 @@ public @interface Registered {
   String[] shown() default {};
 
   /**
-   * A registered type's identifier reads as one, such as
-   * {@code acme:modded}.
+   * A registered type, by the identifier it names.
+   *
+   * @param about    the registered type
+   * @param identity the identifier
    */
-  record NamesIdentifier() implements Rule.Compile.Check {
-
-    @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Type type)) {
-        return Optional.empty();
-      }
-      return type.annotation(Registered.class)
-          .map(registered -> registered.strings("value").stream().findFirst().orElse(""))
-          .filter(id -> !parses(id))
-          .map(id -> Reason.Declaration.of(NamesIdentifier.class, type.display(),
-              "%s is registered, so it names its identifier rather than \"%s\".", id)
-              .withFix(new Fix.Write("@Registered(\"acme:modded\")")));
-    }
-
-    /**
-     * Whether an identifier reads as one.
-     *
-     * @param id the identifier, as written
-     * @return true when {@link Identity#parse(String)} reads it
-     */
-    private static boolean parses(String id) {
-      try {
-        Identity.parse(id);
-        return true;
-      } catch (IllegalArgumentException exception) {
-        return false;
-      }
-    }
+  record Named(@NonNull Type about, @NonNull Identity<?> identity) implements Fact {
   }
 
   /**
-   * Lists a registered type in its module's index, as the processor writes
-   * it.
-   *
-   * @param registered the annotation
+   * A registered type's identifier reads as one, such as
+   * {@code acme:modded}. One that doesn't is refused, so it names nothing.
    */
-  @Require(NamesIdentifier.class)
-  record Lists(@NonNull Registered registered) implements Rule.Compile<Registration.Entry> {
+  record NamesIdentifier() implements Rule.Compile<Named> {
 
     @Override
-    public Outcome<Registration.Entry> process(@NonNull Element element) {
+    public Outcome<Named> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
         return Outcome.holds();
       }
-      return Outcome.of(new Registration.Entry(type.binary(), type.qualified(),
-          Identity.parse(registered.value()).canonical()));
+      String id = type.annotation(Registered.class).flatMap(registered -> registered.string("value")).orElse("");
+      try {
+        return Outcome.of(new Named(type, Identity.parse(id)));
+      } catch (IllegalArgumentException exception) {
+        return Outcome.refused(Reason.Declaration.of(NamesIdentifier.class, type.display(),
+            "%s is registered, so it names its identifier rather than \"%s\".", id)
+            .withFix(new Fix.Write("@Registered(\"acme:modded\")")));
+      }
     }
   }
 
   /**
-   * Claims a registered type's identifier, as the registry loads it.
+   * An identifier names one type: while a module compiles, one of its own,
+   * and once loaded, one of any module's.
    *
-   * @param registered the annotation
-   * @param loaded     the registered type, as loaded
+   * @param named the registered type
+   * @param every every registered type
    */
-  @Require(NamesIdentifier.class)
-  record Claims(@NonNull Registered registered, @NonNull Class<?> loaded) implements Rule.Runtime<Id> {
+  record NamedOnce(
+      @Require(NamesIdentifier.class) @NonNull Named named,
+      @Require(NamesIdentifier.class) @NonNull Relation<Named> every) implements Rule.Compile.Check {
 
     @Override
-    public Outcome<Id> process(@NonNull Element element) {
-      return Outcome.of(new Id(Identity.parse(registered.value()), loaded));
-    }
-  }
-
-  /**
-   * A registered type, by the identifier it claims: no two modules register
-   * types by one identifier.
-   *
-   * @param identity the identifier
-   * @param type     the registered type
-   */
-  record Id(@NonNull Identity<?> identity, @NonNull Class<?> type) implements Claim {
-
-    @Override
-    public String name() {
-      return identity.toString();
-    }
-
-    /**
-     * Finds the type registered by an identifier, read as a kind.
-     *
-     * @param <Kind>   the kind
-     * @param registry the registry
-     * @param id       the identifier
-     * @param kind     the kind it is read as, such as
-     *                 {@code Distribution.class}
-     * @return its type, or empty when none is registered by it, or it isn't
-     *         of that kind
-     */
-    public static <Kind> Optional<Class<? extends Kind>> named(@NonNull Registry registry,
-        @NonNull Identity<Kind> id, @NonNull Class<Kind> kind) {
-      return registry.claimed(Id.class).stream()
-          .filter(each -> each.identity().equals(id))
-          .map(Id::type)
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return every.stream()
+          .filter(other -> !other.about().equals(element) && other.identity().equals(named.identity()))
           .findFirst()
-          .filter(kind::isAssignableFrom)
-          .map(type -> type.asSubclass(kind));
-    }
-
-    /**
-     * Lists every type registered as a kind, by identifier.
-     *
-     * @param <Kind>   the kind
-     * @param registry the registry
-     * @param kind     the kind, such as {@code Distribution.class}
-     * @return the types of that kind, by identifier, in the order they were
-     *         read, empty when none is registered
-     */
-    public static <Kind> Map<Identity<Kind>, Class<? extends Kind>> named(@NonNull Registry registry,
-        @NonNull Class<Kind> kind) {
-      Map<Identity<Kind>, Class<? extends Kind>> found = new LinkedHashMap<>();
-      registry.claimed(Id.class).stream()
-          .filter(each -> kind.isAssignableFrom(each.type()))
-          .forEach(each -> found.put(Identity.parse(each.identity().canonical()), each.type().asSubclass(kind)));
-      return Collections.unmodifiableMap(found);
-    }
-
-    /**
-     * Finds the identifier a type is registered by.
-     *
-     * @param registry the registry
-     * @param type     the type
-     * @return its identifier, or empty when it is not registered
-     */
-    public static Optional<Identity<?>> of(@NonNull Registry registry, @NonNull Class<?> type) {
-      return registry.claimed(Id.class).stream()
-          .filter(each -> each.type().equals(type))
-          .<Identity<?>>map(Id::identity)
-          .findFirst();
-    }
-
-    /**
-     * Finds the registered type a type belongs to: itself, or the nearest
-     * type it is written in that is registered.
-     *
-     * @param registry the registry
-     * @param type     the type
-     * @return the owner, or empty when none is registered
-     */
-    public static Optional<Class<?>> owner(@NonNull Registry registry, @NonNull Class<?> type) {
-      return Stream.<Class<?>>iterate(type, Objects::nonNull, Class::getEnclosingClass)
-          .filter(each -> of(registry, each).isPresent())
-          .findFirst();
+          .map(other -> Reason.Declaration.of(NamedOnce.class, element.display(),
+              "%s is registered as %s, and so is %s.", named.identity(), other.about().display())
+              .withFix(new Fix.Help("Give each an identifier of its own.")));
     }
   }
 }

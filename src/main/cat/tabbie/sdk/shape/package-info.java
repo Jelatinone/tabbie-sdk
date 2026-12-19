@@ -1,9 +1,17 @@
 /**
  * Shapes: the files and folders a registered type says something about,
  * declared as nested interfaces. {@link cat.tabbie.sdk.shape.Shaped} names a
- * shape's path and kind, and {@link cat.tabbie.sdk.shape.Tracked} and
- * {@link cat.tabbie.sdk.shape.Untracked} say how it is kept. The registry
- * reads each as a {@link cat.tabbie.sdk.code.Type} and checks it by
- * the SDK's {@link cat.tabbie.sdk.rule.Rule rules}.
+ * shape's path and its kind, and {@link cat.tabbie.sdk.shape.Tracked} and
+ * {@link cat.tabbie.sdk.shape.Untracked} say how it is kept.
+ *
+ * <p>
+ * What a shape says itself is read from its {@link cat.tabbie.sdk.code.Type}.
+ * What follows from that is a {@link cat.tabbie.sdk.rule.Fact} each, given by
+ * the rule beside it: the {@link cat.tabbie.sdk.shape.Path} it writes, what
+ * it {@link cat.tabbie.sdk.shape.Redefined redefines}, what it is
+ * {@link cat.tabbie.sdk.shape.Interpreted read as}, the patch it is one
+ * {@link cat.tabbie.sdk.shape.Perpatch per}, whether it is
+ * {@link cat.tabbie.sdk.shape.Kept kept}, and where it is
+ * {@link cat.tabbie.sdk.shape.Located located}.
  */
 package cat.tabbie.sdk.shape;

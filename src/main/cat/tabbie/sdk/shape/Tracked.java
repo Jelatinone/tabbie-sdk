@@ -10,7 +10,6 @@ import java.util.Optional;
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
-import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -27,7 +26,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Tracked.NotAlsoUntracked.class, Tracked.ChangesSomething.class})
+@Ruled({Kept.Finds.class, Tracked.NotAlsoUntracked.class, Tracked.ChangesSomething.class})
 public @interface Tracked {
 
   /**
@@ -48,34 +47,21 @@ public @interface Tracked {
   }
 
   /**
-   * A declaration says whether it is tracked only where that changes
-   * something: not where it would be kept or left out the same without
-   * saying, as a record the code keeps is kept, and a shape is as what is
-   * around it decides.
+   * {@code @Tracked} or {@code @Untracked} changes something: what is around
+   * the type, or what it extends, decides otherwise without it.
+   *
+   * @param unsaid whether it is kept without either
    */
   @Require(NotAlsoUntracked.class)
-  record ChangesSomething()
-      implements Rule.Compile.Check {
+  record ChangesSomething(@Require(Kept.Finds.class) @NonNull Kept unsaid) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Type type)) {
-        return Optional.empty();
-      }
-      Layout layout = Layout.of(type);
-      Metatabbie.Retained retained = Metatabbie.Retained.of(type);
-      boolean tracked = type.has(Tracked.class);
-      if (!tracked && !type.has(Untracked.class)) {
-        return Optional.empty();
-      }
-      Layout.Kept unsaid = retained.metatabbie()
-          ? new Layout.Kept(true, "a record the code keeps is kept with the Coat")
-          : layout.kept();
-      return Optional.of(unsaid)
-          .filter(kept -> kept.kept() == tracked)
-          .map(kept -> Reason.Declaration.redundant(ChangesSomething.class, type.display(),
-              tracked ? "Tracked" : "Untracked",
-              kept.why()));
+      boolean tracked = element.has(Tracked.class);
+      return unsaid.kept() == tracked
+          ? Optional.of(Reason.Declaration.redundant(ChangesSomething.class, element.display(),
+              tracked ? "Tracked" : "Untracked", unsaid.why()))
+          : Optional.empty();
     }
   }
 

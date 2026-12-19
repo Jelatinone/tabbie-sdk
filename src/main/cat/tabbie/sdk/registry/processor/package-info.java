@@ -6,10 +6,10 @@
  * nothing outside it sees a compiler type.
  *
  * <p>
- * {@link RuleProcessor} reads every type as a
- * {@link cat.tabbie.sdk.code.Type} and checks it by its compile
- * {@link cat.tabbie.sdk.rule.Rule rules}, the same rules the registry checks
- * when it loads a module, and lists what the rules declare in the module's
- * {@link cat.tabbie.sdk.registry.Registration} index. It knows no annotation.
+ * {@link RuleProcessor} puts every type into one
+ * {@link cat.tabbie.sdk.rule.Reading}, which runs the same compile
+ * {@link cat.tabbie.sdk.rule.Rule rules} the registry runs when it loads a
+ * module, reports each refusal, and lists the registered types in the module's
+ * {@link cat.tabbie.sdk.registry.Registration} index.
  */
 package cat.tabbie.sdk.registry.processor;

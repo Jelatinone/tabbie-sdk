@@ -1,22 +1,20 @@
 package cat.tabbie.sdk.rule;
 
-import java.io.IOException;
+import java.lang.reflect.AccessFlag;
 import java.util.List;
 import java.util.Optional;
 
-import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
-import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import lombok.NonNull;
 
 /**
- * One part of processing, declared by the annotation or type that names it
- * with {@link Ruled}. The walk processes a rule at each element it runs at
- * and keeps its {@link Outcome}: nothing, a part other rules read, or a
- * refusal saying what is wrong and how to put it right.
+ * One step of reasoning about code, declared by the annotation or type that
+ * names it with {@link Ruled}. It processes each element it runs at, and what
+ * follows is an {@link Outcome}: a {@link Fact} other rules may take, a
+ * refusal saying what is wrong and how to put it right, or nothing.
  *
  * <p>
  * A rule runs at each element the annotation naming it is written on, or
@@ -27,56 +25,48 @@ import lombok.NonNull;
  * other.
  *
  * <p>
- * A rule is one of two kinds. A {@link Compile compile rule} is about the
- * declaration alone: it runs while a module compiles, where a refusal is a
- * javac error, and again as the registry loads the module, so a module
+ * What the code says itself, a rule reads from its element. What another rule
+ * worked out, it takes as a component, saying which rule gives it with
+ * {@link Require @Require}: the fact given at the same element, an
+ * {@code Optional} of it, or a {@link Relation} of every one given. A rule
+ * taking nothing has no components.
+ *
+ * <p>
+ * A rule is one of two kinds. A {@link Compile compile rule} concludes only
+ * from what is there, so it runs while a module compiles, where a refusal is
+ * a javac error, and again as the registry loads the module, so a module
  * compiled against another SDK meets the same rules. A {@link Runtime runtime
- * rule} needs what only a running tabbie has, such as the loaded class or the
- * registry, and runs when whoever runs it hands that over. A runtime rule may
- * read a compile rule's part; a compile rule never reads a runtime rule's.
+ * rule} concludes from what isn't there, such as a distribution no module
+ * registers, or needs the loaded code, so it runs only once every module is
+ * loaded. A runtime rule may require a compile rule; a compile rule never
+ * requires a runtime rule.
  *
  * <p>
- * A rule is a record of what it is handed beside its element, so the walk
- * can build it:
- * <ul>
- * <li>the annotation that named it, typed, as written on the element;</li>
- * <li>another rule's outcome at the same element, with
- * {@link Require @Require} on the component: that rule's part, when it runs
- * only where there is one; an {@code Optional} of it; a {@code List} of the
- * parts several rules declare; or the whole {@link Outcome};</li>
- * <li>for a runtime rule, anything its runner hands over, such as the loaded
- * {@code Class} or the registry.</li>
- * </ul>
- * A rule handed nothing has no components.
+ * Where a rule isn't named, an element may take the fact it gave at others, as
+ * {@link #inheritsFrom(Element)} names them, such as what a method
+ * overrides; a rule requiring that fact then runs there too.
  *
- * <p>
- * Where a rule isn't written, it may take the part it has at other elements,
- * as {@link #inheritsFrom(Element)} names them, such as what a method
- * overrides; a rule requiring it then runs wherever it has a part.
- *
- * @param <Part> what it declares, {@code Void} for a rule that only judges
+ * @param <Follows> the kind of fact it gives, {@link Refused} for a check
  */
-@Ruled({Rule.IsRecord.class, Rule.OneKind.class, Rule.AsksForHandedComponents.class, Rule.AnnotationReadable.class,
-    Rule.InheritingHandedNothing.class, Require.WithoutCycle.class, Require.CompileFirst.class,
-    Require.PartMatches.class})
-public sealed interface Rule<Part> permits Rule.Compile, Rule.Runtime {
+@Ruled({Rule.IsRecord.class, Rule.OneKind.class, Rule.InheritingTakesNothing.class, Require.WithoutCycle.class,
+    Require.CompileFirst.class, Require.TakesWhatIsGiven.class})
+public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Runtime {
 
   /**
    * Processes an element this rule runs at.
    *
    * @param element the element
-   * @return nothing, a part, or a refusal saying what is wrong and how to put
-   *         it right
-   * @throws IOException when what it reads can't be read
+   * @return a fact, a refusal saying what is wrong and how to put it right, or
+   *         nothing
    */
   @NonNull
-  Outcome<Part> process(@NonNull Element element) throws IOException;
+  Outcome<Follows> process(@NonNull Element element);
 
   /**
-   * Names, for an element this rule isn't written at, the elements whose
-   * part it takes there: the first of them with one. A rule saying so is
-   * built where nothing is written, so it is handed nothing, and reads what
-   * it needs from the element.
+   * Names, for an element this rule isn't named at, the elements whose fact
+   * it takes: that of the first with one. A rule saying so takes nothing
+   * itself, since one of those elements may be in another module, where no
+   * other rule's facts are at hand while this one compiles.
    *
    * @param element the element
    * @return the elements, in the order it takes the first, empty when it
@@ -88,18 +78,17 @@ public sealed interface Rule<Part> permits Rule.Compile, Rule.Runtime {
   }
 
   /**
-   * A rule about the declaration alone, run while a module compiles and again
-   * as the registry loads it.
+   * A rule concluding only from what is there, run while a module compiles and
+   * again as the registry loads it.
    *
-   * @param <Part> what it declares
+   * @param <Follows> the kind of fact it gives
    */
-  non-sealed interface Compile<Part> extends Rule<Part> {
+  non-sealed interface Compile<Follows extends Fact> extends Rule<Follows> {
 
     /**
-     * A compile rule that only judges: its part is a refusal of the
-     * declaration, or nothing.
+     * A compile rule that only judges: what follows is a refusal, or nothing.
      */
-    interface Check extends Compile<Void> {
+    interface Check extends Compile<Refused> {
 
       /**
        * Judges an element this rule runs at.
@@ -116,34 +105,33 @@ public sealed interface Rule<Part> permits Rule.Compile, Rule.Runtime {
        * @apiNote derived from {@link #refusal(Element)}
        */
       @Override
-      default Outcome<Void> process(@NonNull Element element) {
-        return refusal(element).<Outcome<Void>>map(Outcome::refused).orElseGet(Outcome::holds);
+      default Outcome<Refused> process(@NonNull Element element) {
+        return refusal(element).<Outcome<Refused>>map(Outcome::refused).orElseGet(Outcome::holds);
       }
     }
   }
 
   /**
-   * A rule needing what only a running tabbie has, run when whoever runs it
-   * hands that over.
+   * A rule concluding from what isn't there, or needing the loaded code, run
+   * only once every module is loaded.
    *
-   * @param <Part> what it declares
+   * @param <Follows> the kind of fact it gives
    */
-  non-sealed interface Runtime<Part> extends Rule<Part> {
+  non-sealed interface Runtime<Follows extends Fact> extends Rule<Follows> {
 
     /**
-     * A runtime rule that only judges: its part is a refusal, or nothing.
+     * A runtime rule that only judges: what follows is a refusal, or nothing.
      */
-    interface Check extends Runtime<Void> {
+    interface Check extends Runtime<Refused> {
 
       /**
        * Judges an element this rule runs at.
        *
        * @param element the element
        * @return the refusal, or empty when the element passes
-       * @throws IOException when what it judges can't be read
        */
       @NonNull
-      Optional<? extends Reason> refusal(@NonNull Element element) throws IOException;
+      Optional<? extends Reason> refusal(@NonNull Element element);
 
       /**
        * {@inheritDoc}
@@ -151,24 +139,26 @@ public sealed interface Rule<Part> permits Rule.Compile, Rule.Runtime {
        * @apiNote derived from {@link #refusal(Element)}
        */
       @Override
-      default Outcome<Void> process(@NonNull Element element) throws IOException {
-        return refusal(element).<Outcome<Void>>map(Outcome::refused).orElseGet(Outcome::holds);
+      default Outcome<Refused> process(@NonNull Element element) {
+        return refusal(element).<Outcome<Refused>>map(Outcome::refused).orElseGet(Outcome::holds);
       }
     }
   }
 
   /**
-   * A rule is a record of what it is handed, so the walk can build it. The
-   * kinds of rule are interfaces, and only those.
+   * A rule is a public record, so a reading can build it from the facts it
+   * takes.
    */
   record IsRecord() implements Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return element instanceof Type.Class || element instanceof Type.Enum
-          ? Optional.of(Reason.Declaration.of(IsRecord.class, element.display(), "%s is a rule, but isn't a record.")
-              .withFix(new Fix.Help("Make it a record of what it is handed.")))
-          : Optional.empty();
+          || element instanceof Type.Record && !element.flags().contains(AccessFlag.PUBLIC)
+              ? Optional.of(Reason.Declaration.of(IsRecord.class, element.display(),
+                  "%s is a rule, but isn't a public record.")
+                  .withFix(new Fix.Help("Make it a public record of the facts it takes.")))
+              : Optional.empty();
     }
   }
 
@@ -182,84 +172,16 @@ public sealed interface Rule<Part> permits Rule.Compile, Rule.Runtime {
       return element instanceof Type.Record type && type.is(Compile.class) && type.is(Runtime.class)
           ? Optional.of(Reason.Declaration.of(OneKind.class, type.display(),
               "%s is a compile rule and a runtime rule.")
-              .withFix(new Fix.Help("Keep the kind it is: compile, about the declaration alone, or runtime.")))
+              .withFix(new Fix.Help("Keep the kind it is: compile, from what is there, or runtime.")))
           : Optional.empty();
     }
   }
 
   /**
-   * A compile rule is handed only the annotation that named it, each once,
-   * and other rules' parts through {@code @Require}: the element comes to
-   * {@link Rule#process(Element)}. A runtime rule may ask for anything, since
-   * whoever runs it says what it hands.
+   * A rule saying where it inherits from takes nothing: it may be processed
+   * at another module's element, where no other rule's facts are at hand.
    */
-  record AsksForHandedComponents() implements Compile.Check {
-
-    @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Type.Record type) || !type.is(Compile.class)) {
-        return Optional.empty();
-      }
-      Fix fix = new Fix.Help("""
-          Ask for the annotation that named it, or another rule's part with @Require; the element comes to \
-          process. A rule needing the loaded Class or the Registry is a runtime rule.""");
-      List<Component> asked = type.components().stream().filter(component -> !component.has(Require.class)).toList();
-      for (Component component : asked) {
-        String shown = component.type().type().map(Type::name).orElse(component.type().qualified());
-        if (component.type().type().filter(Type.Annotation.class::isInstance).isEmpty()) {
-          return Optional.of(Reason.Declaration.of(AsksForHandedComponents.class, type.display(component),
-              "%s asks for a %s, which isn't handed over.", shown).withFix(fix));
-        }
-        if (asked.stream().filter(each -> each.type().qualified().equals(component.type().qualified())).count() > 1) {
-          return Optional.of(Reason.Declaration.of(AsksForHandedComponents.class, type.display(component),
-              "%s asks for a %s twice.", shown).withFix(fix));
-        }
-      }
-      return Optional.empty();
-    }
-  }
-
-  /**
-   * A compile rule reads its annotation typed only when every element it has
-   * can be read so: while compiling, an element holding a class can't be.
-   */
-  record AnnotationReadable() implements Compile.Check {
-
-    @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Type.Record type) || !type.is(Compile.class)) {
-        return Optional.empty();
-      }
-      return type.components().stream()
-          .flatMap(component -> component.type().type()
-              .filter(Type.Annotation.class::isInstance)
-              .filter(annotation -> annotation.methods().stream().anyMatch(each -> holdsClass(each.returns())))
-              .map(annotation -> Reason.Declaration.of(AnnotationReadable.class, type.display(component),
-                  "%s asks for @%s typed, but while compiling an element holding a class can't be read so.",
-                  annotation.name())
-                  .withFix(new Fix.Help(String.format("Read @%s from the element, through its Values.",
-                      annotation.name()))))
-              .stream())
-          .findFirst();
-    }
-
-    /**
-     * Whether an element holds a class, or classes.
-     *
-     * @param use the element's type
-     * @return true when it does
-     */
-    private static boolean holdsClass(Use use) {
-      String erased = use.qualified().replaceAll("<.*>", "");
-      return erased.equals(Class.class.getCanonicalName()) || erased.equals(Class[].class.getCanonicalName());
-    }
-  }
-
-  /**
-   * A rule saying where it inherits from is handed nothing: it is built
-   * where nothing is written to hand it.
-   */
-  record InheritingHandedNothing() implements Compile.Check {
+  record InheritingTakesNothing() implements Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
@@ -269,9 +191,8 @@ public sealed interface Rule<Part> permits Rule.Compile, Rule.Runtime {
       }
       return type.components().stream()
           .findFirst()
-          .map(component -> Reason.Declaration.of(InheritingHandedNothing.class, type.display(component),
-              "%s inherits where it isn't written, so it's built there with nothing to hand it, but asks for a %s.",
-              component.type().type().map(Type::name).orElse(component.type().qualified()))
+          .map(component -> Reason.Declaration.of(InheritingTakesNothing.class, component.display(),
+              "%s is taken by a rule that inherits, which may run where no rule gives it.")
               .withFix(new Fix.Help("Read what it needs from the element.")));
     }
   }

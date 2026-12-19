@@ -6,14 +6,20 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.Optional;
+import java.util.Set;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.rule.Fact;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Relation;
+import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
-import cat.tabbie.sdk.shape.Layout;
+import cat.tabbie.sdk.shape.Shaped;
+import cat.tabbie.sdk.target.Applies;
 import lombok.NonNull;
 
 /**
@@ -30,7 +36,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled(Install.OnShapeOrRoot.class)
+@Ruled({Install.OnShapeOrRoot.class, Install.Installs.class})
 public @interface Install {
 
   /**
@@ -44,11 +50,52 @@ public @interface Install {
       if (!(element instanceof Type type)) {
         return Optional.empty();
       }
-      Layout layout = Layout.of(type);
-      return type.has(Install.class) && layout.kind().isEmpty() && !type.has(Registered.class)
+      return type.has(Install.class) && !type.is(Shaped.Kind.class) && !type.has(Registered.class)
           ? Optional.of(Reason.Declaration.displaced(OnShapeOrRoot.class, type.display(), "Install",
               "a shape or a registered type"))
           : Optional.empty();
+    }
+  }
+
+  /**
+   * Somewhere the lock's files go: a shape or registered type with
+   * {@code @Install}, and whose files those are.
+   *
+   * @param about the type
+   * @param owner the registered type it is, or is written in, nearest first
+   */
+  record Installed(@NonNull Type about, @NonNull Registered.Named owner) implements Fact {
+
+    /**
+     * Returns the regions its files are for.
+     *
+     * @return the regions its {@code @Applies}, and those around it, name
+     */
+    public Set<Applies.Region> regions() {
+      return Applies.Region.read(about);
+    }
+  }
+
+  /**
+   * Gives each place files are installed. One with no registered type around
+   * it has no owner, so nothing is installed there.
+   *
+   * @param named every registered type
+   */
+  @Require(OnShapeOrRoot.class)
+  record Installs(@Require(Registered.NamesIdentifier.class) @NonNull Relation<Registered.Named> named)
+      implements Rule.Compile<Installed> {
+
+    @Override
+    public Outcome<Installed> process(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Outcome.holds();
+      }
+      return type.around().stream()
+          .flatMap(each -> named.about(each).stream())
+          .findFirst()
+          .map(owner -> Outcome.of(new Installed(type, owner)))
+          .orElseGet(Outcome::holds);
     }
   }
 }

@@ -105,6 +105,14 @@ public sealed interface Type extends Element
   List<Constructor> constructors();
 
   /**
+   * Returns the type, as loaded.
+   *
+   * @return the type, or empty while its module compiles
+   */
+  @NonNull
+  Optional<java.lang.Class<?>> reflected();
+
+  /**
    * Names one of its members as a refusal names it, after its own name, even
    * one it inherits: {@code Java.operators}.
    *
@@ -156,11 +164,11 @@ public sealed interface Type extends Element
    */
   default List<Type> lineage() {
     List<Type> found = new ArrayList<>();
-    Set<String> seen = new HashSet<>();
+    Set<Type> seen = new HashSet<>();
     Deque<Type> pending = new ArrayDeque<>(List.of(this));
     while (!pending.isEmpty()) {
       Type next = pending.removeFirst();
-      if (seen.add(next.qualified())) {
+      if (seen.add(next)) {
         found.add(next);
         pending.addAll(next.supertypes());
       }
@@ -187,7 +195,7 @@ public sealed interface Type extends Element
    * @apiNote derived from {@link #lineage()}
    */
   default boolean is(@NonNull Type other) {
-    return lineage().stream().anyMatch(each -> each.qualified().equals(other.qualified()));
+    return lineage().contains(other);
   }
 
   /**

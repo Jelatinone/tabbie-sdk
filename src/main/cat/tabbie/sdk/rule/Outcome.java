@@ -1,83 +1,71 @@
 package cat.tabbie.sdk.rule;
 
-import java.util.Optional;
-
 import cat.tabbie.sdk.failure.Reason;
 import lombok.NonNull;
 
 /**
- * What one rule declares where it was built: that it holds and declares
- * nothing, a part other rules may read, or a refusal saying what is wrong
- * and how to put it right.
+ * What follows from the facts one rule read: nothing, a fact other rules may
+ * read, or a refusal saying what is wrong and how to put it right.
  *
- * @param <Part> what the rule declares
+ * @param <Follows> the kind of fact the rule gives
  */
-public sealed interface Outcome<Part> permits Outcome.Holds, Outcome.Declares, Outcome.Refuses {
+public sealed interface Outcome<Follows extends Fact> permits Outcome.Holds, Outcome.Gives, Outcome.Refuses {
 
   /**
-   * Holds, declaring nothing.
+   * Holds, giving nothing.
    *
-   * @param <Part> what the rule declares
+   * @param <Follows> the kind of fact the rule gives
    * @return the outcome
    */
-  static <Part> Outcome<Part> holds() {
+  static <Follows extends Fact> Outcome<Follows> holds() {
     return new Holds<>();
   }
 
   /**
-   * Declares a part.
+   * Gives a fact.
    *
-   * @param <Part> what the rule declares
-   * @param part   the part
+   * @param <Follows> the kind of fact the rule gives
+   * @param fact      the fact
    * @return the outcome
    */
-  static <Part> Outcome<Part> of(@NonNull Part part) {
-    return new Declares<>(part);
+  static <Follows extends Fact> Outcome<Follows> of(@NonNull Follows fact) {
+    return new Gives<>(fact);
   }
 
   /**
    * Refuses, saying why.
    *
-   * @param <Part> what the rule declares
-   * @param reason why
+   * @param <Follows> the kind of fact the rule gives
+   * @param reason    why
    * @return the outcome
    */
-  static <Part> Outcome<Part> refused(@NonNull Reason reason) {
+  static <Follows extends Fact> Outcome<Follows> refused(@NonNull Reason reason) {
     return new Refuses<>(reason);
   }
 
   /**
-   * Returns the part it declares.
+   * Nothing is wrong, and nothing follows.
    *
-   * @return the part, or empty when it holds or refuses
+   * @param <Follows> the kind of fact the rule gives
    */
-  default Optional<Part> declared() {
-    return this instanceof Declares<Part>(Part part) ? Optional.of(part) : Optional.empty();
+  record Holds<Follows extends Fact>() implements Outcome<Follows> {
   }
 
   /**
-   * It holds, and declares nothing here.
+   * A fact follows.
    *
-   * @param <Part> what the rule declares
+   * @param <Follows> the kind of fact the rule gives
+   * @param fact      the fact
    */
-  record Holds<Part>() implements Outcome<Part> {
+  record Gives<Follows extends Fact>(@NonNull Follows fact) implements Outcome<Follows> {
   }
 
   /**
-   * It declares a part.
+   * Something is wrong.
    *
-   * @param <Part> what the rule declares
-   * @param part   the part
+   * @param <Follows> the kind of fact the rule gives
+   * @param reason    why, with how to put it right
    */
-  record Declares<Part>(@NonNull Part part) implements Outcome<Part> {
-  }
-
-  /**
-   * It refuses.
-   *
-   * @param <Part> what the rule declares
-   * @param reason why, with how to put it right
-   */
-  record Refuses<Part>(@NonNull Reason reason) implements Outcome<Part> {
+  record Refuses<Follows extends Fact>(@NonNull Reason reason) implements Outcome<Follows> {
   }
 }

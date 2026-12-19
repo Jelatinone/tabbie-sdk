@@ -134,16 +134,4 @@ public record Registration(@NonNull String origin, @NonNull String sdk, @NonNull
       return Optional.empty();
     }
   }
-
-  /**
-   * One type a module's index lists, declared by the rule listing it, such as
-   * each registered type.
-   *
-   * @param binary    the type's binary name, the line the index lists it by
-   * @param qualified the type's canonical name, which orders the index
-   * @param identity  the identifier it is registered by, canonical, which no
-   *                  other entry of the module may share
-   */
-  public record Entry(@NonNull String binary, @NonNull String qualified, @NonNull String identity) {
-  }
 }

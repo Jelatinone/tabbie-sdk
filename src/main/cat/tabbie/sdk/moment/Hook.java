@@ -20,11 +20,12 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
-import cat.tabbie.sdk.shape.Layout;
+import cat.tabbie.sdk.shape.Shaped;
 import lombok.NonNull;
 
 /**
@@ -142,9 +143,7 @@ public @interface Hook {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
         return Optional.empty();
       }
-      Layout layout = Layout.of(type);
-      boolean shape = layout.kind().isPresent();
-      boolean hooked = shape || type.has(Registered.class) || type instanceof Type.Record;
+      boolean hooked = type.is(Shaped.Kind.class) || type.has(Registered.class) || type instanceof Type.Record;
       return method.marked(Hook.class).stream()
           .filter(hook -> !hooked)
           .findFirst()
@@ -265,7 +264,7 @@ public @interface Hook {
           : argument.type();
       return reached.filter(each -> wrapped
           ? each instanceof Type.Record && each.is(Metatabbie.class)
-          : Layout.of(each).kind().isPresent());
+          : each.is(Shaped.Kind.class));
     }
   }
 
@@ -307,23 +306,31 @@ public @interface Hook {
   }
 
   /**
+   * A guard: a hook returning a {@link Verdict}.
+   *
+   * @param about the method
+   */
+  record Guard(@NonNull Method about) implements Fact {
+  }
+
+  /**
    * Names the guard a hook is bound by: a guard, a hook returning a
    * {@link Verdict}, is bound by the guard it overrides, or else by itself; a
    * method overriding a guard without its moment takes the guard it
    * overrides.
    */
-  record Guarded() implements Rule.Compile<Method> {
+  record Guarded() implements Rule.Compile<Guard> {
 
     @Override
-    public Outcome<Method> process(@NonNull Element element) {
+    public Outcome<Guard> process(@NonNull Element element) {
       if (!(element instanceof Method method) || method.marked(Hook.class).isEmpty()
           || !method.returns().is(Verdict.class)) {
         return Outcome.holds();
       }
-      return Outcome.of(method.overridden().stream()
+      return Outcome.of(new Guard(method.overridden().stream()
           .filter(each -> !each.marked(Hook.class).isEmpty() && each.returns().is(Verdict.class))
           .findFirst()
-          .orElse(method));
+          .orElse(method)));
     }
 
     @Override
@@ -337,14 +344,14 @@ public @interface Hook {
    *
    * @param guard the guard the method is bound by
    */
-  record GuardNotOverridden(@Require(Guarded.class) Method guard) implements Rule.Compile.Check {
+  record GuardNotOverridden(@Require(Guarded.class) @NonNull Guard guard) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return guard.equals(element)
+      return guard.about().equals(element)
           ? Optional.empty()
           : Optional.of(Reason.Declaration.of(GuardNotOverridden.class, element.display(),
-              "%s overrides the guard %s, but a guard binds every type extending its own.", guard.display())
+              "%s overrides the guard %s, but a guard binds every type extending its own.", guard.about().display())
               .withFix(new Fix.Help("Remove the override, and change what it guards with a hook.")));
     }
   }

@@ -8,7 +8,6 @@ import java.lang.annotation.Target;
 import java.lang.reflect.AccessFlag;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.code.Element;
@@ -16,11 +15,10 @@ import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
-import cat.tabbie.sdk.failure.Violation;
-import cat.tabbie.sdk.registry.Claim;
 import cat.tabbie.sdk.registry.Registered;
-import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -54,7 +52,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Catalog.OnRegisteredOrBound.class, Catalog.NamesOrderedVersion.class, Catalog.Claims.class})
+@Ruled({Catalog.OnRegisteredOrBound.class, Catalog.NamesOrderedVersion.class})
 public @interface Catalog {
 
   /**
@@ -104,17 +102,17 @@ public @interface Catalog {
    * {@code Version} of itself, and has a public constructor taking a
    * version's id.
    */
-  record NamesOrderedVersion() implements Rule.Compile.Check {
+  record NamesOrderedVersion() implements Rule.Compile<Line> {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome<Line> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return type.annotation(Catalog.class)
-          .flatMap(catalog -> catalog.types("value").stream().findFirst())
-          .filter(line -> !ordered(line) || !reads(line))
-          .map(line -> refuse(type.display(), line.name()));
+      Type version = type.annotation(Catalog.class).orElseThrow().types("value").getFirst();
+      return ordered(version) && reads(version)
+          ? Outcome.of(new Line(type, version))
+          : Outcome.refused(refuse(type.display(), version.name()));
     }
 
     /**
@@ -126,7 +124,7 @@ public @interface Catalog {
     private static boolean ordered(Type line) {
       return line.extended().stream()
           .anyMatch(use -> use.is(Version.class) && use.arguments().size() == 1
-              && use.arguments().getFirst().qualified().equals(line.qualified()));
+              && use.arguments().getFirst().type().filter(line::equals).isPresent());
     }
 
     /**
@@ -158,123 +156,74 @@ public @interface Catalog {
     }
   }
 
-
   /**
-   * Claims the line a type's {@code @Catalog} names, as the registry loads
-   * it.
+   * The line a type's {@code @Catalog} names.
    *
-   * @param catalog the annotation
-   * @param loaded  the type carrying it, as loaded
+   * @param about   the type
+   * @param version the line's version type
    */
-  @Require(NamesOrderedVersion.class)
-  record Claims(@NonNull Catalog catalog, @NonNull Class<?> loaded) implements Rule.Runtime<Line> {
+  record Line(@NonNull Type about, @NonNull Type version) implements Fact {
 
-    @Override
-    public Outcome<Line> process(@NonNull Element element) {
-      return Outcome.of(new Line(loaded, catalog.value()));
+    /**
+     * Returns the line's version type, as loaded.
+     *
+     * @return the version type
+     * @throws IllegalStateException while its module compiles
+     */
+    @SuppressWarnings("unchecked")
+    public Class<? extends Version<?>> loaded() {
+      return (Class<? extends Version<?>>) version.reflected()
+          .filter(Version.class::isAssignableFrom)
+          .orElseThrow(() -> new IllegalStateException(String.format("%s isn't loaded.", version.display())));
     }
   }
 
   /**
-   * A distribution reads one nearest {@code @Catalog} up what it extends: two
-   * equally near can't both be its line.
+   * The line a distribution's versions are read in: that of the nearest
+   * {@code @Catalog} up what it extends, itself first.
    *
-   * @param loaded   the distribution, as loaded
-   * @param registry the registry
+   * @param about the distribution
+   * @param line  the line, and the type naming it
    */
-  record OneNearest(@NonNull Class<?> loaded, @NonNull Registry registry) implements Rule.Runtime.Check {
-
-    @Override
-    public Optional<Reason> refusal(@NonNull Element element) {
-      try {
-        Line.catalogued(registry, loaded);
-        return Optional.empty();
-      } catch (Violation violation) {
-        return Optional.of(violation.reason());
-      }
-    }
-  }
-
-  /**
-   * The line a type's {@code @Catalog} names, claimed for that type.
-   *
-   * @param declarer the type carrying it
-   * @param version  the line's version type
-   */
-  record Line(@NonNull Class<?> declarer, @NonNull Class<? extends Version<?>> version) implements Claim {
-
-    @Override
-    public String name() {
-      return declarer.getName();
-    }
+  record Reads(@NonNull Type about, @NonNull Line line) implements Fact {
 
     /**
-     * Finds the type whose {@code @Catalog} a distribution reads: the
-     * nearest declaring one up what it extends.
+     * Reads a version in the line. Any id the line reads is a version, listed
+     * anywhere or not.
      *
-     * @param registry the registry
-     * @param id       the distribution's identifier
-     * @return the declaring type, or empty when the distribution reads none
-     *         or none is registered by it
-     */
-    public static Optional<Class<?>> catalogued(@NonNull Registry registry, @NonNull Identity<Distribution> id) {
-      return Registered.Id.named(registry, id, Distribution.class).flatMap(type -> catalogued(registry, type));
-    }
-
-    /**
-     * Finds the nearest type up what a distribution extends, itself first,
-     * that names a line.
-     *
-     * @param registry the registry
-     * @param type     the distribution's type
-     * @return the type naming it, or empty when none does
-     * @throws Violation with {@link Reason.Registry.Duplicate} when two are
-     *                   equally near
-     */
-    public static Optional<Class<?>> catalogued(@NonNull Registry registry, @NonNull Class<?> type) {
-      List<Class<?>> declarers = registry.claimed(Line.class).stream().<Class<?>>map(Line::declarer).toList();
-      for (List<Class<?>> level : Distribution.levels(type)) {
-        List<Class<?>> holding = level.stream().filter(declarers::contains).toList();
-        if (holding.size() > 1) {
-          throw new Violation(new Reason.Registry.Duplicate(String.format("%s, equally near %s",
-              holding.stream().map(Class::getName).sorted().collect(Collectors.joining(" and ")), type.getName())));
-        }
-        if (holding.size() == 1) {
-          return Optional.of(holding.getFirst());
-        }
-      }
-      return Optional.empty();
-    }
-
-    /**
-     * Returns the line a distribution's versions are read in.
-     *
-     * @param registry the registry
-     * @param id       the distribution's identifier
-     * @return its line's version type, empty when it reads none
-     */
-    public static Optional<Class<? extends Version<?>>> line(@NonNull Registry registry,
-        @NonNull Identity<Distribution> id) {
-      return catalogued(registry, id).flatMap(declarer -> registry.claimed(Line.class).stream()
-          .filter(each -> each.declarer().equals(declarer))
-          .<Class<? extends Version<?>>>map(Line::version)
-          .findFirst());
-    }
-
-    /**
-     * Reads a version of a distribution in its line. Any id the line reads is
-     * a version, listed anywhere or not.
-     *
-     * @param registry the registry
-     * @param id       the distribution's identifier
-     * @param version  the version's id
-     * @return the version, or empty when the distribution reads no line
+     * @param id the version's id
+     * @return the version
      * @throws IllegalArgumentException when the line can't read the id,
      *                                  saying why
      */
-    public static Optional<Version<?>> version(@NonNull Registry registry, @NonNull Identity<Distribution> id,
-        @NonNull String version) {
-      return line(registry, id).map(line -> Version.read(line, version));
+    public Version<?> version(@NonNull String id) {
+      return Version.read(line.loaded(), id);
+    }
+  }
+
+  /**
+   * A distribution reads one line at most: the nearest, and two equally near
+   * can't both be it. What it extends may be another module's, so this waits
+   * until every module is loaded.
+   *
+   * @param lines every line named
+   */
+  record OneNearest(@Require(NamesOrderedVersion.class) @NonNull Relation<Line> lines)
+      implements Rule.Runtime<Reads> {
+
+    @Override
+    public Outcome<Reads> process(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Outcome.holds();
+      }
+      List<Line> near = lines.nearest(Distribution.levels(type));
+      if (near.size() > 1) {
+        return Outcome.refused(Reason.Declaration.tied(OneNearest.class, type.display(), "Catalog",
+            near.stream().map(Line::about).map(Type::display).toList()));
+      }
+      return near.stream().findFirst()
+          .map(line -> Outcome.of(new Reads(type, line)))
+          .orElseGet(Outcome::holds);
     }
   }
 }

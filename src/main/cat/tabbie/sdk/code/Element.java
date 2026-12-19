@@ -1,6 +1,8 @@
 package cat.tabbie.sdk.code;
 
 import java.lang.reflect.AccessFlag;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -41,6 +43,23 @@ public sealed interface Element extends Annotated permits Module, Package, Type,
    */
   @NonNull
   Optional<Element> parent();
+
+  /**
+   * Returns the types around it, nearest first: itself when it is a type,
+   * then each type it is written in, outwards.
+   *
+   * @return the types, empty for a module or a package
+   * @apiNote derived from {@link #parent()}
+   */
+  default List<Type> around() {
+    List<Type> around = new ArrayList<>();
+    for (Optional<Element> each = Optional.of(this); each.isPresent(); each = each.get().parent()) {
+      if (each.get() instanceof Type type) {
+        around.add(type);
+      }
+    }
+    return List.copyOf(around);
+  }
 
   /**
    * Names it within the types it is written in, as a refusal names it.

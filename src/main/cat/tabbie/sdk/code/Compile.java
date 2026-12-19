@@ -101,6 +101,11 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     Elements elements();
 
     @Override
+    default Optional<java.lang.Class<?>> reflected() {
+      return Optional.empty();
+    }
+
+    @Override
     default String name() {
       return element().getSimpleName().toString();
     }
@@ -249,6 +254,11 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
   record OfMethod(@NonNull ExecutableElement element, @NonNull Elements elements) implements Compile, Method {
 
     @Override
+    public Optional<java.lang.reflect.Method> reflected() {
+      return Optional.empty();
+    }
+
+    @Override
     public String name() {
       return element.getSimpleName().toString();
     }
@@ -356,6 +366,11 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
    */
   record OfComponent(@NonNull RecordComponentElement element, @NonNull Elements elements)
       implements Compile, Component {
+
+    @Override
+    public Optional<java.lang.reflect.RecordComponent> reflected() {
+      return Optional.empty();
+    }
 
     @Override
     public String name() {

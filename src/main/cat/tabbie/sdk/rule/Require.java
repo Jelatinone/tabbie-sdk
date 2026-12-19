@@ -20,16 +20,27 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import lombok.NonNull;
 
 /**
- * Makes a rule require others at the same element. On the rule, it runs at
- * an element only where each of them ran and didn't refuse. On one of its
- * components, the rule reads what they declared there: one rule's part, when
- * the rule runs only where there is one; an {@code Optional} of it; a
- * {@code List} of the parts several rules declare; or the whole
- * {@link Outcome}. A rule reading a rule that didn't run there doesn't run
- * either. The rules it requires run before it, and whatever names a rule
- * names them too, so they run where it does. No rule requires itself through
- * the rules it requires, and a compile rule requires only compile rules, by
- * the rules beside it here, which every rule is under.
+ * Names the rules a rule needs, which run before it.
+ *
+ * <p>
+ * On one of its components, it says which rule gives the {@link Fact} the
+ * component takes, and the component's type says how much of it:
+ * <ul>
+ * <li><b>the fact</b>: the one given at the same element. The rule runs only
+ * where there is one;</li>
+ * <li><b>an {@code Optional} of it</b>: the one given at the same element, if
+ * there is one;</li>
+ * <li><b>a {@link Relation} of it</b>: every one given, at any element.</li>
+ * </ul>
+ *
+ * <p>
+ * On the rule itself, it hands nothing over: the rule runs at an element only
+ * where each rule it requires ran and didn't refuse, so one mistake is refused
+ * once, by the rule it breaks first.
+ *
+ * <p>
+ * No rule needs itself through what it requires, and a compile rule requires
+ * only compile rules, by the rules beside it here, which every rule is under.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
@@ -38,14 +49,15 @@ import lombok.NonNull;
 public @interface Require {
 
   /**
-   * Returns the rules it requires.
+   * Returns the rules it needs: on a component, the one rule giving its fact.
    *
    * @return the rules
    */
   Class<? extends Rule<?>>[] value();
 
   /**
-   * What a rule requires never leads back to it, so the walk can order it.
+   * What a rule requires never leads back to it, so a reading can order the
+   * rules.
    */
   record WithoutCycle() implements Rule.Compile.Check {
 
@@ -67,32 +79,62 @@ public @interface Require {
      * @param rule the rule
      * @return the rules, each once, empty when it requires none
      */
-    static List<Type> required(Type rule) {
-      Stream<Component> components = rule instanceof Type.Record record ? record.components().stream() : Stream.of();
-      return Stream.concat(rule.annotation(Require.class).stream(), components
-          .flatMap(component -> component.annotation(Require.class).stream()))
-          .flatMap(require -> require.types("value").stream())
+    static List<Type> required(@NonNull Type rule) {
+      return Stream.concat(named(rule), components(rule).flatMap(WithoutCycle::named)).distinct().toList();
+    }
+
+    /**
+     * Returns the rules a rule requires at the same element, which are named
+     * wherever it is: those on itself, and those giving a fact it can't run
+     * without.
+     *
+     * @param rule the rule
+     * @return the rules, each once, empty when it requires none
+     */
+    static List<Type> beside(@NonNull Type rule) {
+      return Stream.concat(named(rule), components(rule)
+          .filter(component -> !component.type().is(Optional.class) && !component.type().is(Relation.class))
+          .flatMap(WithoutCycle::named))
           .distinct()
           .toList();
     }
 
     /**
-     * Follows what a rule requires, depth first, looking for the way back to
-     * the rule this checks.
+     * Streams the rules {@code @Require} names on a rule or a component.
      *
-     * @param type the rule checked
-     * @param from the rule followed from
-     * @param path the rules followed so far, the checked one first
-     * @param seen the rules already followed, so none is twice
-     * @return the way back, as the rules' names, or empty when there is none
+     * @param element the rule or component
+     * @return the rules, none when it carries no {@code @Require}
      */
-    private static Optional<String> cycle(Type type, Type from, List<String> path, Set<String> seen) {
+    static Stream<Type> named(@NonNull Element element) {
+      return element.annotation(Require.class).stream().flatMap(require -> require.types("value").stream());
+    }
+
+    /**
+     * Streams a rule's components.
+     *
+     * @param rule the rule
+     * @return the components, none when it isn't a record
+     */
+    private static Stream<Component> components(Type rule) {
+      return rule instanceof Type.Record record ? record.components().stream() : Stream.of();
+    }
+
+    /**
+     * Follows what a rule requires until it leads back to it.
+     *
+     * @param type the rule
+     * @param from the rule reached so far
+     * @param path the rules on the way, as they are shown
+     * @param seen the rules followed, so none is twice
+     * @return the rules on the way back, or empty when none leads back
+     */
+    private static Optional<String> cycle(Type type, Type from, List<String> path, Set<Type> seen) {
       for (Type required : required(from)) {
         List<String> through = Stream.concat(path.stream(), Stream.of(required.display())).toList();
-        if (required.qualified().equals(type.qualified())) {
+        if (required.equals(type)) {
           return Optional.of(String.join(", ", through));
         }
-        if (seen.add(required.qualified())) {
+        if (seen.add(required)) {
           Optional<String> found = cycle(type, required, through, seen);
           if (found.isPresent()) {
             return found;
@@ -104,8 +146,8 @@ public @interface Require {
   }
 
   /**
-   * A compile rule requires only compile rules: a runtime rule's part doesn't
-   * exist while compiling.
+   * A compile rule requires only compile rules, since it runs where no runtime
+   * rule does.
    */
   record CompileFirst() implements Rule.Compile.Check {
 
@@ -124,79 +166,63 @@ public @interface Require {
   }
 
   /**
-   * A component reading other rules' parts has the type those parts are: the
-   * part, an {@code Optional} or the {@link Outcome} of it from one rule, or a
-   * {@code List} of them from several.
+   * Each component of a rule names the one rule giving what it takes, and
+   * takes the fact that rule gives: as it is, as an {@code Optional}, or as a
+   * {@link Relation}.
    */
-  record PartMatches() implements Rule.Compile.Check {
+  record TakesWhatIsGiven() implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       if (!(element instanceof Type.Record type)) {
         return Optional.empty();
       }
-      return type.components().stream()
-          .flatMap(component -> refusal(type, component).stream())
-          .findFirst();
+      return type.components().stream().flatMap(component -> refusal(component).stream()).findFirst();
     }
 
     /**
-     * Judges one of a rule's components.
+     * Judges one component.
      *
-     * @param type      the rule
-     * @param component one of what it asks for
-     * @return the refusal, or empty when it reads no part or reads it so
+     * @param component the component
+     * @return the refusal, or empty when it takes what its rule gives
      */
-    private static Optional<Reason.Declaration> refusal(Type type, Component component) {
-      List<Type> rules = component.annotation(Require.class).stream()
-          .flatMap(require -> require.types("value").stream())
-          .toList();
-      if (rules.isEmpty()) {
-        return Optional.empty();
+    private static Optional<Reason.Declaration> refusal(Component component) {
+      List<Type> sources = WithoutCycle.named(component).toList();
+      if (sources.size() != 1) {
+        return Optional.of(Reason.Declaration.of(TakesWhatIsGiven.class, component.display(), sources.isEmpty()
+            ? "%s doesn't say which rule gives it."
+            : "%s names several rules, but takes the fact one gives.")
+            .withFix(new Fix.Help("""
+                Name the one rule giving it, with @Require; what the code says itself is read from the element.""")));
       }
-      Use asked = component.type();
-      List<String> parts = rules.stream().map(PartMatches::part).distinct().toList();
-      boolean wrapped = asked.arguments().size() == 1
-          && parts.equals(List.of(asked.arguments().getFirst().qualified()));
-      boolean fits = rules.size() == 1
-          ? parts.contains(asked.qualified()) || wrapped && (asked.is(Optional.class) || asked.is(Outcome.class))
-          : wrapped && asked.is(List.class);
-      return fits
+      Use taken = component.type();
+      Optional<Type> fact = (taken.is(Optional.class) || taken.is(Relation.class)
+          ? taken.arguments().stream().findFirst()
+          : Optional.of(taken))
+          .flatMap(Use::type);
+      Optional<Type> given = given(sources.getFirst());
+      return given.isPresent() && fact.equals(given)
           ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(PartMatches.class, type.display(component),
-              "%s reads the part of %s, which is %s, as a %s.",
-              String.join(" and ", rules.stream().map(Type::display).toList()),
-              String.join(" or ", parts.stream().map(PartMatches::simple).toList()), simple(asked.qualified()))
-              .withFix(new Fix.Help("""
-                  Read one rule's part as it is, or as an Optional or Outcome of it, and several rules' parts as a \
-                  List of what they declare.""")));
+          : Optional.of(Reason.Declaration.of(TakesWhatIsGiven.class, component.display(),
+              "%s takes %s from %s, which gives %s.", fact.map(Type::display).orElse(taken.qualified()),
+              sources.getFirst().display(), given.map(Type::display).orElse("no fact"))
+              .withFix(new Fix.Help("Take what it gives, an Optional of it, or a Relation of every one.")));
     }
 
     /**
-     * Names a type by its simple name, as a refusal shows it.
-     *
-     * @param qualified the type's canonical name
-     * @return the name after the last dot
-     */
-    private static String simple(String qualified) {
-      return qualified.substring(qualified.lastIndexOf('.') + 1);
-    }
-
-    /**
-     * Returns what a rule declares: the part its kind names, {@code Void} for
-     * a rule that only judges.
+     * Finds the fact a rule gives.
      *
      * @param rule the rule
-     * @return the part's canonical name
+     * @return the fact's type, or empty for a check, which gives none
      */
-    private static String part(Type rule) {
+    private static Optional<Type> given(Type rule) {
       return rule.lineage().stream()
           .flatMap(each -> each.extended().stream())
           .filter(use -> use.is(Rule.Compile.class) || use.is(Rule.Runtime.class))
-          .filter(use -> use.arguments().size() == 1)
-          .map(use -> use.arguments().getFirst().qualified())
+          .flatMap(use -> use.arguments().stream())
+          .flatMap(use -> use.type().stream())
           .findFirst()
-          .orElse(Void.class.getCanonicalName());
+          .filter(fact -> !fact.isExactly(Refused.class));
     }
   }
 }

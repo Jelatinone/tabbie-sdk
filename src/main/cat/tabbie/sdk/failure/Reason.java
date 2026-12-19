@@ -373,6 +373,23 @@ public sealed interface Reason {
     }
 
     /**
+     * Refuses a type taking what an annotation says from the nearest type it
+     * extends with it, when several are equally near.
+     *
+     * @param rule        the rule refusing it
+     * @param declaration the type
+     * @param annotation  the annotation, without its {@code @}
+     * @param near        the types equally near it
+     * @return the refusal
+     */
+    public static Declaration tied(@NonNull Class<? extends Rule> rule,
+        @NonNull String declaration, @NonNull String annotation, @NonNull List<String> near) {
+      return of(rule, declaration, "%s takes its @%s from the nearest type it extends, but %s are equally near.",
+          annotation, String.join(" and ", near.stream().sorted().toList()))
+          .withFix(new Fix.Help(String.format("Give it an @%s of its own.", annotation)));
+    }
+
+    /**
      * Returns this refusal with one more fix.
      *
      * @param fix the fix

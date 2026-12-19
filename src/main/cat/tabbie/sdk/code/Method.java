@@ -2,6 +2,7 @@ package cat.tabbie.sdk.code;
 
 import java.lang.reflect.AccessFlag;
 import java.util.List;
+import java.util.Optional;
 
 import lombok.NonNull;
 
@@ -28,14 +29,32 @@ public sealed interface Method extends Element permits Compile.OfMethod, Runtime
   List<Use> arguments();
 
   /**
+   * Returns the method, as loaded.
+   *
+   * @return the method, or empty while its module compiles
+   */
+  @NonNull
+  Optional<java.lang.reflect.Method> reflected();
+
+  /**
+   * Returns the type it is written in.
+   *
+   * @return the type
+   * @apiNote derived from {@link #parent()}
+   */
+  default Type declaring() {
+    return parent().filter(Type.class::isInstance).map(Type.class::cast).orElseThrow();
+  }
+
+  /**
    * Whether it is a default method: an interface's public method with neither
    * {@code ABSTRACT} nor {@code STATIC}.
    *
    * @return true when it is
-   * @apiNote derived from {@link #flags()} and {@link #parent()}
+   * @apiNote derived from {@link #flags()} and {@link #declaring()}
    */
   default boolean defaulted() {
-    return parent().filter(Type.Interface.class::isInstance).isPresent() && flags().contains(AccessFlag.PUBLIC)
+    return declaring() instanceof Type.Interface && flags().contains(AccessFlag.PUBLIC)
         && !flags().contains(AccessFlag.ABSTRACT) && !flags().contains(AccessFlag.STATIC);
   }
 
@@ -44,13 +63,13 @@ public sealed interface Method extends Element permits Compile.OfMethod, Runtime
    * with its name, taking the same types, nearest first.
    *
    * @return the methods, empty when it overrides none
-   * @apiNote derived from {@link #parent()}, {@link #name()} and
+   * @apiNote derived from {@link #declaring()}, {@link #name()} and
    *          {@link #arguments()}
    */
   default List<Method> overridden() {
     List<String> taken = arguments().stream().map(Use::qualified).toList();
-    return parent().filter(Type.class::isInstance).map(Type.class::cast).stream()
-        .flatMap(type -> type.lineage().stream().skip(1))
+    return declaring().lineage().stream()
+        .skip(1)
         .flatMap(each -> each.methods().stream())
         .filter(each -> each.name().equals(name())
             && each.arguments().stream().map(Use::qualified).toList().equals(taken))
