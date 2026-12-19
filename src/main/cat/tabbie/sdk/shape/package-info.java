@@ -3,7 +3,7 @@
  * declared as nested interfaces. {@link cat.tabbie.sdk.shape.Shaped} names a
  * shape's path and kind, and {@link cat.tabbie.sdk.shape.Tracked} and
  * {@link cat.tabbie.sdk.shape.Untracked} say how it is kept. The registry
- * reads each as a {@link cat.tabbie.sdk.registry.Declaration} and checks it by
- * the SDK's {@link cat.tabbie.sdk.registry.Rule rules}.
+ * reads each as a {@link cat.tabbie.sdk.code.Type} and checks it by
+ * the SDK's {@link cat.tabbie.sdk.rule.Rule rules}.
  */
 package cat.tabbie.sdk.shape;

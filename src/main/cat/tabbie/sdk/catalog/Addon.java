@@ -3,9 +3,11 @@ package cat.tabbie.sdk.catalog;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import cat.tabbie.sdk.content.Artifact;
 import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.target.Compatibility;
 import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;
 
@@ -134,11 +136,33 @@ public interface Addon {
       @NonNull Set<Artifact> content) implements Release<Artifact> {
 
     /**
+     * Assesses this build on a target: unsupported where any of its artifacts
+     * is, supported where every artifact is and the build names the target,
+     * and otherwise unknown.
+     *
+     * @param registry the registry
+     * @param target   the target
+     * @return the assessment
+     */
+    public Compatibility compatibility(@NonNull Registry registry, @NonNull Target target) {
+      Set<Compatibility> assessments = content.stream()
+          .map(artifact -> artifact.compatibility(registry, target))
+          .collect(Collectors.toSet());
+      if (assessments.contains(Compatibility.UNSUPPORTED)) {
+        return Compatibility.UNSUPPORTED;
+      }
+      return targets.stream().anyMatch(candidate -> candidate.match(target))
+          && assessments.stream().allMatch(result -> result == Compatibility.SUPPORTED)
+              ? Compatibility.SUPPORTED
+              : Compatibility.UNKNOWN;
+    }
+
+    /**
      * Copies the targets and artifacts, then checks shared release invariants,
      * that every artifact is a distinct file of this release declaring every
      * target, and that no artifact conflicts with another of the same build.
      * Whether each target supports each artifact's family depends on the shapes
-     * core has loaded, so {@link Registry#compatibility(Addon.Build, Target)}
+     * core has loaded, so {@link #compatibility(Registry, Target)}
      * assesses it.
      *
      * @throws IllegalArgumentException when publication invariants are

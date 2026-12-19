@@ -7,12 +7,13 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.Optional;
 
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.metatabbie.Metatabbie;
-import cat.tabbie.sdk.registry.Declaration;
-import cat.tabbie.sdk.registry.Require;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.rule.Require;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import lombok.NonNull;
 
 /**
@@ -31,13 +32,14 @@ public @interface Tracked {
 
   /**
    * A shape doesn't say both that it is tracked and that it isn't.
-   *
-   * @param type the declared type
    */
-  record NotAlsoUntracked(@NonNull Declaration.Type type) implements Rule {
+  record NotAlsoUntracked() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
       return type.has(Tracked.class) && type.has(Untracked.class)
           ? Optional.of(Reason.Declaration.contradicting(NotAlsoUntracked.class, type.display(), "Tracked",
               "Untracked"))
@@ -50,17 +52,18 @@ public @interface Tracked {
    * something: not where it would be kept or left out the same without
    * saying, as a record the code keeps is kept, and a shape is as what is
    * around it decides.
-   *
-   * @param type     the declared type
-   * @param layout   its layout
-   * @param retained what it keeps
    */
   @Require(NotAlsoUntracked.class)
-  record ChangesSomething(@NonNull Declaration.Type type, @NonNull Layout layout, @NonNull Metatabbie.Retained retained)
-      implements Rule {
+  record ChangesSomething()
+      implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
+      Metatabbie.Retained retained = Metatabbie.Retained.of(type);
       boolean tracked = type.has(Tracked.class);
       if (!tracked && !type.has(Untracked.class)) {
         return Optional.empty();

@@ -7,8 +7,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.AnnotatedElement;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -18,15 +18,22 @@ import java.util.stream.Stream;
 
 import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
+import cat.tabbie.sdk.catalog.Product;
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Values;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
-import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.failure.Violation;
+import cat.tabbie.sdk.moment.Hook;
+import cat.tabbie.sdk.moment.Verb;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registry;
-import cat.tabbie.sdk.registry.Require;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.rule.Require;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import cat.tabbie.sdk.shape.Layout;
 import lombok.NonNull;
 
@@ -261,6 +268,96 @@ public @interface Applies {
     }
 
     /**
+     * Returns every {@code @Applies} written on an element, those repeated read
+     * from the container the compiler writes them in.
+     *
+     * @param element the element
+     * @return the declarations, in the order they are written, empty when it
+     *         has none
+     */
+    public static java.util.List<Values> written(@NonNull Element element) {
+      return Stream.concat(element.annotation(Applies.class).stream(), element.annotation(Applies.List.class).stream()
+          .flatMap(list -> list.annotations("value").stream()))
+          .toList();
+    }
+
+    /**
+     * Returns the environments a distribution runs in: those of the nearest
+     * type-level {@code @Applies} up what it extends that names any, or every
+     * environment.
+     *
+     * @param registry the registry
+     * @param id       the distribution's identifier
+     * @return its environments, empty when none is registered by it
+     * @throws Violation with {@link Reason.Registry.Duplicate} when two are
+     *                   equally near
+     */
+    public static Set<Environment> environments(@NonNull Registry registry, @NonNull Identity<Distribution> id) {
+      return Registered.Id.named(registry, id, Distribution.class)
+          .map(type -> nearest(type).<Set<Environment>>map(declarer -> Stream.of(declarer
+              .getDeclaredAnnotationsByType(Applies.class))
+              .flatMap(applies -> Stream.of(applies.environments()))
+              .collect(Collectors.toCollection(() -> EnumSet.noneOf(Environment.class))))
+              .orElseGet(() -> EnumSet.allOf(Environment.class)))
+          .map(Set::copyOf)
+          .orElse(Set.of());
+    }
+
+    /**
+     * Checks a release has somewhere to go: an
+     * {@link cat.tabbie.sdk.moment.Install @Install} shape of its
+     * distribution, or of a distribution it extends, applying to the
+     * release's environment and to the version of one of its targets.
+     *
+     * @param registry the registry
+     * @param build    release to check
+     * @throws Violation with {@link Reason.Registry.Incomplete} when no such
+     *                   shape takes what the release holds
+     */
+    public static void check(@NonNull Registry registry, @NonNull Product.Build build) {
+      Set<String> names = Distribution.names(registry, build.distribution());
+      boolean installed = registry.declarations().entrySet().stream()
+          .filter(entry -> Layout.of(entry.getValue()).installed())
+          .filter(entry -> Registered.Id.owner(registry, entry.getKey())
+              .flatMap(owner -> Registered.Id.of(registry, owner))
+              .filter(owner -> names.contains(owner.canonical()))
+              .isPresent())
+          .anyMatch(entry -> read(entry.getKey()).stream()
+              .anyMatch(region -> region.appliesTo(names) && region.appliesTo(build.environment())
+                  && build.targets().stream().anyMatch(candidate -> region.bounds().appliesTo(candidate.version()))));
+      if (!installed) {
+        throw new Violation(new Reason.Registry.Incomplete(build.coordinates().canonical(),
+            build.content().iterator().next().getClass().getName()));
+      }
+    }
+
+    /**
+     * Finds the nearest type up what a distribution extends, itself first,
+     * whose type-level {@code @Applies} names environments.
+     *
+     * @param type the distribution's type
+     * @return the type, or empty when none does
+     * @throws Violation with {@link Reason.Registry.Duplicate} when two are
+     *                   equally near
+     */
+    private static Optional<Class<?>> nearest(Class<?> type) {
+      for (java.util.List<Class<?>> level : Distribution.levels(type)) {
+        java.util.List<Class<?>> holding = level.stream()
+            .filter(declarer -> Stream.of(declarer.getDeclaredAnnotationsByType(Applies.class))
+                .anyMatch(applies -> applies.environments().length > 0))
+            .toList();
+        if (holding.size() > 1) {
+          throw new Violation(new Reason.Registry.Duplicate(String.format("%s, equally near %s",
+              holding.stream().map(Class::getName).sorted().collect(Collectors.joining(" and ")), type.getName())));
+        }
+        if (holding.size() == 1) {
+          return Optional.of(holding.getFirst());
+        }
+      }
+      return Optional.empty();
+    }
+
+    /**
      * Reads the regions a loaded type or method is under: its own
      * {@code @Applies} within those of each type it is written in, outwards.
      *
@@ -269,42 +366,45 @@ public @interface Applies {
      *         declared
      */
     public static Set<Region> read(@NonNull AnnotatedElement element) {
-      Class<?> declaring = element instanceof Method method ? method.getDeclaringClass() : (Class<?>) element;
+      Class<?> declaring = element instanceof java.lang.reflect.Method method
+          ? method.getDeclaringClass()
+          : (Class<?>) element;
       java.util.List<java.util.List<Applies>> levels = new ArrayList<>(Stream.<Class<?>>iterate(declaring,
           Objects::nonNull, Class::getEnclosingClass)
           .map(each -> java.util.List.of(each.getAnnotationsByType(Applies.class)))
           .toList()
           .reversed());
-      if (element instanceof Method method) {
+      if (element instanceof java.lang.reflect.Method method) {
         levels.add(java.util.List.of(method.getAnnotationsByType(Applies.class)));
       }
       return of(levels);
     }
 
     /**
-     * Lists what declares {@code @Applies} in a loaded type: the type itself,
-     * then each of its methods carrying it.
+     * Returns an element of a loaded type as loaded: the type itself, or its
+     * method taking the same arguments.
      *
-     * @param type the type, as loaded
-     * @return the type and those methods
+     * @param loaded  the type, as loaded
+     * @param element the type, or one of its methods
+     * @return the type or method, empty when it is neither
      */
-    public static java.util.List<AnnotatedElement> declaring(@NonNull Class<?> type) {
-      return Stream.concat(Stream.<AnnotatedElement>of(type), Stream.of(type.getDeclaredMethods())
-          .filter(method -> method.getAnnotationsByType(Applies.class).length > 0))
+    public static Optional<AnnotatedElement> declaring(@NonNull Class<?> loaded, @NonNull Element element) {
+      if (element instanceof Type) {
+        return Optional.of(loaded);
+      }
+      if (!(element instanceof Method method)) {
+        return Optional.empty();
+      }
+      java.util.List<String> arguments = method.arguments().stream()
+          .map(argument -> argument.qualified().replaceAll("<.*>", ""))
           .toList();
-    }
-
-    /**
-     * Names what declares {@code @Applies} as a refusal names it.
-     *
-     * @param type    the declared type
-     * @param element the type, or a method of it, as loaded
-     * @return the type's name, or the method's within it
-     */
-    public static String named(@NonNull Declaration.Type type, @NonNull AnnotatedElement element) {
-      return element instanceof Method method
-          ? String.format("%s.%s", type.display(), method.getName())
-          : type.display();
+      return Stream.of(loaded.getDeclaredMethods())
+          .filter(each -> each.getName().equals(method.name()) && Stream.of(each.getParameterTypes())
+              .map(Class::getCanonicalName)
+              .toList()
+              .equals(arguments))
+          .<AnnotatedElement>map(each -> each)
+          .findFirst();
     }
 
     /**
@@ -316,7 +416,9 @@ public @interface Applies {
      *         one
      */
     public static Optional<Class<? extends Version<?>>> lineAround(@NonNull AnnotatedElement element) {
-      Class<?> declaring = element instanceof Method method ? method.getDeclaringClass() : (Class<?>) element;
+      Class<?> declaring = element instanceof java.lang.reflect.Method method
+          ? method.getDeclaringClass()
+          : (Class<?>) element;
       return Stream.<Class<?>>iterate(declaring, Objects::nonNull, Class::getEnclosingClass)
           .map(each -> each.getAnnotation(Catalog.class))
           .filter(Objects::nonNull)
@@ -452,24 +554,20 @@ public @interface Applies {
   /**
    * {@code @Applies} says something where it sits: on a type, about a shape
    * within it, or about a registered type; on a method, about a moment.
-   *
-   * @param type    the declared type
-   * @param element the type, or a method of it, carrying {@code @Applies}
-   * @param layout  the type's layout
    */
-  record SaysSomething(@NonNull Declaration.Type type, @NonNull Declaration.Element element, @NonNull Layout layout)
-      implements Rule {
+  record SaysSomething() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      if (element instanceof Declaration.Type) {
-        return type.applies().isEmpty() || type.has(Registered.class) || layout.laid()
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (element instanceof Type type) {
+        return Applies.Region.written(type).isEmpty() || type.has(Registered.class) || Layout.of(type).laid()
             ? Optional.empty()
             : Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(), "Applies",
                 "nothing within it is a shape"));
       }
-      return element instanceof Declaration.Method method && !method.applies().isEmpty() && !method.moment()
-              ? Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(method), "Applies",
+      return element instanceof Method method && !Applies.Region.written(method).isEmpty()
+          && method.marked(Hook.class).isEmpty() && method.marked(Verb.class).isEmpty()
+              ? Optional.of(Reason.Declaration.redundant(SaysSomething.class, method.display(), "Applies",
                   "it is no moment, such as @Start"))
               : Optional.empty();
     }
@@ -478,21 +576,20 @@ public @interface Applies {
   /**
    * An {@code @Applies} bounding versions has a line to read them in: a
    * {@code @Catalog} on its declaration or a type around it.
-   *
-   * @param type    the declared type
-   * @param element the type, or a method of it, carrying {@code @Applies}
    */
-  record BoundsHaveCatalog(@NonNull Declaration.Type type, @NonNull Declaration.Element element) implements Rule {
+  record BoundsHaveCatalog() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      return element.applies().stream().anyMatch(BoundsHaveCatalog::bounded) && !cataloguedAround(type)
-          ? Optional.of(Reason.Declaration.of(BoundsHaveCatalog.class, element instanceof Declaration.Type
-              ? type.display()
-              : type.display(element),
-              "%s's @Applies bounds versions, but nothing names the line they're read in.")
-              .withFix(new Fix.Add("@Catalog", "with the line's version type to it, or to a type around it")))
-          : Optional.empty();
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      Optional<Type> declaring = element instanceof Type type
+          ? Optional.of(type)
+          : element.parent().filter(Type.class::isInstance).map(Type.class::cast);
+      return Applies.Region.written(element).stream().anyMatch(BoundsHaveCatalog::bounded)
+          && declaring.filter(BoundsHaveCatalog::cataloguedAround).isEmpty()
+              ? Optional.of(Reason.Declaration.of(BoundsHaveCatalog.class, element.display(),
+                  "%s's @Applies bounds versions, but nothing names the line they're read in.")
+                  .withFix(new Fix.Add("@Catalog", "with the line's version type to it, or to a type around it")))
+              : Optional.empty();
     }
 
     /**
@@ -501,7 +598,7 @@ public @interface Applies {
      * @param written its values
      * @return true when it names a bound other than {@link Applies#ANY}
      */
-    private static boolean bounded(Declaration.Values written) {
+    private static boolean bounded(Values written) {
       return Stream.of("since", "before")
           .flatMap(key -> written.string(key).stream())
           .anyMatch(bound -> !bound.equals(ANY));
@@ -513,34 +610,37 @@ public @interface Applies {
      * @param type the type
      * @return true when one does
      */
-    private static boolean cataloguedAround(Declaration.Type type) {
-      return type.has(Catalog.class) || type.enclosing().filter(BoundsHaveCatalog::cataloguedAround).isPresent();
+    private static boolean cataloguedAround(Type type) {
+      return type.has(Catalog.class) || type.outer().filter(BoundsHaveCatalog::cataloguedAround).isPresent();
     }
   }
 
   /**
    * Each distribution an {@code @Applies} names is one a module registers.
    *
-   * @param type     the declared type
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
-  record NamesRegisteredDistributions(@NonNull Declaration.Type type, @NonNull Class<?> loaded,
-      @NonNull Registry registry) implements Rule {
+  record NamesRegisteredDistributions(@NonNull Class<?> loaded, @NonNull Registry registry)
+      implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      for (AnnotatedElement element : Region.declaring(loaded)) {
-        Optional<String> unknown = Stream.of(element.getAnnotationsByType(Applies.class))
-            .flatMap(applies -> Stream.of(applies.to()))
-            .filter(distribution -> !distribution.equals(ANY)
-                && registry.named(Identity.<Distribution>parse(distribution), Distribution.class).isEmpty())
-            .findFirst();
-        if (unknown.isPresent()) {
-          return Optional.of(Reason.Declaration.of(NamesRegisteredDistributions.class, Region.named(type, element),
-              "%s applies to %s, which no loaded module registers.", unknown.get())
-              .withFix(new Fix.Help("Name a registered distribution, or register one by that identifier.")));
-        }
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      Optional<AnnotatedElement> found = Region.declaring(loaded, element);
+      if (found.isEmpty()) {
+        return Optional.empty();
+      }
+      AnnotatedElement declaring = found.get();
+      Optional<String> unknown = Stream.of(declaring.getAnnotationsByType(Applies.class))
+          .flatMap(applies -> Stream.of(applies.to()))
+          .filter(distribution -> !distribution.equals(ANY)
+              && Registered.Id.named(registry, Identity.<Distribution>parse(distribution), Distribution.class)
+                  .isEmpty())
+          .findFirst();
+      if (unknown.isPresent()) {
+        return Optional.of(Reason.Declaration.of(NamesRegisteredDistributions.class, element.display(),
+            "%s applies to %s, which no loaded module registers.", unknown.get())
+            .withFix(new Fix.Help("Name a registered distribution, or register one by that identifier.")));
       }
       return Optional.empty();
     }
@@ -550,30 +650,32 @@ public @interface Applies {
    * An {@code @Applies} bounding versions names only distributions reading
    * the line its bounds are read in.
    *
-   * @param type     the declared type
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
   @Require(NamesRegisteredDistributions.class)
-  record DistributionsReadBoundsLine(@NonNull Declaration.Type type, @NonNull Class<?> loaded,
-      @NonNull Registry registry) implements Rule {
+  record DistributionsReadBoundsLine(@NonNull Class<?> loaded, @NonNull Registry registry)
+      implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      for (AnnotatedElement element : Region.declaring(loaded)) {
-        Optional<Class<? extends Version<?>>> line = Region.lineAround(element);
-        for (Region region : line.isPresent() ? Region.read(element) : Set.<Region>of()) {
-          Set<String> strangers = region.bounds().equals(Region.Bounds.EVERY)
-              ? Set.of()
-              : region.distributions().stream()
-                  .filter(distribution -> !registry.line(Identity.parse(distribution)).equals(line))
-                  .collect(Collectors.toSet());
-          if (!strangers.isEmpty()) {
-            return Optional.of(Reason.Declaration.of(DistributionsReadBoundsLine.class, Region.named(type, element),
-                "%s bounds versions in %s, but %s read theirs in another line.", line.get().getSimpleName(),
-                strangers.stream().sorted().collect(Collectors.joining(", ")))
-                .withFix(new Fix.Help("Give each line its own declaration.")));
-          }
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      Optional<AnnotatedElement> found = Region.declaring(loaded, element);
+      if (found.isEmpty()) {
+        return Optional.empty();
+      }
+      AnnotatedElement declaring = found.get();
+      Optional<Class<? extends Version<?>>> line = Region.lineAround(declaring);
+      for (Region region : line.isPresent() ? Region.read(declaring) : Set.<Region>of()) {
+        Set<String> strangers = region.bounds().equals(Region.Bounds.EVERY)
+            ? Set.of()
+            : region.distributions().stream()
+                .filter(distribution -> !Catalog.Line.line(registry, Identity.parse(distribution)).equals(line))
+                .collect(Collectors.toSet());
+        if (!strangers.isEmpty()) {
+          return Optional.of(Reason.Declaration.of(DistributionsReadBoundsLine.class, element.display(),
+              "%s bounds versions in %s, but %s read theirs in another line.", line.get().getSimpleName(),
+              strangers.stream().sorted().collect(Collectors.joining(", ")))
+              .withFix(new Fix.Help("Give each line its own declaration.")));
         }
       }
       return Optional.empty();
@@ -583,31 +685,33 @@ public @interface Applies {
   /**
    * Each bound of an {@code @Applies} is a version its line reads.
    *
-   * @param type     the declared type
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
   @Require(DistributionsReadBoundsLine.class)
-  record BoundsAreVersions(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
-      implements Rule {
+  record BoundsAreVersions(@NonNull Class<?> loaded, @NonNull Registry registry)
+      implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      for (AnnotatedElement element : Region.declaring(loaded)) {
-        Optional<Class<? extends Version<?>>> line = Region.lineAround(element);
-        for (Region region : line.isPresent() ? Region.read(element) : Set.<Region>of()) {
-          for (Map.Entry<String, Optional<String>> bound : java.util.List.of(Map.entry("since",
-              region.bounds().since()), Map.entry("before", region.bounds().before()))) {
-            if (bound.getValue().isEmpty()) {
-              continue;
-            }
-            try {
-              Version.read(line.get(), bound.getValue().get());
-            } catch (IllegalArgumentException exception) {
-              return Optional.of(Reason.Declaration.of(BoundsAreVersions.class, Region.named(type, element),
-                  "%1$s's @Applies(%3$s = \"%2$s\") isn't a version %4$s reads: %5$s", bound.getValue().get(),
-                  bound.getKey(), line.get().getSimpleName(), exception.getMessage()));
-            }
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      Optional<AnnotatedElement> found = Region.declaring(loaded, element);
+      if (found.isEmpty()) {
+        return Optional.empty();
+      }
+      AnnotatedElement declaring = found.get();
+      Optional<Class<? extends Version<?>>> line = Region.lineAround(declaring);
+      for (Region region : line.isPresent() ? Region.read(declaring) : Set.<Region>of()) {
+        for (Map.Entry<String, Optional<String>> bound : java.util.List.of(Map.entry("since",
+            region.bounds().since()), Map.entry("before", region.bounds().before()))) {
+          if (bound.getValue().isEmpty()) {
+            continue;
+          }
+          try {
+            Version.read(line.get(), bound.getValue().get());
+          } catch (IllegalArgumentException exception) {
+            return Optional.of(Reason.Declaration.of(BoundsAreVersions.class, element.display(),
+                "%1$s's @Applies(%3$s = \"%2$s\") isn't a version %4$s reads: %5$s", bound.getValue().get(),
+                bound.getKey(), line.get().getSimpleName(), exception.getMessage()));
           }
         }
       }
@@ -619,29 +723,31 @@ public @interface Applies {
    * An {@code @Applies} bounding versions on both sides applies to some
    * version: its first comes before its last.
    *
-   * @param type     the declared type
    * @param loaded   the type, as loaded
    * @param registry the registry, read
    */
   @Require(BoundsAreVersions.class)
-  record RangeNotEmpty(@NonNull Declaration.Type type, @NonNull Class<?> loaded, @NonNull Registry registry)
-      implements Rule {
+  record RangeNotEmpty(@NonNull Class<?> loaded, @NonNull Registry registry)
+      implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      for (AnnotatedElement element : Region.declaring(loaded)) {
-        Optional<Class<? extends Version<?>>> line = Region.lineAround(element);
-        for (Region region : line.isPresent() ? Region.read(element) : Set.<Region>of()) {
-          Optional<String> since = region.bounds().since();
-          Optional<String> before = region.bounds().before();
-          if (since.isPresent() && before.isPresent()
-              && Version.read(line.get(), since.get()).order(Version.read(line.get(), before.get())) >= 0) {
-            return Optional.of(Reason.Declaration.of(RangeNotEmpty.class, Region.named(type, element),
-                """
-                    %1$s's @Applies(since = "%2$s", before = "%3$s") applies to no version, since %2$s doesn't \
-                    come before %3$s.""", since.get(), before.get())
-                .withFix(new Fix.Help("Swap them, or widen the range.")));
-          }
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      Optional<AnnotatedElement> found = Region.declaring(loaded, element);
+      if (found.isEmpty()) {
+        return Optional.empty();
+      }
+      AnnotatedElement declaring = found.get();
+      Optional<Class<? extends Version<?>>> line = Region.lineAround(declaring);
+      for (Region region : line.isPresent() ? Region.read(declaring) : Set.<Region>of()) {
+        Optional<String> since = region.bounds().since();
+        Optional<String> before = region.bounds().before();
+        if (since.isPresent() && before.isPresent()
+            && Version.read(line.get(), since.get()).order(Version.read(line.get(), before.get())) >= 0) {
+          return Optional.of(Reason.Declaration.of(RangeNotEmpty.class, element.display(),
+              """
+                  %1$s's @Applies(since = "%2$s", before = "%3$s") applies to no version, since %2$s doesn't \
+                  come before %3$s.""", since.get(), before.get())
+              .withFix(new Fix.Help("Swap them, or widen the range.")));
         }
       }
       return Optional.empty();

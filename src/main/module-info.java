@@ -8,6 +8,10 @@
  * <p>
  * The packages divide the SDK by concern:
  * <ul>
+ * <li>{@link cat.tabbie.sdk.code}: code as tabbie reads it, alike while a
+ * module compiles and once it loads</li>
+ * <li>{@link cat.tabbie.sdk.rule}: rules, which annotations and types name
+ * to declare their parts of processing, and the walk running them</li>
  * <li>{@link cat.tabbie.sdk.registry}: registration, and the registry reading
  * every module's distributions, content families and shapes, reading each
  * declaration and checking it by the SDK's rules</li>
@@ -46,7 +50,7 @@
  * to have those declarations checked, and its registration index written,
  * while it compiles. It exports every package holding a registered type,
  * since the registry calls a distribution's catalog through it, and declares
- * nothing else for core to find it. The compiler the processors run
+ * nothing else for core to find it. The compiler the processor runs
  * in is needed only then; the registry reads the same annotations at run
  * time. The SDK registers nothing itself, so it has no index.
  *
@@ -62,6 +66,7 @@ module cat.tabbie.sdk {
   requires transitive tools.jackson.databind;
 
   exports cat.tabbie.sdk.catalog;
+  exports cat.tabbie.sdk.code;
   exports cat.tabbie.sdk.content;
   exports cat.tabbie.sdk.dialogue;
   exports cat.tabbie.sdk.distribution;
@@ -72,6 +77,7 @@ module cat.tabbie.sdk {
   exports cat.tabbie.sdk.platform;
   exports cat.tabbie.sdk.registry;
   exports cat.tabbie.sdk.revision;
+  exports cat.tabbie.sdk.rule;
   exports cat.tabbie.sdk.shape;
   exports cat.tabbie.sdk.target;
   exports cat.tabbie.sdk.tree;

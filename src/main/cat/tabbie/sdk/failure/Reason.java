@@ -6,7 +6,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.form.Form;
-import cat.tabbie.sdk.registry.Rule;
+import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.tree.Address;
 import cat.tabbie.sdk.tree.Describe;
 import cat.tabbie.sdk.tree.Shape;

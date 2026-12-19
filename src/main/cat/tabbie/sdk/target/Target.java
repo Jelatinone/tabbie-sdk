@@ -3,8 +3,10 @@ package cat.tabbie.sdk.target;
 import java.util.Arrays;
 import java.util.Locale;
 
+import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registry;
 import lombok.NonNull;
 
@@ -63,10 +65,10 @@ public record Target(
           "%s is not target text, such as acme:modded/2.4.1/server.", canonical));
     }
     Identity<Distribution> distribution = Identity.parse(parts[0]);
-    if (registry.named(distribution, Distribution.class).isEmpty()) {
+    if (Registered.Id.named(registry, distribution, Distribution.class).isEmpty()) {
       throw new IllegalArgumentException(String.format("No module registers the distribution %s.", distribution));
     }
-    Version<?> version = registry.version(distribution, parts[1])
+    Version<?> version = Catalog.Line.version(registry, distribution, parts[1])
         .orElseThrow(() -> new IllegalArgumentException(String.format(
             "%s reads no line of versions, so it has no version %s.", distribution, parts[1])));
     Environment environment = Arrays.stream(Environment.values())
@@ -74,7 +76,7 @@ public record Target(
         .findFirst()
         .orElseThrow(() -> new IllegalArgumentException(String.format(
             "%s is not an environment, such as server or client.", parts[2])));
-    if (!registry.environments(distribution).contains(environment)) {
+    if (!Applies.Region.environments(registry, distribution).contains(environment)) {
       throw new IllegalArgumentException(String.format("%s doesn't run as a %s.", distribution, parts[2]));
     }
     Target target = new Target(distribution, version, environment);

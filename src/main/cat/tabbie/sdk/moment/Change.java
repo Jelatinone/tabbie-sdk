@@ -12,13 +12,16 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Parameter;
-import cat.tabbie.sdk.registry.Declaration;
-import cat.tabbie.sdk.registry.Require;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.rule.Require;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import lombok.NonNull;
 
 /**
@@ -156,14 +159,14 @@ public interface Change<Value> {
   /**
    * The parameter a change method names, when it names one, is one its type
    * declares or inherits.
-   *
-   * @param type   the declared type
-   * @param method the change method
    */
-  record WatchesKnownParameter(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  record WatchesKnownParameter() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+        return Optional.empty();
+      }
       return watches(method)
           .filter(key -> watched(type, key).isEmpty())
           .map(key -> Reason.Declaration.of(WatchesKnownParameter.class, type.display(method),
@@ -176,15 +179,15 @@ public interface Change<Value> {
    * A change method naming a parameter is a void default method taking one
    * change of its parameter's type; one naming none takes no change, since
    * it has none to be handed.
-   *
-   * @param type   the declared type
-   * @param method the change method
    */
   @Require(WatchesKnownParameter.class)
-  record TakesItsChange(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  record TakesItsChange() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+        return Optional.empty();
+      }
       if (watches(method).isEmpty()) {
         return method.arguments().stream().anyMatch(argument -> argument.is(Change.class))
             ? Optional.of(Reason.Declaration.of(TakesItsChange.class, type.display(method),
@@ -194,7 +197,7 @@ public interface Change<Value> {
       }
       return watches(method).flatMap(key -> watched(type, key)).flatMap(watched -> {
         String value = watched.type().boxed();
-        List<Declaration.Use> arguments = method.arguments();
+        List<Use> arguments = method.arguments();
         boolean fits = method.defaulted() && method.returns().is(void.class) && arguments.size() == 1
             && arguments.getFirst().is(Change.class) && arguments.getFirst().arguments().size() == 1
             && arguments.getFirst().arguments().getFirst().qualified().equals(value);
@@ -213,7 +216,7 @@ public interface Change<Value> {
    * @param method the change method
    * @return the key, or empty when it names none
    */
-  private static Optional<String> watches(Declaration.Method method) {
+  private static Optional<String> watches(Method method) {
     return method.annotation(After.class)
         .flatMap(written -> written.string("value"))
         .filter(key -> !key.isEmpty());
@@ -226,7 +229,7 @@ public interface Change<Value> {
    * @param key  the key
    * @return the parameter, or empty when none has that key
    */
-  private static Optional<Parameter.Declared> watched(Declaration.Type type, String key) {
+  private static Optional<Parameter.Declared> watched(Type type, String key) {
     return Stream.concat(Parameter.Declared.declaredOn(type).stream(), Parameter.Declared.inheritedBy(type).stream())
         .filter(parameter -> parameter.key().equals(key))
         .findFirst();

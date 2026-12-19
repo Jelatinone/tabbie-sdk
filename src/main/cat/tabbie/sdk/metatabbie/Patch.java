@@ -1,12 +1,15 @@
 package cat.tabbie.sdk.metatabbie;
 
+import java.util.List;
 import java.util.Optional;
 
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
-import cat.tabbie.sdk.registry.Declaration;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import lombok.NonNull;
 
 /**
@@ -41,6 +44,28 @@ import lombok.NonNull;
 public interface Patch {
 
   /**
+   * Whether a type refers to one of the patches a Cat holds: its type is a
+   * patch, kept as that one's name.
+   *
+   * @param use the type, as written
+   * @return true when it is
+   */
+  static boolean reference(@NonNull Use use) {
+    return use.type().filter(each -> each.is(Patch.class) && !each.isExactly(Patch.class)).isPresent();
+  }
+
+  /**
+   * Whether a type refers to patches a Cat holds: a patch, or a list of one.
+   *
+   * @param use the type, as written
+   * @return true when it does
+   */
+  static boolean references(@NonNull Use use) {
+    return reference(use) || use.is(List.class) && use.arguments().size() == 1
+        && reference(use.arguments().getFirst());
+  }
+
+  /**
    * Returns the name the Cat knows this one by: its folder's name, for a
    * patch a folder shape reads. Core implements it.
    *
@@ -64,14 +89,15 @@ public interface Patch {
   /**
    * A patch is an interface, never instantiated, since tabbie answers for
    * each one a Cat holds.
-   *
-   * @param type the declared type
    */
-  record IsInterface(@NonNull Declaration.Type type) implements Rule {
+  record IsInterface() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      return type.interfaced()
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      return (type instanceof Type.Interface || type instanceof Type.Annotation)
           ? Optional.empty()
           : Optional.of(Reason.Declaration.of(IsInterface.class, type.display(),
               "%s is a patch, so it is an interface, never instantiated.")

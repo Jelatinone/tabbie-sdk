@@ -13,14 +13,16 @@ import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Patch;
-import cat.tabbie.sdk.registry.Declaration;
-import cat.tabbie.sdk.registry.Require;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.rule.Require;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import cat.tabbie.sdk.tree.Node;
 import cat.tabbie.sdk.tree.Source;
 import lombok.NonNull;
@@ -43,7 +45,7 @@ import lombok.NonNull;
  * a path where it moves, and bare where it stays.
  *
  * <p>
- * The SDK's {@link cat.tabbie.sdk.registry.Rule rules} check every shape, when
+ * The SDK's {@link cat.tabbie.sdk.rule.Rule rules} check every shape, when
  * a module compiles and again when the registry loads it, with the same
  * messages.
  */
@@ -277,14 +279,15 @@ public @interface Shaped {
   /**
    * A redefinition says so: a shape extending another that has a path
    * carries {@code @Shaped}, bare where it stays, with a path where it moves.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
-  record RedefinitionSaysShaped(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record RedefinitionSaysShaped() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       return layout.redefines().stream()
           .findFirst()
           .filter(redefined -> !type.has(Shaped.class))
@@ -298,14 +301,15 @@ public @interface Shaped {
   /**
    * A bare {@code @Shaped}, which marks a redefinition, sits only on a shape
    * that redefines one.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
-  record BareOnlyOnRedefinition(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record BareOnlyOnRedefinition() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       return layout.redefines().isEmpty() && type.has(Shaped.class) && layout.written().isEmpty()
           && layout.kind().isPresent()
               ? Optional.of(Reason.Declaration.of(BareOnlyOnRedefinition.class, type.display(),
@@ -318,15 +322,16 @@ public @interface Shaped {
   /**
    * A shape that redefines none writes its own path, so its name never
    * follows the type's.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require(BareOnlyOnRedefinition.class)
-  record DefinitionHasPath(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record DefinitionHasPath() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       return layout.kind()
           .filter(kind -> layout.redefines().isEmpty() && layout.written().isEmpty()
               && !Layout.Kind.declares(type.qualified()))
@@ -338,18 +343,20 @@ public @interface Shaped {
 
   /**
    * A redefinition changes something about the shape it redefines.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
-  record RedefinitionChangesSomething(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record RedefinitionChangesSomething() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       return layout.redefines().stream()
           .findFirst()
           .filter(redefined -> type.has(Shaped.class) && layout.written().isEmpty()
-              && type.annotations().size() == 1 && type.empty())
+              && type.annotations().size() == 1
+          && type.methods().isEmpty() && type.fields().isEmpty() && type.nested().isEmpty())
           .map(redefined -> Reason.Declaration.of(RedefinitionChangesSomething.class, type.display(),
               "%s redefines %s but changes nothing about it, so it says nothing.", redefined.type().display())
               .withFix(new Fix.Help("Give it a path, tracking or an install, or remove it.")));
@@ -358,14 +365,15 @@ public @interface Shaped {
 
   /**
    * A path names each folder in between, since 1.0 has no {@code ...}.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
-  record PathNamesEachFolder(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record PathNamesEachFolder() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       return odd(layout.written())
           .filter("..."::equals)
           .map(odd -> Reason.Declaration.of(PathNamesEachFolder.class, type.display(),
@@ -391,14 +399,15 @@ public @interface Shaped {
 
   /**
    * A path stays inside where it's declared: each part one plain name.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
-  record PathStaysInside(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record PathStaysInside() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       return PathNamesEachFolder.odd(layout.written())
           .filter(odd -> !odd.equals("..."))
           .map(odd -> Reason.Declaration.of(PathStaysInside.class, type.display(), "%s's path \"%s\" has \"%s\".",
@@ -410,12 +419,9 @@ public @interface Shaped {
   /**
    * A path's only placeholders are {@value Shaped#NAME} and those of the Coat
    * kinds whose patches the shape's owner holds, such as {@code {world}}.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require({PathNamesEachFolder.class, PathStaysInside.class})
-  record PlaceholdersKnown(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record PlaceholdersKnown() implements Rule.Compile.Check {
 
     /**
      * What looks like a placeholder: a format such as {@code %s}, or a word
@@ -424,7 +430,11 @@ public @interface Shaped {
     private static final Pattern PLACEHOLDER = Pattern.compile("%.?|\\{[^}/]*}?|}");
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       String joined = String.join("/", layout.written());
       List<String> known = Layout.worn(type).stream().map(Layout::placeholder).toList();
       Matcher found = PLACEHOLDER.matcher(joined);
@@ -446,15 +456,16 @@ public @interface Shaped {
   /**
    * A patch's part given a path of its own names the patch with its Coat
    * kind's placeholder, so it is still one per patch.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require(PlaceholdersKnown.class)
-  record MovedPartNamesPatch(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record MovedPartNamesPatch() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       boolean named = layout.patching() == Layout.Patching.NODE || layout.patching() == Layout.Patching.LIST;
       return layout.redefines().stream()
           .findFirst()
@@ -469,16 +480,17 @@ public @interface Shaped {
 
   /**
    * What a shape reads is a form or a patch.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
-  record ReadsFormOrPatch(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record ReadsFormOrPatch() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       return layout.reads()
-          .flatMap(Declaration.Use::type)
+          .flatMap(Use::type)
           .filter(read -> !read.is(Form.class) && !read.is(Patch.class))
           .map(read -> Reason.Declaration.of(ReadsFormOrPatch.class, type.display(),
               "%s reads %s, which is neither a form nor a patch.", read.display())
@@ -488,17 +500,18 @@ public @interface Shaped {
 
   /**
    * Only a folder reads a patch, since each one is a folder.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require(ReadsFormOrPatch.class)
-  record PatchReadByFolder(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record PatchReadByFolder() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       return layout.reads()
-          .flatMap(Declaration.Use::type)
+          .flatMap(Use::type)
           .filter(read -> read.is(Patch.class) && layout.kind().filter(kind -> !kind.folder()).isPresent())
           .map(read -> Reason.Declaration.of(PatchReadByFolder.class, type.display(),
               "%s reads %s, a patch, but it's a file, and each patch is a folder.", read.name())
@@ -510,19 +523,20 @@ public @interface Shaped {
   /**
    * A shape makes itself one per patch only outside that patch: inside it,
    * or inside a shape one per patch of it, it is part of each one already.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require({MovedPartNamesPatch.class, PatchReadByFolder.class})
-  record PatchNotNested(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record PatchNotNested() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       boolean named = (layout.patching() == Layout.Patching.NODE || layout.patching() == Layout.Patching.LIST)
           && !layout.written().isEmpty();
       boolean each = layout.eachPatch() && layout.many();
-      Optional<Declaration.Type> kind = named || each ? layout.patch() : Optional.empty();
+      Optional<Type> kind = named || each ? layout.patch() : Optional.empty();
       return layout.within()
           .filter(around -> kind.isPresent() && kind(around).filter(same -> same.is(kind.get())).isPresent())
           .map(around -> Reason.Declaration.of(PatchNotNested.class, type.display(),
@@ -541,7 +555,7 @@ public @interface Shaped {
      * @param around the layout
      * @return the patch, or empty when it is none
      */
-    private static Optional<Declaration.Type> kind(Layout around) {
+    private static Optional<Type> kind(Layout around) {
       return around.type().is(Patch.class) && around.kind().isEmpty()
           ? Optional.of(around.type())
           : around.patch();
@@ -551,15 +565,16 @@ public @interface Shaped {
   /**
    * A list one per patch names the patch in a folder before its path's last
    * part, and each element with {@value Shaped#NAME} in the last.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require(PatchNotNested.class)
-  record ListPerPatchNamesPatchAndEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record ListPerPatchNamesPatchAndEach() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       List<String> written = layout.written();
       List<Layout.Segment> segments = layout.path().segments();
       Optional<String> patch = segments.stream().map(Layout.Segment::patch).flatMap(Optional::stream).findFirst();
@@ -582,12 +597,9 @@ public @interface Shaped {
 
   /**
    * A path holds each placeholder once at most, and each part one at most.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require(MovedPartNamesPatch.class)
-  record OnePlaceholderAtMost(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record OnePlaceholderAtMost() implements Rule.Compile.Check {
 
     /**
      * A placeholder: a word in braces.
@@ -595,7 +607,11 @@ public @interface Shaped {
     private static final Pattern WORD = Pattern.compile("\\{[^}/]+}");
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       List<Layout.Segment> segments = layout.path().segments();
       List<String> found = WORD.matcher(String.join("/", layout.written())).results()
           .map(MatchResult::group)
@@ -612,15 +628,16 @@ public @interface Shaped {
 
   /**
    * Only a path's last part takes {@value Shaped#NAME}.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require(MovedPartNamesPatch.class)
-  record PlaceholderInLastPart(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record PlaceholderInLastPart() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       List<String> written = layout.written();
       return written.size() > 1 && written.subList(0, written.size() - 1).stream().anyMatch(part -> part.contains(NAME))
           ? Optional.of(Reason.Declaration.of(PlaceholderInLastPart.class, type.display(),
@@ -635,15 +652,16 @@ public @interface Shaped {
    * A shape holding many names each in its path's last part, to tell them
    * apart, with {@value Shaped#NAME}: each patch's name, where each is a
    * patch.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require(MovedPartNamesPatch.class)
-  record ManyNamesEach(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record ManyNamesEach() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       boolean perPatch = layout.path().segments().stream().anyMatch(each -> each.patch().isPresent());
       if (layout.written().isEmpty() || perPatch || !layout.many()) {
         return Optional.empty();
@@ -659,15 +677,16 @@ public @interface Shaped {
 
   /**
    * A file is named without the extension its form adds.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require(MovedPartNamesPatch.class)
-  record NameLeavesOutExtension(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record NameLeavesOutExtension() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       List<String> extensions = layout.extensions();
       if (layout.written().isEmpty() || layout.form().isEmpty() || extensions.isEmpty()) {
         return Optional.empty();
@@ -690,15 +709,16 @@ public @interface Shaped {
 
   /**
    * A strict extension is one the shape's form reads.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
   @Require(MovedPartNamesPatch.class)
-  record ExtensionReadByForm(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record ExtensionReadByForm() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       List<String> extensions = layout.extensions();
       if (layout.written().isEmpty() || layout.form().isEmpty() || extensions.isEmpty()) {
         return Optional.empty();

@@ -4,108 +4,71 @@ import java.io.IOException;
 import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-import cat.tabbie.sdk.catalog.Addon;
-import cat.tabbie.sdk.catalog.Catalog;
-import cat.tabbie.sdk.catalog.Identity;
-import cat.tabbie.sdk.catalog.Product;
-import cat.tabbie.sdk.content.Artifact;
-import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
-import cat.tabbie.sdk.metatabbie.Metatabbie;
-import cat.tabbie.sdk.metatabbie.Patch;
-import cat.tabbie.sdk.shape.Layout;
-import cat.tabbie.sdk.target.Applies;
-import cat.tabbie.sdk.target.Compatibility;
-import cat.tabbie.sdk.target.Environment;
-import cat.tabbie.sdk.target.Target;
-import cat.tabbie.sdk.target.Version;
+import cat.tabbie.sdk.rule.Ruling;
 import lombok.AccessLevel;
 import lombok.NonNull;
 import lombok.experimental.FieldDefaults;
 
 /**
- * Everything tabbie knows of, read from every {@link Registration}: the types
- * each loaded module registers, by identifier, the versions each distribution
- * reads, and every registered type's declarations and the records they keep. A
- * registry is read once, when core loads its modules, and never changes.
+ * Everything tabbie knows of, read from every {@link Registration}: every
+ * type each loaded module lists, and every type nested in each, as read, and
+ * every name the modules claim for them. A registry is read once, when core
+ * loads its modules, and never changes.
  *
  * <p>
- * Every registered type is named by its identifier, and is whatever it
- * extends: a {@link Distribution}, a {@link Patch}, a content
- * {@link Artifact family}, or anything else a module registers. A
- * distribution goes by its identifier and by that of every registered type it
- * extends, as {@link Applies} names them. Its environments are those of the
- * nearest type-level {@code @Applies} up what it extends that names any, and
- * its versions are read by the line the nearest {@link Catalog} names.
- *
- * <p>
- * Each registered type, and every type nested in it, is read as a
- * {@link Declaration} and checked by the SDK's {@link Rule rules}, as the
- * processor checks it while the module compiles. The processor writes the
- * index a module is found by, so every module met them once; they run again
- * because the SDK a module runs against may not be the one it compiled
- * against. The shapes say where each family's content goes, so the registry
- * answers which families {@link #supports(Identity, Environment, Class)
- * install} where, and {@link #check(Product.Build) checks} a release has a
- * shape taking what it holds.
+ * Each listed type, and every type nested in it, is read as a {@link Type}
+ * and checked by its compile rules, as the processor checks it while the
+ * module compiles. The processor writes the index a module is found by, so
+ * every module met them once; they run again because the SDK a module runs
+ * against may not be the one it compiled against. Then the runtime rules
+ * declaring a {@link Claim} run, handed each type as loaded: a registered
+ * type's identifier, a {@code @Catalog}'s line, a record's key. What each
+ * claim means, and how it is looked up, is its own; the registry holds them.
+ * Last, the runtime rules needing the registry itself run.
  *
  * <p>
  * A module is read whole or not at all. One whose index can't be read, whose
- * types break a rule, or that claims a type, an identifier or a record's key
- * another module claims too, is {@link #refused() refused} with every reason,
+ * types break a rule, or that claims a type, or a name another module claims
+ * among claims of one kind, is {@link #refused() refused} with every reason,
  * every claimant of a name alike, and the others load without it. Leaving one
  * out can leave another naming a distribution no loaded module registers,
  * which refuses that one too, until none is.
  *
  * @param registrations registrations, in the order they were found, those
  *                      refused left out
- * @param named         every registered type, by the identifier it names
- * @param lines         the line each registered type declaring a
- *                      {@link Catalog} names, by that type
- * @param declarations  every registered type and every type nested in it,
- *                      as read, by type
- * @param records       every record Tabbie keeps, by its key
+ * @param declarations  every listed type and every type nested in it, as
+ *                      read, by type
+ * @param claims        every name the modules claim, in the order they were
+ *                      read
  * @param refused       each module refused, by its origin, with every reason
  *                      it was refused for
  */
 public record Registry(
     @NonNull List<Registration> registrations,
-    @NonNull Map<Identity<?>, Class<?>> named,
-    @NonNull Map<Class<?>, Class<? extends Version<?>>> lines,
-    @NonNull Map<Class<?>, Declaration> declarations,
-    @NonNull Map<String, Declaration> records,
+    @NonNull Map<Class<?>, Type> declarations,
+    @NonNull List<Claim> claims,
     @NonNull Map<String, List<Reason>> refused) {
 
   /**
-   * Copies the registrations, the registered types, the lines, the
-   * declarations, the records and the refusals, keeping the registered types
-   * in the order they were read.
+   * Copies the registrations, the declarations, the claims and the refusals.
    */
   public Registry {
     registrations = List.copyOf(registrations);
-    named = Collections.unmodifiableMap(new LinkedHashMap<>(named));
-    lines = Map.copyOf(lines);
     declarations = Map.copyOf(declarations);
-    records = Map.copyOf(records);
+    claims = List.copyOf(claims);
     refused = Map.copyOf(refused);
   }
 
@@ -218,366 +181,66 @@ public record Registry(
   }
 
   /**
-   * Finds the type registered by an identifier, read as a kind.
+   * Returns the claims of one kind, as the owner of that kind looks them up.
    *
-   * @param <Kind> the kind
-   * @param id     the identifier
-   * @param kind   the kind it is read as, such as {@code Distribution.class}
-   * @return its type, or empty when none is registered by it, or it isn't of
-   *         that kind
+   * @param <Claimed> the kind
+   * @param kind      the kind, such as {@code Registered.Id.class}
+   * @return the claims of that kind, in the order they were read, empty when
+   *         none is
    */
-  public <Kind> Optional<Class<? extends Kind>> named(@NonNull Identity<Kind> id, @NonNull Class<Kind> kind) {
-    return Optional.ofNullable(named.get(id))
-        .filter(kind::isAssignableFrom)
-        .map(type -> type.asSubclass(kind));
+  public <Claimed extends Claim> List<Claimed> claimed(@NonNull Class<Claimed> kind) {
+    return claims.stream().filter(kind::isInstance).map(kind::cast).toList();
   }
 
   /**
-   * Lists every type registered as a kind, by identifier.
-   *
-   * @param <Kind> the kind
-   * @param kind   the kind, such as {@code Distribution.class}
-   * @return the types of that kind, by identifier, in the order they were
-   *         read, empty when none is registered
-   */
-  public <Kind> Map<Identity<Kind>, Class<? extends Kind>> named(@NonNull Class<Kind> kind) {
-    Map<Identity<Kind>, Class<? extends Kind>> found = new LinkedHashMap<>();
-    named.forEach((id, type) -> {
-      if (kind.isAssignableFrom(type)) {
-        found.put(Identity.parse(id.canonical()), type.asSubclass(kind));
-      }
-    });
-    return Collections.unmodifiableMap(found);
-  }
-
-  /**
-   * Finds the identifier a type is registered by.
-   *
-   * @param type the type
-   * @return its identifier, or empty when it is not registered
-   */
-  public Optional<Identity<?>> id(@NonNull Class<?> type) {
-    return named.entrySet().stream()
-        .filter(entry -> entry.getValue().equals(type))
-        .<Identity<?>>map(Map.Entry::getKey)
-        .findFirst();
-  }
-
-  /**
-   * Returns every name a distribution goes by: its identifier and the
-   * identifier of every registered type it extends, as the text
-   * {@link Applies} names them by.
-   *
-   * @param id the distribution's identifier
-   * @return its names, empty when none is registered by it
-   */
-  public Set<String> names(@NonNull Identity<Distribution> id) {
-    return named(id, Distribution.class)
-        .map(type -> levels(type).stream()
-            .flatMap(List::stream)
-            .map(this::id)
-            .flatMap(Optional::stream)
-            .map(Identity::canonical)
-            .collect(Collectors.toUnmodifiableSet()))
-        .orElse(Set.of());
-  }
-
-  /**
-   * Returns the environments a distribution runs in: those of the nearest
-   * type-level {@link Applies} up what it extends that names any, or every
-   * environment.
-   *
-   * @param id the distribution's identifier
-   * @return its environments, empty when none is registered by it
-   */
-  public Set<Environment> environments(@NonNull Identity<Distribution> id) {
-    return named(id, Distribution.class)
-        .map(type -> nearest(type, declarer -> Stream.of(declarer.getDeclaredAnnotationsByType(Applies.class))
-            .anyMatch(applies -> applies.environments().length > 0))
-            .<Set<Environment>>map(declarer -> Stream.of(declarer.getDeclaredAnnotationsByType(Applies.class))
-                .flatMap(applies -> Stream.of(applies.environments()))
-                .collect(Collectors.toCollection(() -> EnumSet.noneOf(Environment.class))))
-            .orElseGet(() -> EnumSet.allOf(Environment.class)))
-        .map(Set::copyOf)
-        .orElse(Set.of());
-  }
-
-  /**
-   * Finds the type whose {@link Catalog} a distribution reads: the nearest
-   * declaring one up what it extends.
-   *
-   * @param id the distribution's identifier
-   * @return the declaring type, or empty when the distribution reads none or
-   *         none is registered by it
-   */
-  public Optional<Class<?>> catalogued(@NonNull Identity<Distribution> id) {
-    return named(id, Distribution.class).flatMap(Registry::catalogued);
-  }
-
-  /**
-   * Returns the line a distribution's versions are read in.
-   *
-   * @param id the distribution's identifier
-   * @return its line's version type, empty when it reads none
-   */
-  public Optional<Class<? extends Version<?>>> line(@NonNull Identity<Distribution> id) {
-    return catalogued(id).map(lines::get);
-  }
-
-  /**
-   * Reads a version of a distribution in its line. Any id the line reads is
-   * a version, listed anywhere or not.
-   *
-   * @param id      the distribution's identifier
-   * @param version the version's id
-   * @return the version, or empty when the distribution reads no line
-   * @throws IllegalArgumentException when the line can't read the id, saying
-   *                                  why
-   */
-  public Optional<Version<?>> version(@NonNull Identity<Distribution> id, @NonNull String version) {
-    return line(id).map(line -> Version.read(line, version));
-  }
-
-  /**
-   * Whether a family's content installs on a distribution in an environment:
-   * whether one of its {@link cat.tabbie.sdk.moment.Install @Install} shapes,
-   * or the family itself, applies there, by the {@code @Applies} written on
-   * it and on each type it is nested in.
-   *
-   * @param distribution the distribution's identifier
-   * @param environment  the environment
-   * @param family       the family, a type of it, or a family it is a type of
-   * @return true when an install shape of the family applies there
-   */
-  public boolean supports(
-      @NonNull Identity<Distribution> distribution,
-      @NonNull Environment environment,
-      @NonNull Class<?> family) {
-    Set<String> names = names(distribution);
-    return declarations.entrySet().stream()
-        .filter(entry -> Layout.of(entry.getValue().type()).installed())
-        .filter(entry -> owner(entry.getKey())
-            .filter(owner -> owner.isAssignableFrom(family) || family.isAssignableFrom(owner))
-            .filter(Artifact.class::isAssignableFrom)
-            .isPresent())
-        .anyMatch(entry -> Applies.Region.read(entry.getKey()).stream()
-            .anyMatch(region -> region.appliesTo(names) && region.appliesTo(environment)));
-  }
-
-  /**
-   * Assesses an artifact on a target: unsupported where its family installs
-   * nowhere on the target's distribution and environment, and otherwise
-   * supported where it names the target.
-   *
-   * @param artifact the artifact
-   * @param target   the target
-   * @return the assessment
-   */
-  public Compatibility compatibility(@NonNull Artifact artifact, @NonNull Target target) {
-    if (!supports(target.distribution(), target.environment(), artifact.getClass())) {
-      return Compatibility.UNSUPPORTED;
-    }
-    return artifact.targets().stream().anyMatch(candidate -> candidate.match(target))
-        ? Compatibility.SUPPORTED
-        : Compatibility.UNKNOWN;
-  }
-
-  /**
-   * Assesses an add-on's build on a target: unsupported where any of its
-   * artifacts is, supported where every artifact is and the build names the
-   * target, and otherwise unknown.
-   *
-   * @param build  the add-on's build
-   * @param target the target
-   * @return the assessment
-   */
-  public Compatibility compatibility(@NonNull Addon.Build build, @NonNull Target target) {
-    Set<Compatibility> assessments = build.content().stream()
-        .map(artifact -> compatibility(artifact, target))
-        .collect(Collectors.toSet());
-    if (assessments.contains(Compatibility.UNSUPPORTED)) {
-      return Compatibility.UNSUPPORTED;
-    }
-    return build.targets().stream().anyMatch(candidate -> candidate.match(target))
-        && assessments.stream().allMatch(result -> result == Compatibility.SUPPORTED)
-            ? Compatibility.SUPPORTED
-            : Compatibility.UNKNOWN;
-  }
-
-  /**
-   * Checks a release has somewhere to go: an
-   * {@link cat.tabbie.sdk.moment.Install @Install} shape of its distribution,
-   * or of a distribution it extends, applying to the release's environment
-   * and to the version of one of its targets.
-   *
-   * @param build release to check
-   * @throws Violation with {@link Reason.Registry.Incomplete} when no such
-   *                   shape takes what the release holds
-   */
-  public void check(@NonNull Product.Build build) {
-    Set<String> names = names(build.distribution());
-    boolean installed = declarations.entrySet().stream()
-        .filter(entry -> Layout.of(entry.getValue().type()).installed())
-        .filter(entry -> owner(entry.getKey())
-            .flatMap(this::id)
-            .filter(owner -> names.contains(owner.canonical()))
-            .isPresent())
-        .anyMatch(entry -> Applies.Region.read(entry.getKey()).stream()
-            .anyMatch(region -> region.appliesTo(names) && region.appliesTo(build.environment())
-                && build.targets().stream().anyMatch(candidate -> region.bounds().appliesTo(candidate.version()))));
-    if (!installed) {
-      throw new Violation(new Reason.Registry.Incomplete(build.coordinates().canonical(),
-          build.content().iterator().next().getClass().getName()));
-    }
-  }
-
-  /**
-   * Finds the family or distribution a type belongs to: itself, or the
-   * nearest type it is written in, that the registry registered.
-   *
-   * @param type the type
-   * @return the owner, or empty when the registry registered none
-   */
-  private Optional<Class<?>> owner(Class<?> type) {
-    return Stream.<Class<?>>iterate(type, Objects::nonNull, Class::getEnclosingClass)
-        .filter(named::containsValue)
-        .findFirst();
-  }
-
-  /**
-   * Finds the nearest type up what a distribution extends, itself first, that
-   * carries a {@link Catalog}.
-   *
-   * @param type the distribution's type
-   * @return the type carrying it, or empty when none does
-   * @throws Violation with {@link Reason.Registry.Duplicate} when two are
-   *                   equally near
-   */
-  private static Optional<Class<?>> catalogued(Class<?> type) {
-    return nearest(type, declarer -> declarer.isAnnotationPresent(Catalog.class));
-  }
-
-  /**
-   * Finds the nearest type up a type's ancestry, itself first, that a test
-   * holds for, nearer meaning fewer steps up what it extends.
-   *
-   * @param type the type
-   * @param test the test
-   * @return the nearest type it holds for, or empty when none
-   * @throws Violation with {@link Reason.Registry.Duplicate} when two types at
-   *                   the nearest distance hold it
-   */
-  private static Optional<Class<?>> nearest(Class<?> type, Predicate<Class<?>> test) {
-    for (List<Class<?>> level : levels(type)) {
-      List<Class<?>> holding = level.stream().filter(test).toList();
-      if (holding.size() > 1) {
-        throw new Violation(new Reason.Registry.Duplicate(String.format("%s, equally near %s",
-            holding.stream().map(Class::getName).sorted().collect(Collectors.joining(" and ")), type.getName())));
-      }
-      if (holding.size() == 1) {
-        return Optional.of(holding.getFirst());
-      }
-    }
-    return Optional.empty();
-  }
-
-  /**
-   * Lists a distribution's ancestry a level at a time: itself, then the
-   * distributions it extends directly, then the ones those extend, each once,
-   * at the nearest level it is reached.
-   *
-   * @param type the distribution
-   * @return the levels, nearest first, each in the order its types are
-   *         declared
-   */
-  private static List<List<Class<?>>> levels(Class<?> type) {
-    List<List<Class<?>>> levels = new ArrayList<>();
-    Set<Class<?>> seen = new HashSet<>();
-    List<Class<?>> level = List.of(type);
-    while (!level.isEmpty()) {
-      levels.add(level);
-      seen.addAll(level);
-      level = level.stream()
-          .flatMap(each -> Arrays.stream(each.getInterfaces()))
-          .filter(Distribution.class::isAssignableFrom)
-          .filter(parent -> !seen.contains(parent))
-          .distinct()
-          .toList();
-    }
-    return levels;
-  }
-
-  /**
-   * One reading of registrations: what each type registers and declares,
-   * gathered as the types are read, then settled together, with every
-   * refusal kept by the module it refuses rather than thrown.
+   * One reading of registrations: every type each module lists and
+   * declares, and every name each claims, gathered as the types are read,
+   * then settled together, with every refusal kept by the module it refuses
+   * rather than thrown.
    */
   @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
   private static final class Reading {
 
-    Map<Identity<?>, Class<?>> named = new LinkedHashMap<>();
+    Map<Class<?>, Type> declarations = new LinkedHashMap<>();
 
-    Map<Class<?>, Declaration> declarations = new LinkedHashMap<>();
+    Map<Class<?>, Ruling> rulings = new HashMap<>();
 
     Map<Class<?>, String> origins = new HashMap<>();
 
-    Map<Class<?>, Class<? extends Version<?>>> lines = new LinkedHashMap<>();
+    List<Claim> claims = new ArrayList<>();
 
-    Map<String, Declaration> records = new LinkedHashMap<>();
+    Map<Claim, String> claimants = new HashMap<>();
 
     Map<String, List<String>> claimedTypes = new LinkedHashMap<>();
-
-    Map<String, List<String>> claimedIdentifiers = new LinkedHashMap<>();
-
-    Map<String, List<String>> claimedKeys = new LinkedHashMap<>();
 
     Map<String, List<Reason>> refused = new LinkedHashMap<>();
 
     /**
      * Reads one module's listed types: each one's declaration and those of
-     * the types nested in it, then its registration, if the rules let it.
+     * the types nested in it, checked, then the names each claims.
      *
      * @param registration the module's registration
      */
     void read(Registration registration) {
       for (Class<?> type : registration.types()) {
-        if (declare(type, registration.origin())) {
-          Optional.ofNullable(type.getAnnotation(Registered.class)).ifPresent(registered -> register(type,
-              registered.value(), registration.origin()));
-        }
+        claimedTypes.computeIfAbsent(type.getName(), _ -> new ArrayList<>()).add(registration.origin());
+        declare(type, registration.origin());
       }
     }
 
     /**
-     * Settles what was read together: each registered type's line and each
-     * record's key, and every name claimed twice, which refuses each module
-     * claiming it.
+     * Settles what was read together: every name claimed twice among claims
+     * of one kind, or a type two modules list, refuses each module claiming
+     * it.
      *
      * @return the modules refused, by origin, empty when none is
      */
     Map<String, List<Reason>> settle() {
-      for (Class<?> type : named.values()) {
-        try {
-          catalogued(type).ifPresent(declarer -> lines.computeIfAbsent(declarer,
-              each -> each.getAnnotation(Catalog.class).value()));
-        } catch (Violation violation) {
-          refuse(origins.get(type), violation.reason());
-        }
-      }
-      declarations.forEach((type, declaration) -> {
-        Metatabbie.Retained retained = Metatabbie.Retained.of(declaration.type());
-        if (!retained.shared()) {
-          retained.key().ifPresent(key -> {
-            records.putIfAbsent(key, declaration);
-            claim(claimedKeys, key, origins.get(type));
-          });
-        }
-      });
-      Stream.of(claimedTypes, claimedIdentifiers, claimedKeys).forEach(claims -> claims.forEach((name, claiming) -> {
-        if (claiming.size() > 1) {
-          claiming.stream().distinct().forEach(origin -> refuse(origin, new Reason.Registry.Duplicate(name)));
-        }
-      }));
+      Map<List<String>, List<String>> named = new LinkedHashMap<>();
+      claims.forEach(claim -> named.computeIfAbsent(List.of(claim.getClass().getName(), claim.name()),
+          _ -> new ArrayList<>()).add(claimants.get(claim)));
+      named.forEach((name, claiming) -> refuseEach(name.getLast(), claiming));
+      claimedTypes.forEach(this::refuseEach);
       return refused;
     }
 
@@ -590,76 +253,73 @@ public record Registry(
      * @return the registry
      */
     Registry registry(List<Registration> registrations, Map<String, List<Reason>> refused) {
-      return new Registry(registrations, named, lines, declarations, records, refused);
+      return new Registry(registrations, declarations, claims, refused);
     }
 
     /**
-     * Judges every declaration by the rules that need the registry, the
-     * loaded class and the registry itself in hand.
+     * Judges every declaration by the runtime rules that need the loaded class
+     * and the registry itself in hand.
      *
      * @param registry the registry of what was read
      * @return the modules refused, by origin, empty when none is
      */
     Map<String, List<Reason>> judge(Registry registry) {
-      declarations.forEach((type, declaration) -> {
+      declarations.keySet().forEach(type -> {
         try {
-          Rule.loadAll(type, declaration, registry).forEach(reason -> refuse(origins.get(type), reason));
+          rulings.get(type).run(Map.of(Class.class, type, Registry.class, registry))
+              .forEach(reason -> refuse(origins.get(type), reason));
         } catch (Violation violation) {
           refuse(origins.get(type), violation.reason());
+        } catch (IOException exception) {
+          refuse(origins.get(type), new Reason.Registry.Unreachable(type.getName()));
         }
       });
       return refused;
     }
 
     /**
-     * Registers one type by its identifier, claiming the type and the
-     * identifier for its module. The type has passed {@link Registered}'s
-     * rules, so its identifier reads as one.
-     *
-     * @param type   the registered type
-     * @param id     the identifier its {@code @Registered} names
-     * @param origin the module registering it
-     */
-    private void register(Class<?> type, String id, String origin) {
-      claim(claimedTypes, type.getName(), origin);
-      claim(claimedIdentifiers, Identity.parse(id).toString(), origin);
-      named.putIfAbsent(Identity.parse(id), type);
-    }
-
-    /**
-     * Reads a type, and every type nested in it, as declarations, checking
-     * each by the SDK's rules, and refusing its module for each refusal.
+     * Reads a type, and every type nested in it, as declarations: checks each
+     * by its compile rules, refusing its module for each refusal, then
+     * gathers the names it claims, each once.
      *
      * @param type   the type
      * @param origin the module it is read from
-     * @return true when the type itself breaks no rule
      */
-    private boolean declare(Class<?> type, String origin) {
+    private void declare(Class<?> type, String origin) {
       if (declarations.containsKey(type)) {
-        return true;
+        return;
       }
-      Declaration declaration = new Declaration(new Loaded(type));
-      List<Reason.Declaration> found = Rule.checkAll(declaration);
-      found.forEach(reason -> refuse(origin, reason));
+      Type declaration = Type.of(type);
+      Ruling ruling = Ruling.of(declaration);
       declarations.put(type, declaration);
+      rulings.put(type, ruling);
       origins.put(type, origin);
+      ruling.check().forEach(reason -> refuse(origin, reason));
+      try {
+        ruling.declared(Map.of(Class.class, type), Claim.class).stream().distinct().forEach(claim -> {
+          claims.add(claim);
+          claimants.put(claim, origin);
+        });
+      } catch (Violation violation) {
+        refuse(origin, violation.reason());
+      } catch (IOException exception) {
+        refuse(origin, new Reason.Registry.Unreachable(type.getName()));
+      }
       for (Class<?> nested : type.getDeclaredClasses()) {
         declare(nested, origin);
       }
-      return found.isEmpty();
     }
 
     /**
-     * Claims a name for a module: a type, an identifier or a record's key,
-     * each among the names of its sort.
+     * Refuses every module claiming a name, when more than one claims it.
      *
-     * @param claims the names of its sort claimed so far, by the modules
-     *               claiming each
-     * @param name   the name
-     * @param origin the module claiming it
+     * @param name     the name
+     * @param claiming the modules claiming it, once for each claim
      */
-    private static void claim(Map<String, List<String>> claims, String name, String origin) {
-      claims.computeIfAbsent(name, _ -> new ArrayList<>()).add(origin);
+    private void refuseEach(String name, List<String> claiming) {
+      if (claiming.size() > 1) {
+        claiming.stream().distinct().forEach(origin -> refuse(origin, new Reason.Registry.Duplicate(name)));
+      }
     }
 
     /**

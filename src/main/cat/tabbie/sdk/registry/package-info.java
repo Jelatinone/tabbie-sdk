@@ -4,8 +4,9 @@
  * adds the rest, through that type's own rules. While a module compiles, its
  * processor lists those types in the module's {@link Registration} index, and
  * core reads every module's index into a {@link Registry}, which reads each
- * registered type and every type nested in it as a {@link Declaration} and
- * checks it by the SDK's {@link Rule rules}, as the processors do while the
- * module compiles.
+ * registered type and every type nested in it as a
+ * {@link cat.tabbie.sdk.code.Type Type} and checks it by the SDK's
+ * {@link cat.tabbie.sdk.rule.Rule rules}, as the processors do while the module
+ * compiles.
  */
 package cat.tabbie.sdk.registry;

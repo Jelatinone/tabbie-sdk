@@ -114,8 +114,8 @@ public interface Product {
    * not the release's to say: its distribution's
    * {@link cat.tabbie.sdk.moment.Install @Install} shapes applying to its
    * targets say it, by version, and the
-   * {@link cat.tabbie.sdk.registry.Registry#check(Product.Build)
-   * registry checks} one does.
+   * {@link cat.tabbie.sdk.target.Applies.Region#check
+   * regions check} one does.
    *
    * @param coordinates   exact release coordinates
    * @param releaseName   non-blank display name

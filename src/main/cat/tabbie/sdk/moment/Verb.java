@@ -5,14 +5,18 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.AccessFlag;
 import java.util.Optional;
 
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Values;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
-import cat.tabbie.sdk.registry.Declaration;
-import cat.tabbie.sdk.registry.Require;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.rule.Require;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import lombok.NonNull;
 
 /**
@@ -27,8 +31,8 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.ANNOTATION_TYPE)
-@Ruled({Distribution.VerbsOnDistribution.class, Verb.ReturnsWhatVerbNames.class, Hook.ArgumentsHandedOver.class,
-    Hook.ReadsOwnShapesAndRecords.class, Hook.OnlySdkMoments.class})
+@Ruled({Distribution.VerbsOnDistribution.class, Verb.ReturnsWhatVerbNames.class, Verb.ArgumentsHandedOver.class,
+    Verb.ReadsOwnShapesAndRecords.class, Hook.OnlySdkMoments.class})
 public @interface Verb {
 
   /**
@@ -41,25 +45,59 @@ public @interface Verb {
   /**
    * A verb is a default method of the distribution returning what the verb
    * names.
-   *
-   * @param type   the declared type
-   * @param method the verb's method
    */
   @Require(Distribution.VerbsOnDistribution.class)
-  record ReturnsWhatVerbNames(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  record ReturnsWhatVerbNames() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      for (Declaration.Type verb : method.marked(Verb.class)) {
-        Declaration.Values marks = verb.annotation(Verb.class).orElseThrow();
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+        return Optional.empty();
+      }
+      for (Type verb : method.marked(Verb.class)) {
+        Values marks = verb.annotation(Verb.class).orElseThrow();
         String returns = marks.string("returns").orElse("void");
-        if (!type.calls(method) || !method.returns().qualified().equals(returns)) {
+        // Tabbie calls a record's public instance method, and an interface's default method
+        boolean called = type instanceof Type.Record
+            ? method.flags().contains(AccessFlag.PUBLIC) && !method.flags().contains(AccessFlag.STATIC)
+            : method.defaulted();
+        if (!called || !method.returns().qualified().equals(returns)) {
           return Optional.of(Reason.Declaration.unfit(ReturnsWhatVerbNames.class, type.display(method), verb.display(),
               String.format("is a default method of the distribution returning %s",
                   returns.equals("void") ? "nothing" : marks.types("returns").getFirst().display())));
         }
       }
       return Optional.empty();
+    }
+  }
+
+  /**
+   * Each argument of a verb is one Tabbie hands over, as a hook's is, by
+   * {@link Hook.ArgumentsHandedOver}.
+   */
+  @Require(Distribution.VerbsOnDistribution.class)
+  record ArgumentsHandedOver() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element instanceof Method method
+          ? Hook.ArgumentsHandedOver.judged(ArgumentsHandedOver.class, method)
+          : Optional.empty();
+    }
+  }
+
+  /**
+   * A verb reads only its own type's shapes and records, and those of what
+   * it extends, as a hook does, by {@link Hook.ReadsOwnShapesAndRecords}.
+   */
+  @Require(ArgumentsHandedOver.class)
+  record ReadsOwnShapesAndRecords() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element instanceof Method method
+          ? Hook.ReadsOwnShapesAndRecords.judged(ReadsOwnShapesAndRecords.class, method)
+          : Optional.empty();
     }
   }
 }

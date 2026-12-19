@@ -6,7 +6,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.rule.Ruled;
 
 /**
  * Keeps what it marks with the running copy, in the Bed, out of the Coat's

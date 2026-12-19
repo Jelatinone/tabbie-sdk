@@ -1,20 +1,27 @@
 package cat.tabbie.sdk.distribution;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.moment.Verb;
-import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Registered;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import cat.tabbie.sdk.shape.Layout;
 import cat.tabbie.sdk.target.Applies;
 import lombok.NonNull;
@@ -52,20 +59,67 @@ import lombok.NonNull;
  * {@link Resume @Resume}. Being proxied, never instantiated, a distribution is
  * an interface. These rules are a distribution's, beside it here.
  */
-@Ruled({Distribution.IsInterface.class, Distribution.EachVerbOnce.class, Distribution.HoldPairsWithResume.class})
+@Ruled({Distribution.IsInterface.class, Distribution.EachVerbOnce.class, Distribution.HoldPairsWithResume.class,
+    Catalog.OneNearest.class})
 public interface Distribution {
+
+  /**
+   * Returns every name a distribution goes by: its identifier and the
+   * identifier of every registered type it extends, as the text
+   * {@link Applies} names them by.
+   *
+   * @param registry the registry
+   * @param id       the distribution's identifier
+   * @return its names, empty when none is registered by it
+   */
+  static Set<String> names(@NonNull Registry registry, @NonNull Identity<Distribution> id) {
+    return Registered.Id.named(registry, id, Distribution.class)
+        .map(type -> levels(type).stream()
+            .flatMap(List::stream)
+            .map(each -> Registered.Id.of(registry, each))
+            .flatMap(Optional::stream)
+            .map(Identity::canonical)
+            .collect(Collectors.toUnmodifiableSet()))
+        .orElse(Set.of());
+  }
+
+  /**
+   * Returns a distribution's type and the distributions it extends, level by
+   * level: itself, then the distributions it extends directly, then theirs,
+   * each once, nearest first.
+   *
+   * @param type the distribution's type
+   * @return the levels, itself alone first
+   */
+  static List<List<Class<?>>> levels(@NonNull Class<?> type) {
+    List<List<Class<?>>> levels = new ArrayList<>();
+    Set<Class<?>> seen = new HashSet<>();
+    List<Class<?>> level = List.of(type);
+    while (!level.isEmpty()) {
+      levels.add(level);
+      seen.addAll(level);
+      level = level.stream()
+          .flatMap(each -> Arrays.stream(each.getInterfaces()))
+          .filter(Distribution.class::isAssignableFrom)
+          .filter(parent -> !seen.contains(parent))
+          .distinct()
+          .toList();
+    }
+    return levels;
+  }
 
   /**
    * A distribution is an interface, never instantiated, since tabbie answers
    * for it.
-   *
-   * @param type the declared type
    */
-  record IsInterface(@NonNull Declaration.Type type) implements Rule {
+  record IsInterface() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      return type.interfaced()
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      return (type instanceof Type.Interface || type instanceof Type.Annotation)
           ? Optional.empty()
           : Optional.of(Reason.Declaration.of(IsInterface.class, type.display(),
               "%s is a distribution, so it is an interface, never instantiated.")
@@ -76,16 +130,15 @@ public interface Distribution {
   /**
    * A verb sits on a distribution. Every verb's mark names this rule, so it
    * runs wherever a verb is written.
-   *
-   * @param type   the declared type
-   * @param method the verb's method
-   * @param layout the type's layout
    */
-  record VerbsOnDistribution(@NonNull Declaration.Type type, @NonNull Declaration.Method method,
-      @NonNull Layout layout) implements Rule {
+  record VerbsOnDistribution() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       boolean distribution = layout.kind().isEmpty() && type.is(Distribution.class);
       return method.marked(Verb.class).stream()
           .filter(verb -> !distribution)
@@ -97,13 +150,14 @@ public interface Distribution {
 
   /**
    * A distribution declares each verb once.
-   *
-   * @param type the declared type
    */
-  record EachVerbOnce(@NonNull Declaration.Type type) implements Rule {
+  record EachVerbOnce() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
       Map<String, List<String>> verbs = new LinkedHashMap<>();
       type.methods().forEach(method -> method.marked(Verb.class)
           .forEach(verb -> verbs.computeIfAbsent(verb.display(), _ -> new ArrayList<>()).add(method.name())));
@@ -120,13 +174,14 @@ public interface Distribution {
   /**
    * A distribution holding its saving with {@code @Hold} resumes it with
    * {@code @Resume}, itself or through what it extends.
-   *
-   * @param type the declared type
    */
-  record HoldPairsWithResume(@NonNull Declaration.Type type) implements Rule {
+  record HoldPairsWithResume() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
       boolean holds = type.methods().stream().anyMatch(method -> method.has(Hold.class));
       return holds && !resumes(type)
           ? Optional.of(Reason.Declaration.of(HoldPairsWithResume.class, type.display(),
@@ -141,7 +196,7 @@ public interface Distribution {
      * @param type the type
      * @return true when one does
      */
-    private static boolean resumes(Declaration.Type type) {
+    private static boolean resumes(Type type) {
       return type.lineage().stream().anyMatch(each -> each.methods().stream().anyMatch(method -> method.has(
           Resume.class)));
     }

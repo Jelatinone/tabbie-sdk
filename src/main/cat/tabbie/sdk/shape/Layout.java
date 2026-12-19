@@ -8,10 +8,11 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Patch;
 import cat.tabbie.sdk.moment.Install;
-import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.target.Applies;
 import lombok.AccessLevel;
@@ -21,13 +22,13 @@ import lombok.experimental.FieldDefaults;
 
 /**
  * How a shape is laid out, as its declaration says, worked out once by
- * {@link #of(Declaration.Type)} for both readers: its kind, its path and what
+ * {@link #of(Type)} for both readers: its kind, its path and what
  * each placeholder in it stands for, how it is one per
  * {@link Patch patch}, whether it is kept, and the line summing it up. A type
  * that is no shape has no kind, and says nothing a shape says.
  *
  * <p>
- * Two walks work it out: up its {@link Declaration.Type#lineage() lineage},
+ * Two walks work it out: up its {@link Type#lineage() lineage},
  * and out through the types it is laid out inside. A layout is not a place in
  * a Cat: a shape's path may hold placeholders, so it has no address, and it
  * holds no state. Binding a shape's layout to a Cat, with each placeholder
@@ -55,7 +56,7 @@ import lombok.experimental.FieldDefaults;
  *                  redefined shape's, or its form's first
  */
 public record Layout(
-    @NonNull Declaration.Type type,
+    @NonNull Type type,
     @NonNull Optional<Kind> kind,
     @NonNull List<String> written,
     @NonNull Path path,
@@ -64,7 +65,7 @@ public record Layout(
     @NonNull Optional<Layout> within,
     @NonNull Patching patching,
     @NonNull Kept kept,
-    @NonNull Optional<Declaration.Type> form,
+    @NonNull Optional<Type> form,
     @NonNull Optional<String> extension) {
 
   /**
@@ -329,7 +330,7 @@ public record Layout(
    * @param type the type, as a reader sees it
    * @return its layout
    */
-  public static Layout of(@NonNull Declaration.Type type) {
+  public static Layout of(@NonNull Type type) {
     Optional<Kind> kind = Stream.of(Kind.values()).filter(each -> type.is(each.type)).findFirst();
     boolean many = kind.filter(Kind::many).isPresent();
     List<String> written = written(type);
@@ -344,8 +345,8 @@ public record Layout(
             .map(each -> new Path(Stream.concat(each.located().segments().stream(), path.segments().stream())
                 .toList()))
             .orElse(path);
-    Optional<Declaration.Type> kindAround = around(type, Layout::isPatch);
-    Optional<Declaration.Type> patchAround = around(type, Layout::perPatch);
+    Optional<Type> kindAround = around(type, Layout::isPatch);
+    Optional<Type> patchAround = around(type, Layout::perPatch);
     Patching patching;
     if (namesPatch(type)) {
       patching = many ? Patching.LIST : Patching.NODE;
@@ -354,7 +355,7 @@ public record Layout(
     } else {
       patching = partOfPatch(type) || patchAround.isPresent() ? Patching.PART : Patching.NONE;
     }
-    Optional<Declaration.Type> form = form(type);
+    Optional<Type> form = form(type);
     Optional<String> extension = type.annotation(Shaped.class)
         .flatMap(each -> each.string("extension"))
         .or(() -> redefines.stream().map(Layout::extension).flatMap(Optional::stream).findFirst())
@@ -409,7 +410,7 @@ public record Layout(
    *
    * @return the type argument, or empty when it extends no {@code Of}
    */
-  public Optional<Declaration.Use> reads() {
+  public Optional<Use> reads() {
     return reads(type);
   }
 
@@ -449,7 +450,7 @@ public record Layout(
    * @return the patch, or empty when it is no patch's, or its placeholder
    *         names no patch its owner's shapes read
    */
-  public Optional<Declaration.Type> patch() {
+  public Optional<Type> patch() {
     return switch (patching) {
       case NONE -> Optional.empty();
       case NODE, LIST -> named(type).flatMap(word -> worn(type).stream()
@@ -467,7 +468,7 @@ public record Layout(
    * @param patch the patch
    * @return the placeholder, such as {@code {world}} for {@code World}
    */
-  public static String placeholder(@NonNull Declaration.Type patch) {
+  public static String placeholder(@NonNull Type patch) {
     return String.format("{%s}", word(patch));
   }
 
@@ -479,8 +480,8 @@ public record Layout(
    * @param type the type
    * @return the patches, each once
    */
-  public static List<Declaration.Type> worn(@NonNull Declaration.Type type) {
-    List<Declaration.Type> found = new ArrayList<>();
+  public static List<Type> worn(@NonNull Type type) {
+    List<Type> found = new ArrayList<>();
     type.outermost().lineage().forEach(each -> collect(each, found));
     return found;
   }
@@ -522,7 +523,7 @@ public record Layout(
    * @param type the type
    * @return the path's parts, empty when it writes none
    */
-  private static List<String> written(Declaration.Type type) {
+  private static List<String> written(Type type) {
     return type.annotation(Shaped.class).map(each -> each.strings("value")).orElse(List.of());
   }
 
@@ -533,7 +534,7 @@ public record Layout(
    * @param type the type
    * @return true when it has
    */
-  private static boolean placed(Declaration.Type type) {
+  private static boolean placed(Type type) {
     return !written(type).isEmpty() || type.supertypes().stream().anyMatch(Layout::placed);
   }
 
@@ -560,7 +561,7 @@ public record Layout(
    * @param type the type
    * @return the type argument, or empty when it extends no {@code Of}
    */
-  private static Optional<Declaration.Use> reads(Declaration.Type type) {
+  private static Optional<Use> reads(Type type) {
     return type.extended().stream()
         .filter(use -> Kind.reads(use.qualified()) && !use.arguments().isEmpty())
         .map(use -> use.arguments().getFirst())
@@ -574,8 +575,8 @@ public record Layout(
    * @param type the type
    * @return the form or patch, or empty when it reads none
    */
-  private static Optional<Declaration.Type> form(Declaration.Type type) {
-    return reads(type).flatMap(Declaration.Use::type)
+  private static Optional<Type> form(Type type) {
+    return reads(type).flatMap(Use::type)
         .or(() -> type.supertypes().stream().map(Layout::form).flatMap(Optional::stream).findFirst());
   }
 
@@ -586,7 +587,7 @@ public record Layout(
    * @return the extensions, the one Tabbie writes first, empty when it names
    *         none
    */
-  private static List<String> extensions(Optional<Declaration.Type> form) {
+  private static List<String> extensions(Optional<Type> form) {
     return form.flatMap(each -> each.annotation(Form.Extension.class))
         .map(each -> each.strings("value"))
         .orElse(List.of());
@@ -598,7 +599,7 @@ public record Layout(
    * @param type the type
    * @return true when it is
    */
-  private static boolean isPatch(Declaration.Type type) {
+  private static boolean isPatch(Type type) {
     return type.is(Patch.class) && !type.isExactly(Patch.class);
   }
 
@@ -609,7 +610,7 @@ public record Layout(
    * @param patch the patch
    * @return the word, such as {@code world}
    */
-  private static String word(Declaration.Type patch) {
+  private static String word(Type patch) {
     String name = patch.name();
     return String.format("%s%s", name.substring(0, 1).toLowerCase(Locale.ROOT), name.substring(1));
   }
@@ -621,7 +622,7 @@ public record Layout(
    * @param type the type
    * @return the placeholder's word, or empty when none is written
    */
-  private static Optional<String> named(Declaration.Type type) {
+  private static Optional<String> named(Type type) {
     return type.lineage().stream()
         .flatMap(each -> written(each).stream())
         .map(part -> new Segment(part, Optional.empty()).patch())
@@ -636,7 +637,7 @@ public record Layout(
    * @param type the type
    * @return true when it does
    */
-  private static boolean namesPatch(Declaration.Type type) {
+  private static boolean namesPatch(Type type) {
     return named(type).isPresent();
   }
 
@@ -647,8 +648,8 @@ public record Layout(
    * @param type the type
    * @return true when it does
    */
-  private static boolean eachPatch(Declaration.Type type) {
-    return reads(type).flatMap(Declaration.Use::type).map(Layout::isPatch)
+  private static boolean eachPatch(Type type) {
+    return reads(type).flatMap(Use::type).map(Layout::isPatch)
         .orElseGet(() -> type.supertypes().stream().anyMatch(Layout::eachPatch));
   }
 
@@ -659,7 +660,7 @@ public record Layout(
    * @param type the type
    * @return true when it is
    */
-  private static boolean perPatch(Declaration.Type type) {
+  private static boolean perPatch(Type type) {
     return namesPatch(type) || eachPatch(type);
   }
 
@@ -669,7 +670,7 @@ public record Layout(
    * @param type the type
    * @return true when it is
    */
-  private static boolean partOfPatch(Declaration.Type type) {
+  private static boolean partOfPatch(Type type) {
     return around(type, Layout::isPatch).isPresent()
         || type.supertypes().stream().filter(Layout::placed).anyMatch(Layout::partOfPatch);
   }
@@ -681,7 +682,7 @@ public record Layout(
    * @param type the type
    * @return true when it is
    */
-  private static boolean oneEach(Declaration.Type type) {
+  private static boolean oneEach(Type type) {
     return type.supertypes().stream()
         .anyMatch(each -> partOfPatch(each) || namesPatch(each) || oneEach(each));
   }
@@ -692,9 +693,9 @@ public record Layout(
    * @param type  the type
    * @param found the patches found so far
    */
-  private static void collect(Declaration.Type type, List<Declaration.Type> found) {
-    for (Declaration.Type each : type.nested()) {
-      reads(each).flatMap(Declaration.Use::type)
+  private static void collect(Type type, List<Type> found) {
+    for (Type each : type.nested()) {
+      reads(each).flatMap(Use::type)
           .filter(Layout::isPatch)
           .filter(read -> found.stream().noneMatch(seen -> seen.qualified().equals(read.qualified())))
           .ifPresent(found::add);
@@ -710,7 +711,7 @@ public record Layout(
    * @param type the type
    * @return whether it is kept, and what decided it
    */
-  private static Kept kept(Declaration.Type type) {
+  private static Kept kept(Type type) {
     Optional<Kept> extended = type.lineage().stream()
         .skip(1)
         .filter(each -> each.has(Tracked.class) || each.has(Untracked.class))
@@ -749,11 +750,11 @@ public record Layout(
    * @param type the type
    * @return the type it is inside, or empty for a top-level type
    */
-  private static Optional<Declaration.Type> enclosing(Declaration.Type type) {
+  private static Optional<Type> enclosing(Type type) {
     return type.annotation(Shaped.class)
         .flatMap(each -> each.types("in").stream().findFirst())
         .filter(each -> !each.isExactly(Shaped.class))
-        .or(type::enclosing);
+        .or(type::outer);
   }
 
   /**
@@ -765,7 +766,7 @@ public record Layout(
    * @return the nearest type around it passing the test, or empty when none
    *         does
    */
-  private static Optional<Declaration.Type> around(Declaration.Type type, Predicate<Declaration.Type> test) {
+  private static Optional<Type> around(Type type, Predicate<Type> test) {
     return Stream.iterate(enclosing(type), Optional::isPresent, each -> enclosing(each.get()))
         .map(Optional::get)
         .filter(test)

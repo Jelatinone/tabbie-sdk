@@ -1,2 +1,1 @@
-cat.tabbie.sdk.registry.processor.DeclarationProcessor
-cat.tabbie.sdk.registry.processor.RegistrationProcessor
+cat.tabbie.sdk.registry.processor.RuleProcessor

@@ -5,6 +5,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,13 +13,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Parameter;
-import cat.tabbie.sdk.registry.Declaration;
-import cat.tabbie.sdk.registry.Require;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.rule.Require;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import lombok.NonNull;
 
 /**
@@ -50,15 +54,15 @@ public @interface Command {
 
   /**
    * A command sits on a bundle, the record a parameter returns.
-   *
-   * @param type   the declared type
-   * @param method the command
    */
-  record OnBundle(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  record OnBundle() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      return type.record()
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+        return Optional.empty();
+      }
+      return type instanceof Type.Record
           ? Optional.empty()
           : Optional.of(Reason.Declaration.displaced(OnBundle.class, type.display(method), "Command",
               "a bundle, the record a parameter returns"));
@@ -67,16 +71,16 @@ public @interface Command {
 
   /**
    * A command is public and returns the bundle it replaces.
-   *
-   * @param type   the declared type
-   * @param method the command
    */
   @Require(OnBundle.class)
-  record PublicReturningBundle(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  record PublicReturningBundle() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      return method.exposed() && method.returns().qualified().equals(type.qualified())
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+        return Optional.empty();
+      }
+      return method.flags().contains(AccessFlag.PUBLIC) && method.returns().qualified().equals(type.qualified())
           ? Optional.empty()
           : Optional.of(Reason.Declaration.unfit(PublicReturningBundle.class, type.display(method),
               "Command", String.format("is public and returns the %s it replaces", type.name())));
@@ -87,27 +91,28 @@ public @interface Command {
    * Each argument of a command is a word: a string, a number, a boolean or
    * an enum, or a record of one of them; an {@code Optional} of one; or, last,
    * a {@code List} of them.
-   *
-   * @param type   the declared type
-   * @param method the command
    */
   @Require(OnBundle.class)
-  record ArgumentsAreWords(@NonNull Declaration.Type type, @NonNull Declaration.Method method) implements Rule {
+  record ArgumentsAreWords() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      List<Declaration.Use> arguments = method.arguments();
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+        return Optional.empty();
+      }
+      List<Use> arguments = method.arguments();
       for (int index = 0; index < arguments.size(); index++) {
-        Declaration.Use argument = arguments.get(index);
-        Optional<Declaration.Use> word = argument.is(Optional.class) || argument.is(List.class)
+        Use argument = arguments.get(index);
+        Optional<Use> word = argument.is(Optional.class) || argument.is(List.class)
             && index == arguments.size() - 1
                 ? argument.arguments().stream().findFirst()
                 : Optional.of(argument);
-        if (word.filter(each -> each.worded(true, true) && each.type().filter(Declaration.Type::record).isEmpty())
+        if (word.filter(each -> Parameter.Declared.worded(each, true, true)
+            && each.type().filter(Type.Record.class::isInstance).isEmpty())
             .isEmpty()) {
           return Optional.of(Reason.Declaration.unkeepable(ArgumentsAreWords.class, String.format(
               "%s.%s's argument %d", type.display(), method.name(), index + 1), argument.type()
-                  .map(Declaration.Type::name)
+                  .map(Type::name)
                   .orElse(argument.qualified())));
         }
       }
@@ -118,31 +123,34 @@ public @interface Command {
   /**
    * No two of a type's parameters, inherited or its own, return the same
    * record with commands, since a command names the record it belongs to.
-   * {@code @Parameter} names it, since it judges the type declaring them.
-   *
-   * @param type the declared type
+   * {@code @Parameter} names it, and it is refused at the parameter repeating
+   * a record one before it returns.
    */
   @Require(Parameter.FileKeepsKeys.class)
-  record RecordsUnique(@NonNull Declaration.Type type) implements Rule {
+  record RecordsUnique() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
-      List<Parameter.Declared> declared = Parameter.Declared.declaredOn(type);
-      if (declared.isEmpty()) {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)
+          || type instanceof Type.Record) {
         return Optional.empty();
       }
       Map<String, Parameter.Declared> inherited = new LinkedHashMap<>();
       Parameter.Declared.inheritedBy(type).forEach(parameter -> inherited.put(parameter.name(), parameter));
+      if (inherited.containsKey(method.name())) {
+        return Optional.empty();
+      }
       Map<String, List<String>> bundles = new LinkedHashMap<>();
-      Stream.concat(inherited.values().stream(), declared.stream()
+      Stream.concat(inherited.values().stream(), Parameter.Declared.declaredOn(type).stream()
           .filter(parameter -> !inherited.containsKey(parameter.name())))
           .filter(parameter -> parameter.type().type()
-              .filter(each -> each.record() && each.methods().stream().anyMatch(method -> method.has(Command.class)))
+              .filter(each -> each instanceof Type.Record
+                  && each.methods().stream().anyMatch(command -> command.has(Command.class)))
               .isPresent())
           .forEach(parameter -> bundles.computeIfAbsent(parameter.type().qualified(), _ -> new ArrayList<>())
               .add(parameter.name()));
       return bundles.entrySet().stream()
-          .filter(entry -> entry.getValue().size() > 1)
+          .filter(entry -> entry.getValue().size() > 1 && entry.getValue().get(1).equals(method.name()))
           .findFirst()
           .map(entry -> Reason.Declaration.of(RecordsUnique.class, type.display(), """
               %1$s declares two parameters of %2$s, %3$s and %4$s, so a command on %2$s couldn't tell which it \

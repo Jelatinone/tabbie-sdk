@@ -1,13 +1,21 @@
 package cat.tabbie.sdk.metatabbie;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
-import cat.tabbie.sdk.registry.Declaration;
+import cat.tabbie.sdk.registry.Claim;
 import cat.tabbie.sdk.registry.Registered;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import cat.tabbie.sdk.shape.Layout;
 import cat.tabbie.sdk.shape.Untracked;
 import lombok.NonNull;
@@ -24,7 +32,7 @@ import lombok.NonNull;
  * and marked {@link Home @Home}, in Home, once for every Cat. Code reads and
  * writes one through a {@link Document}.
  */
-@Ruled(Metatabbie.HasKey.class)
+@Ruled({Metatabbie.HasKey.class, Metatabbie.Claims.class})
 public interface Metatabbie {
 
   /**
@@ -55,7 +63,7 @@ public interface Metatabbie {
 
   /**
    * What a declared type keeps on a Cat, worked out once by
-   * {@link #of(Declaration.Type)}: a type keeps something when it is a record
+   * {@link #of(Type)}: a type keeps something when it is a record
    * Tabbie keeps, or declares {@link Parameter parameters}. Its key is its
    * owner's registered identifier, then, unless it is its own owner, a slash
    * and its simple name in kebab case; its owner is the outermost registered
@@ -78,7 +86,7 @@ public interface Metatabbie {
       boolean metatabbie,
       @NonNull Optional<String> key,
       @NonNull Optional<Place> place,
-      @NonNull Optional<Declaration.Type> patch,
+      @NonNull Optional<Type> patch,
       boolean shared) {
 
     /**
@@ -115,8 +123,8 @@ public interface Metatabbie {
      * @param type the type, as a reader sees it
      * @return what it keeps
      */
-    public static Retained of(@NonNull Declaration.Type type) {
-      boolean metatabbie = type.record() && type.is(Metatabbie.class);
+    public static Retained of(@NonNull Type type) {
+      boolean metatabbie = type instanceof Type.Record && type.is(Metatabbie.class);
       if (!metatabbie && Parameter.Declared.declaredOn(type).isEmpty()) {
         return new Retained(false, Optional.empty(), Optional.empty(), Optional.empty(), false);
       }
@@ -126,8 +134,8 @@ public interface Metatabbie {
       if (metatabbie && type.has(Home.class)) {
         return new Retained(true, key(type), Optional.of(Place.HOME), Optional.empty(), false);
       }
-      Declaration.Type holder = metatabbie ? type : holder(type);
-      Optional<Declaration.Type> patch = holder.is(Patch.class) && Layout.of(holder).kind().isEmpty()
+      Type holder = metatabbie ? type : holder(type);
+      Optional<Type> patch = holder.is(Patch.class) && Layout.of(holder).kind().isEmpty()
           ? Optional.of(holder)
           : Layout.of(holder).patch();
       return new Retained(metatabbie, key(holder), Optional.of(Place.COAT), patch,
@@ -150,9 +158,9 @@ public interface Metatabbie {
      * @param holder the type holding what is kept
      * @return the key, or empty when no registered type is around it
      */
-    private static Optional<String> key(Declaration.Type holder) {
-      Optional<Declaration.Type> owner = Optional.empty();
-      for (Optional<Declaration.Type> each = Optional.of(holder); each.isPresent(); each = each.get().enclosing()) {
+    private static Optional<String> key(Type holder) {
+      Optional<Type> owner = Optional.empty();
+      for (Optional<Type> each = Optional.of(holder); each.isPresent(); each = each.get().outer()) {
         if (each.get().has(Registered.class)) {
           owner = each;
         }
@@ -175,7 +183,7 @@ public interface Metatabbie {
      * @param type the type
      * @return the type holding its parameters
      */
-    private static Declaration.Type holder(Declaration.Type type) {
+    private static Type holder(Type type) {
       return Layout.of(type).redefines().stream()
           .map(Layout::type)
           .filter(each -> !Parameter.Declared.declaredOn(each).isEmpty()
@@ -188,18 +196,64 @@ public interface Metatabbie {
 
   /**
    * A record Tabbie keeps has a key: a registered type around it, or itself.
-   *
-   * @param type     the declared type
-   * @param retained what it keeps
    */
-  record HasKey(@NonNull Declaration.Type type, @NonNull Retained retained) implements Rule {
+  record HasKey() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Retained retained = Retained.of(type);
       return retained.metatabbie() && retained.key().isEmpty()
           ? Optional.of(Reason.Declaration.ownerless(HasKey.class, type.display()))
           : Optional.empty();
     }
   }
 
+
+  /**
+   * Claims the key what a type keeps is kept under, as the registry loads
+   * it: a record the code keeps, or, at each of its parameters, a type
+   * declaring parameters, unless it shares the record of a type it
+   * redefines. Each parameter claims the same key for its type.
+   *
+   * @param loaded the type, as loaded
+   */
+  record Claims(@NonNull Class<?> loaded) implements Rule.Runtime<Key> {
+
+    @Override
+    public Outcome<Key> process(@NonNull Element element) {
+      Optional<Type> keeping = element instanceof Method method
+          ? method.parent().filter(Type.class::isInstance).map(Type.class::cast)
+          : Optional.of(element).filter(Type.class::isInstance).map(Type.class::cast);
+      Optional<Retained> retained = keeping.map(Retained::of).filter(each -> !each.shared());
+      return retained.flatMap(Retained::key)
+          .<Outcome<Key>>map(key -> Outcome.of(new Key(key, loaded)))
+          .orElseGet(Outcome::holds);
+    }
+  }
+
+  /**
+   * The key a type's record is kept under, claimed for that type: no two
+   * modules keep records under one key.
+   *
+   * @param name the key, such as {@code acme:base/settings}
+   * @param type the type keeping it
+   */
+  record Key(@NonNull String name, @NonNull Class<?> type) implements Claim {
+
+    /**
+     * Returns every record Tabbie keeps, by its key.
+     *
+     * @param registry the registry
+     * @return each keeping type, as read, by the key it keeps under
+     */
+    public static Map<String, Type> records(@NonNull Registry registry) {
+      Map<String, Type> found = new LinkedHashMap<>();
+      registry.claimed(Key.class).forEach(each -> found.putIfAbsent(each.name(),
+          registry.declarations().get(each.type())));
+      return Collections.unmodifiableMap(found);
+    }
+  }
 }

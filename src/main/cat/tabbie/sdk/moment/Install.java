@@ -7,11 +7,12 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.Optional;
 
+import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
-import cat.tabbie.sdk.registry.Declaration;
 import cat.tabbie.sdk.registry.Registered;
-import cat.tabbie.sdk.registry.Rule;
-import cat.tabbie.sdk.registry.Ruled;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
 import cat.tabbie.sdk.shape.Layout;
 import lombok.NonNull;
 
@@ -35,14 +36,15 @@ public @interface Install {
   /**
    * It sits on a shape, or on a registered type itself, the Cat's root, since
    * files are installed nowhere else.
-   *
-   * @param type   the declared type
-   * @param layout its layout
    */
-  record OnShapeOrRoot(@NonNull Declaration.Type type, @NonNull Layout layout) implements Rule {
+  record OnShapeOrRoot() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal() {
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Optional.empty();
+      }
+      Layout layout = Layout.of(type);
       return type.has(Install.class) && layout.kind().isEmpty() && !type.has(Registered.class)
           ? Optional.of(Reason.Declaration.displaced(OnShapeOrRoot.class, type.display(), "Install",
               "a shape or a registered type"))

@@ -7,6 +7,13 @@ import java.util.stream.Collectors;
 import cat.tabbie.sdk.catalog.Coordinate;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Release;
+import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.shape.Layout;
+import cat.tabbie.sdk.target.Applies;
+import cat.tabbie.sdk.target.Compatibility;
+import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Parity;
 import cat.tabbie.sdk.target.Target;
 import cat.tabbie.sdk.tree.Shape;
@@ -28,6 +35,52 @@ import lombok.NonNull;
  * such as a game's add-ons or its data packs.
  */
 public interface Artifact extends Release.Payload {
+
+  /**
+   * Whether a family's content installs on a distribution in an environment:
+   * whether one of its {@link cat.tabbie.sdk.moment.Install @Install} shapes,
+   * or the family itself, applies there, by the {@code @Applies} written on
+   * it and on each type it is nested in.
+   *
+   * @param registry     the registry
+   * @param distribution the distribution's identifier
+   * @param environment  the environment
+   * @param family       the family, a type of it, or a family it is a type of
+   * @return true when an install shape of the family applies there
+   */
+  static boolean supports(
+      @NonNull Registry registry,
+      @NonNull Identity<Distribution> distribution,
+      @NonNull Environment environment,
+      @NonNull Class<?> family) {
+    Set<String> names = Distribution.names(registry, distribution);
+    return registry.declarations().entrySet().stream()
+        .filter(entry -> Layout.of(entry.getValue()).installed())
+        .filter(entry -> Registered.Id.owner(registry, entry.getKey())
+            .filter(owner -> owner.isAssignableFrom(family) || family.isAssignableFrom(owner))
+            .filter(Artifact.class::isAssignableFrom)
+            .isPresent())
+        .anyMatch(entry -> Applies.Region.read(entry.getKey()).stream()
+            .anyMatch(region -> region.appliesTo(names) && region.appliesTo(environment)));
+  }
+
+  /**
+   * Assesses this artifact on a target: unsupported where its family installs
+   * nowhere on the target's distribution and environment, and otherwise
+   * supported where it names the target.
+   *
+   * @param registry the registry
+   * @param target   the target
+   * @return the assessment
+   */
+  default Compatibility compatibility(@NonNull Registry registry, @NonNull Target target) {
+    if (!supports(registry, target.distribution(), target.environment(), getClass())) {
+      return Compatibility.UNSUPPORTED;
+    }
+    return targets().stream().anyMatch(candidate -> candidate.match(target))
+        ? Compatibility.SUPPORTED
+        : Compatibility.UNKNOWN;
+  }
 
   /**
    * Returns what every content family declares about an artifact, so a
@@ -148,7 +201,7 @@ public interface Artifact extends Release.Payload {
    * describes it. Whether a declared target supports the artifact's family
    * depends on the shapes core has loaded, so it is not checked here: core
    * decides it while resolving, through
-   * {@link cat.tabbie.sdk.registry.Registry#compatibility(Artifact, Target)}.
+   * {@link #compatibility(Registry, Target)}.
    *
    * @param coordinates  exact provider file coordinates
    * @param artifactName non-blank display name
