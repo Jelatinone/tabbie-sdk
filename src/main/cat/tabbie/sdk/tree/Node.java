@@ -23,7 +23,7 @@ import lombok.NonNull;
  * and again when a lease carries it out.
  *
  * <p>
- * A {@link cat.tabbie.sdk.revision.Plate Plate} implements the nodes of its
+ * A {@link cat.tabbie.sdk.revision.Workspace Plate} implements the nodes of its
  * tree as views of its own files, so a change carried out on the plate shows
  * in its tree at once, and the same work sees a rehearsal's overlay or the Cat
  * itself depending only on the plate it runs on. Changes are described from
