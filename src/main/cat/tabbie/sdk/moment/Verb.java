@@ -32,7 +32,7 @@ import lombok.NonNull;
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.ANNOTATION_TYPE)
 @Ruled({Distribution.VerbsOnDistribution.class, Verb.ReturnsWhatVerbNames.class, Verb.ArgumentsHandedOver.class,
-    Verb.ReadsOwnShapesAndRecords.class, Hook.OnlySdkMoments.class})
+    Verb.ReadsOwnShapesAndDocuments.class, Hook.OnlySdkMoments.class})
 public @interface Verb {
 
   /**
@@ -87,16 +87,16 @@ public @interface Verb {
   }
 
   /**
-   * A verb reads only its own type's shapes and records, and those of what
-   * it extends, as a hook does, by {@link Hook.ReadsOwnShapesAndRecords}.
+   * A verb reads only its own type's shapes and documents, and those of what
+   * it extends, as a hook does, by {@link Hook.ReadsOwnShapesAndDocuments}.
    */
   @Require(ArgumentsHandedOver.class)
-  record ReadsOwnShapesAndRecords() implements Rule.Compile.Check {
+  record ReadsOwnShapesAndDocuments() implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return element instanceof Method method
-          ? Hook.ReadsOwnShapesAndRecords.judged(ReadsOwnShapesAndRecords.class, method)
+          ? Hook.ReadsOwnShapesAndDocuments.judged(ReadsOwnShapesAndDocuments.class, method)
           : Optional.empty();
     }
   }

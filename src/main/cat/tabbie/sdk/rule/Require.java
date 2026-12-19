@@ -57,7 +57,7 @@ public @interface Require {
   Class<? extends Rule<?>>[] value();
 
   /**
-   * What a rule requires never leads back to it, so a reading can order the
+   * What a rule requires never leads back to it, so an ordinance can order the
    * rules.
    */
   record WithoutCycle() implements Rule.Compile.Check {

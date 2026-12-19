@@ -15,7 +15,7 @@ import lombok.NonNull;
 /**
  * Settings a Cat may hold several of, each with its own folder, such as a
  * game's {@code World}. A patch is a registered interface extending this one.
- * It may declare parameters, records the code keeps, and shapes, which are
+ * It may declare parameters, documents the code keeps, and shapes, which are
  * paths from its own folder. The Cat's own settings, the
  * {@link Parameter parameters} its distribution and its shapes declare, are
  * its Coat, which holds its patches.

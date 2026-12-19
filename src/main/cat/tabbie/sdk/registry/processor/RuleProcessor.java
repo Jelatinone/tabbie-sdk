@@ -26,7 +26,7 @@ import javax.tools.StandardLocation;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registration;
-import cat.tabbie.sdk.rule.Reading;
+import cat.tabbie.sdk.rule.Ordinance;
 import lombok.AccessLevel;
 import lombok.NonNull;
 import lombok.experimental.FieldDefaults;
@@ -35,7 +35,7 @@ import lombok.experimental.NonFinal;
 /**
  * Checks a module's declarations while it compiles, and writes its
  * registration index. Every type the compiler reads, and every type nested in
- * it, goes into one {@link Reading}, and each refusal is reported on the type
+ * it, goes into one {@link Ordinance}, and each refusal is reported on the type
  * it is about with its reason's message, as the registry checks it again when
  * it loads the module. The index lists the {@link Registered registered}
  * types: the SDK's version, then each one's binary name, one per line.
@@ -98,12 +98,12 @@ public final class RuleProcessor extends AbstractProcessor {
     }
     Map<Type, TypeElement> types = new LinkedHashMap<>();
     nested(round.getRootElements()).forEach(element -> types.put(Type.of(element, elements), element));
-    Reading reading = Reading.compiling(types.keySet());
-    reading.refused().stream()
+    Ordinance ordinance = Ordinance.compile(types.keySet());
+    ordinance.refused().stream()
         .map(refused -> Map.entry(refused.about().around().getFirst(), refused.reason().message()))
         .distinct()
         .forEach(refused -> error(types.get(refused.getKey()), "%s", refused.getValue()));
-    List<Type> registered = reading.facts(Registered.NamesIdentifier.class).stream()
+    List<Type> registered = ordinance.facts(Registered.NamesIdentifier.class).stream()
         .map(Registered.Named::about)
         .toList();
     if (registered.isEmpty()) {

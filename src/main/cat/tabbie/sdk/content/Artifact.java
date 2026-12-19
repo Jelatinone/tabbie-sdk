@@ -56,7 +56,7 @@ public interface Artifact extends Release.Payload {
         .map(Distribution.Names::names)
         .orElse(Set.of());
     Type kind = Type.of(family);
-    return registry.reading().facts(Install.Installs.class).stream()
+    return registry.ordinance().facts(Install.Installs.class).stream()
         .filter(installed -> installed.owner().about().is(Artifact.class))
         .filter(installed -> kind.is(installed.owner().about()) || installed.owner().about().is(kind))
         .flatMap(installed -> installed.regions().stream())

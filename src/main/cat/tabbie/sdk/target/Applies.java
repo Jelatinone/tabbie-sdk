@@ -305,7 +305,7 @@ public @interface Applies {
       Set<String> names = registry.about(build.distribution(), Distribution.GoesBy.class)
           .map(Distribution.Names::names)
           .orElse(Set.of());
-      boolean installed = registry.reading().facts(Install.Installs.class).stream()
+      boolean installed = registry.ordinance().facts(Install.Installs.class).stream()
           .filter(each -> names.contains(each.owner().identity().canonical()))
           .flatMap(each -> each.regions().stream())
           .anyMatch(region -> region.appliesTo(names) && region.appliesTo(build.environment())

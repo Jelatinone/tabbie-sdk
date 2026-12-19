@@ -152,7 +152,7 @@ public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Ru
   }
 
   /**
-   * A rule is a public record, so a reading can build it from the facts it
+   * A rule is a public record, so an ordinance can build it from the facts it
    * takes.
    */
   record IsRecord() implements Compile.Check {

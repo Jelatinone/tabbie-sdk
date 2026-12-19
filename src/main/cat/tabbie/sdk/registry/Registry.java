@@ -20,7 +20,7 @@ import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
 import cat.tabbie.sdk.rule.Fact;
-import cat.tabbie.sdk.rule.Reading;
+import cat.tabbie.sdk.rule.Ordinance;
 import cat.tabbie.sdk.rule.Rule;
 import lombok.NonNull;
 
@@ -32,13 +32,13 @@ import lombok.NonNull;
  *
  * <p>
  * Each listed type, and every type nested in it, goes into one
- * {@link Reading}, whose facts are all there is to know of them: which type an
- * identifier names, the line each distribution reads, where files are
- * installed. The same rules ran while each module compiled, over that module
- * alone. They run again because the SDK a module runs against may not be the
- * one it compiled against, and because here they see every module, so an
- * identifier two modules share is refused by the rule that refuses it within
- * one.
+ * {@link Ordinance}, whose facts are all there is to know of them: which type
+ * an identifier names, the line each distribution reads, where files are
+ * installed. The same rules were interpreted while each module compiled, over
+ * that module alone. They are interpreted again because the SDK a module runs
+ * against may not be the one it compiled against, and because here they see
+ * every module, so an identifier two modules share is refused by the rule that
+ * refuses it within one.
  *
  * <p>
  * A module is read whole or not at all. One whose index can't be read, that
@@ -49,13 +49,14 @@ import lombok.NonNull;
  *
  * @param registrations registrations, in the order they were found, those
  *                      refused left out
- * @param reading       what follows from their types
+ * @param ordinance     the ordinance over their types, with every fact and
+ *                      refusal
  * @param refused       each module refused, by its origin, with every reason
  *                      it was refused for
  */
 public record Registry(
     @NonNull List<Registration> registrations,
-    @NonNull Reading reading,
+    @NonNull Ordinance ordinance,
     @NonNull Map<String, List<Reason>> refused) {
 
   /**
@@ -91,17 +92,17 @@ public record Registry(
         .flatMap(type -> nested(Type.of(type)))
         .distinct()
         .forEach(type -> holders.computeIfAbsent(type, _ -> new ArrayList<>()).add(registration)));
-    Reading reading = Reading.loaded(holders.keySet());
+    Ordinance ordinance = Ordinance.runtime(holders.keySet());
     Map<String, List<Reason>> found = new LinkedHashMap<>();
     holders.forEach((type, holding) -> {
       if (holding.size() > 1) {
         holding.forEach(each -> refuse(found, each, new Reason.Registry.Duplicate(type.binary())));
       }
     });
-    reading.refused().forEach(each -> holders.get(each.about().around().getFirst())
+    ordinance.refused().forEach(each -> holders.get(each.about().around().getFirst())
         .forEach(registration -> refuse(found, registration, each.reason())));
     if (found.isEmpty()) {
-      return new Registry(registrations, reading, refused);
+      return new Registry(registrations, ordinance, refused);
     }
     Map<String, List<Reason>> more = new LinkedHashMap<>(refused);
     more.putAll(found);
@@ -216,7 +217,7 @@ public record Registry(
    *         that kind
    */
   public <Kind> Optional<Type> named(@NonNull Identity<Kind> identity, @NonNull Class<Kind> kind) {
-    return reading.facts(Registered.NamesIdentifier.class).stream()
+    return ordinance.facts(Registered.NamesIdentifier.class).stream()
         .filter(named -> named.identity().equals(identity) && named.about().is(kind))
         .map(Registered.Named::about)
         .findFirst();
@@ -225,7 +226,7 @@ public record Registry(
   /**
    * Finds one fact about the type an identifier names, such as the line a
    * distribution reads. Something wanting several about each type joins them
-   * from the {@link #reading()}.
+   * from the {@link #ordinance()}.
    *
    * @param <Held>   the kind of fact
    * @param identity the identifier
@@ -236,9 +237,9 @@ public record Registry(
    */
   public <Held extends Fact> Optional<Held> about(@NonNull Identity<?> identity,
       @NonNull Class<? extends Rule<Held>> source) {
-    return reading.facts(Registered.NamesIdentifier.class).stream()
+    return ordinance.facts(Registered.NamesIdentifier.class).stream()
         .filter(named -> named.identity().equals(identity))
         .findFirst()
-        .flatMap(named -> reading.facts(source).about(named.about()));
+        .flatMap(named -> ordinance.facts(source).about(named.about()));
   }
 }

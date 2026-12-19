@@ -8,8 +8,8 @@
  * rule gives it with {@link cat.tabbie.sdk.rule.Require}.
  *
  * <p>
- * A {@link cat.tabbie.sdk.rule.Reading} reads a module's code together, or
- * every loaded module's, and runs each rule once, after those it requires, so
- * all it keeps is what the rules gave and refused.
+ * An {@link cat.tabbie.sdk.rule.Ordinance} reads a module's code together, or
+ * every loaded module's, and interprets each rule once, after those it
+ * requires, so all it keeps is what the rules gave and refused.
  */
 package cat.tabbie.sdk.rule;

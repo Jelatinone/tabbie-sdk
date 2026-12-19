@@ -4,14 +4,13 @@ import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
-import cat.tabbie.sdk.metatabbie.Metatabbie;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
 import cat.tabbie.sdk.rule.Rule;
 import lombok.NonNull;
 
 /**
- * Whether what a type is, extends or is laid out inside keeps it with the
+ * Whether what a shape extends or is laid out inside keeps its files with the
  * Coat, when it says nothing itself with {@link Tracked @Tracked} or
  * {@link Untracked @Untracked}.
  *
@@ -22,17 +21,14 @@ import lombok.NonNull;
 public record Kept(@NonNull Type about, boolean kept, @NonNull String why) implements Fact {
 
   /**
-   * Decides whether a type is kept when it says nothing: a record the code
-   * keeps is; else the nearest type it extends that says decides; else the
-   * nearest it is laid out inside; else it is kept only as part of each patch.
+   * Decides whether a type is kept when it says nothing: the nearest type it
+   * extends that says decides; else the nearest it is laid out inside; else it
+   * is kept only as part of each patch.
    *
    * @param type the type
    * @return whether it is kept, and what decided it
    */
   public static Kept of(@NonNull Type type) {
-    if (type instanceof Type.Record && type.is(Metatabbie.class)) {
-      return new Kept(type, true, "a record the code keeps is kept with the Coat");
-    }
     Optional<Type> extended = type.lineage().stream().skip(1).filter(Kept::says).findFirst();
     if (extended.isPresent()) {
       return said(type, "it extends", extended.get());

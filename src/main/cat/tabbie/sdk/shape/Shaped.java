@@ -111,6 +111,16 @@ public @interface Shaped {
    */
   @Ruled(Shaped.class)
   interface Kind {
+
+    /**
+     * Whether a type is a shape, or has one nested in it.
+     *
+     * @param type the type
+     * @return true when it does
+     */
+    static boolean within(@NonNull Type type) {
+      return type.is(Kind.class) || type.nested().stream().anyMatch(Kind::within);
+    }
   }
 
   /**

@@ -36,7 +36,6 @@ import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
 import cat.tabbie.sdk.shape.Interpreted;
 import cat.tabbie.sdk.shape.Shaped;
-import cat.tabbie.sdk.shape.Untracked;
 import lombok.NonNull;
 
 /**
@@ -75,12 +74,12 @@ import lombok.NonNull;
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
-@Target({ElementType.METHOD, ElementType.RECORD_COMPONENT})
-@Ruled({Parameter.OnKeyedShapeOrRegistered.class, Parameter.FileKeepsKeys.class, Parameter.NotUntracked.class,
+@Target({ ElementType.METHOD, ElementType.RECORD_COMPONENT })
+@Ruled({ Parameter.OnKeyedShapeOrRegistered.class, Parameter.FileKeepsKeys.class,
     Parameter.HasRegisteredOwner.class, Parameter.OverrideNotRestated.class, Parameter.HasDefault.class,
     Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.RecordMarksFields.class,
     Parameter.LoneFieldNamesNoKey.class, Parameter.KeysUnique.class, Command.RecordsUnique.class,
-    Parameter.Declares.class, Parameter.Defaults.class, Metatabbie.Retains.class, Metatabbie.KeptOnce.class})
+    Parameter.Declares.class, Parameter.Defaults.class, Document.Retains.class, Document.KeptOnce.class })
 public @interface Parameter {
 
   /**
@@ -235,7 +234,7 @@ public @interface Parameter {
     /**
      * Describes its change as every change it is: its own, and that of each
      * field users set, when it returns a record. Core hands each to
-     * {@link cat.tabbie.sdk.rule.Reading#judge} before it keeps the value.
+     * {@link cat.tabbie.sdk.rule.Ordinance#judge} before it keeps the value.
      *
      * @param method the method declaring it, or one overriding that
      * @param before the old value
@@ -340,38 +339,19 @@ public @interface Parameter {
   }
 
   /**
-   * A parameter's type isn't {@code @Untracked}: a Cat's parameters travel
-   * with it, not with its Bed.
-   */
-  @Require(FileKeepsKeys.class)
-  record NotUntracked() implements Rule.Compile.Check {
-
-    @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)
-          || type instanceof Type.Record) {
-        return Optional.empty();
-      }
-      return type.has(Untracked.class)
-          ? Optional.of(Reason.Declaration.of(NotUntracked.class, method.display(), """
-              %s is a parameter, so its type can't be @Untracked: a Cat's parameters travel with it, not with its \
-              Bed.""").withFix(new Fix.Remove("@Untracked")))
-          : Optional.empty();
-    }
-  }
-
-  /**
-   * A parameter is kept under a registered owner.
+   * A parameter is kept under a registered owner, as a document is by
+   * {@link Document.HasKey}. It is judged only where a parameter may sit, so
+   * one out of place is refused for that alone.
    *
    * @param retained what the type declaring it keeps
    */
   @Require(FileKeepsKeys.class)
-  record HasRegisteredOwner(@Require(Metatabbie.Retains.class) @NonNull Metatabbie.Retained retained)
+  record HasRegisteredOwner(@Require(Document.Retains.class) @NonNull Document.Retained retained)
       implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return !retained.metatabbie() && retained.key().isEmpty()
+      return retained.key().isEmpty()
           ? Optional.of(Reason.Declaration.ownerless(HasRegisteredOwner.class, element.display()))
           : Optional.empty();
     }
@@ -381,7 +361,7 @@ public @interface Parameter {
    * An override of a parameter takes its key and modifiers from the original,
    * so it doesn't restate {@code @Parameter}.
    */
-  @Require({OnKeyedShapeOrRegistered.class, FileKeepsKeys.class})
+  @Require({ OnKeyedShapeOrRegistered.class, FileKeepsKeys.class })
   record OverrideNotRestated() implements Rule.Compile.Check {
 
     @Override
@@ -416,10 +396,10 @@ public @interface Parameter {
       }
       return !(type instanceof Type.Record) && method.flags().contains(AccessFlag.ABSTRACT)
           && !Patch.references(method.returns())
-          ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(method),
-              "%s is a parameter with no default.")
-              .withFix(new Fix.Help("Make it a default method whose body returns the default.")))
-          : Optional.empty();
+              ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(method),
+                  "%s is a parameter with no default.")
+                  .withFix(new Fix.Help("Make it a default method whose body returns the default.")))
+              : Optional.empty();
     }
   }
 
@@ -523,8 +503,8 @@ public @interface Parameter {
                 .map(key -> Reason.Declaration.of(LoneFieldNamesNoKey.class, String.format("%s.%s", record.display(),
                     lone.name()),
                     """
-                    %1$s names the key %2$s, but it's its record's only field users set, so it's kept under its \
-                    parameter's key and %2$s is never used.""", key)
+                        %1$s names the key %2$s, but it's its record's only field users set, so it's kept under its \
+                        parameter's key and %2$s is never used.""", key)
                     .withFix(new Fix.Help("Write @Parameter without a key.")));
           });
     }
@@ -656,7 +636,7 @@ public @interface Parameter {
         return Outcome.holds();
       }
       Class<?> loaded = type.reflected().orElseThrow();
-      Object defaults = Proxy.newProxyInstance(loaded.getClassLoader(), new Class<?>[] {loaded},
+      Object defaults = Proxy.newProxyInstance(loaded.getClassLoader(), new Class<?>[] { loaded },
           (proxy, called, arguments) -> {
             if (called.isDefault()) {
               return InvocationHandler.invokeDefault(proxy, called, arguments);

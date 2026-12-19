@@ -19,19 +19,36 @@ import lombok.NonNull;
  * Keeps what it marks in the Coat's history: a shape with the Coat, or with
  * the patch whose folder it is inside. Tracking is declared only, like
  * {@code git add}: outside a patch no shape is kept unless it says so, and
- * everything beneath a tracked folder is kept too. A record the code keeps is
- * kept already, unless {@link Untracked @Untracked}. It is refused where it
- * changes nothing.
+ * everything beneath a tracked folder is kept too. It is about files: where a
+ * {@link cat.tabbie.sdk.metatabbie.Document document} is kept is its place's to
+ * say. It is refused where it changes nothing.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Kept.Finds.class, Tracked.NotAlsoUntracked.class, Tracked.ChangesSomething.class})
+@Ruled({Kept.Finds.class, Tracked.AboutFiles.class, Tracked.NotAlsoUntracked.class,
+    Tracked.ChangesSomething.class})
 public @interface Tracked {
+
+  /**
+   * {@code @Tracked} and {@code @Untracked} say something about files: they sit
+   * on a shape, or on a type with one in it.
+   */
+  record AboutFiles() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element instanceof Type type && !Shaped.Kind.within(type)
+          ? Optional.of(Reason.Declaration.redundant(AboutFiles.class, type.display(),
+              type.has(Tracked.class) ? "Tracked" : "Untracked", "nothing within it is a shape"))
+          : Optional.empty();
+    }
+  }
 
   /**
    * A shape doesn't say both that it is tracked and that it isn't.
    */
+  @Require(AboutFiles.class)
   record NotAlsoUntracked() implements Rule.Compile.Check {
 
     @Override

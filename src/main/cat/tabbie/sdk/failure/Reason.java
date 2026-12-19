@@ -329,11 +329,11 @@ public sealed interface Reason {
     }
 
     /**
-     * Refuses a record Tabbie keeps, or a type declaring parameters, with no
+     * Refuses a document Tabbie keeps, or a type declaring parameters, with no
      * registered type around it, so it has no key to be kept under.
      *
      * @param rule        the rule refusing it
-     * @param declaration the record or type
+     * @param declaration the document or type
      * @return the refusal
      */
     public static Declaration ownerless(@NonNull Class<? extends Rule> rule,

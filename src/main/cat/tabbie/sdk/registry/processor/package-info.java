@@ -7,8 +7,8 @@
  *
  * <p>
  * {@link RuleProcessor} puts every type into one
- * {@link cat.tabbie.sdk.rule.Reading}, which runs the same compile
- * {@link cat.tabbie.sdk.rule.Rule rules} the registry runs when it loads a
+ * {@link cat.tabbie.sdk.rule.Ordinance}, which interprets the same compile
+ * {@link cat.tabbie.sdk.rule.Rule rules} as the registry's does when it loads a
  * module, reports each refusal, and lists the registered types in the module's
  * {@link cat.tabbie.sdk.registry.Registration} index.
  */

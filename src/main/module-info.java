@@ -11,7 +11,8 @@
  * <li>{@link cat.tabbie.sdk.code}: code as tabbie reads it, alike while a
  * module compiles and once it loads</li>
  * <li>{@link cat.tabbie.sdk.rule}: facts about code, the rules they follow
- * from, which annotations and types name, and the reading running them</li>
+ * from, which annotations and types name, and the ordinance interpreting
+ * them</li>
  * <li>{@link cat.tabbie.sdk.registry}: registration, and the registry reading
  * every module's distributions, content families and shapes, reading each
  * declaration and checking it by the SDK's rules</li>

@@ -23,25 +23,25 @@ import lombok.NonNull;
 import lombok.experimental.FieldDefaults;
 
 /**
- * Code read together, and every fact its rules give about it: one module's
- * types while it compiles, or every loaded module's once they load.
+ * The rules code read together is under, and every fact they give about it: one
+ * module's types while it compiles, or every loaded module's once they load.
  *
  * <p>
- * Each rule runs once, in order, after every rule it requires: at each element
- * it is named for, and, where it requires a fact an element
- * {@link Rule#inheritsFrom(Element) inherits}, at that element too. An
+ * It interprets each rule once, in order, after every rule it requires. The
+ * rule runs at each element it is named for, and, where it requires a fact an
+ * element {@link Rule#inheritsFrom(Element) inherits}, at that element too. An
  * element is under the rules named with {@link Ruled @Ruled} by each
  * annotation written on it, and by what those annotations carry; a type is
  * under those it and each type it extends name.
  *
  * <p>
  * No rule asks another for anything. What a rule needs is complete before it
- * runs, so nothing is worked out twice, and all there is to keep is what the
- * rules gave and refused. A rule asking for a {@link Moment} waits for it to
- * happen.
+ * is interpreted, so nothing is worked out twice, and all there is to keep is
+ * what the rules gave and refused. A rule asking for a {@link Moment} waits for
+ * it to happen.
  */
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
-public final class Reading {
+public final class Ordinance {
 
   Set<Element> code;
 
@@ -62,11 +62,12 @@ public final class Reading {
   }
 
   /**
-   * Starts a reading, with no rule run.
+   * Finds the rules some types are under, and orders them, with none
+   * interpreted yet.
    *
    * @param types the types, each with its members
    */
-  private Reading(Collection<Type> types) {
+  private Ordinance(Collection<Type> types) {
     code = types.stream()
         .flatMap(type -> elements(type).stream())
         .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -86,45 +87,46 @@ public final class Reading {
   }
 
   /**
-   * Reads a module's types while it compiles, by its compile rules alone,
-   * since other modules' facts aren't there to read.
+   * Reads a module's types while it compiles, interpreting their compile rules
+   * alone, since other modules' facts aren't there to read.
    *
    * @param types the types, those nested in others included
-   * @return the reading
+   * @return the ordinance, with every fact and refusal
    * @throws IllegalStateException when rules require each other, or one can't
    *                               be built, which the rules on rules refuse
    *                               while the SDK compiles
    */
-  public static Reading compiling(@NonNull Collection<Type> types) {
-    Reading reading = new Reading(types);
-    reading.run(Rule.Compile.class);
-    return reading;
+  public static Ordinance compile(@NonNull Collection<Type> types) {
+    Ordinance ordinance = new Ordinance(types);
+    ordinance.interpret(Rule.Compile.class);
+    return ordinance;
   }
 
   /**
-   * Reads every loaded module's types, by their compile rules and then, when
-   * nothing was refused, by their runtime rules. A runtime rule may conclude
-   * from a fact's absence, and a fact is absent for the wrong reason where
-   * what gives it was refused.
+   * Reads every loaded module's types, interpreting their compile rules and
+   * then, when nothing was refused, their runtime rules. A runtime rule may
+   * conclude from a fact's absence, and a fact is absent for the wrong reason
+   * where what gives it was refused.
    *
    * @param types the types, those nested in others included
-   * @return the reading
+   * @return the ordinance, with every fact and refusal
    * @throws IllegalStateException when rules require each other, or one can't
    *                               be built, which the rules on rules refuse
    *                               while the SDK compiles
    */
-  public static Reading loaded(@NonNull Collection<Type> types) {
-    Reading reading = compiling(types);
-    if (reading.refused.isEmpty()) {
-      reading.run(Rule.Runtime.class);
+  public static Ordinance runtime(@NonNull Collection<Type> types) {
+    Ordinance ordinance = compile(types);
+    if (ordinance.refused.isEmpty()) {
+      ordinance.interpret(Rule.Runtime.class);
     }
-    return reading;
+    return ordinance;
   }
 
   /**
    * Returns what was refused, each rule's refusal of an element once.
    *
-   * @return the refusals, in the order the rules ran, empty when none was
+   * @return the refusals, in the order the rules were interpreted, empty when
+   *         nothing was refused
    */
   public List<Refused> refused() {
     return List.copyOf(refused);
@@ -156,9 +158,9 @@ public final class Reading {
    */
   public <Joined extends Record> List<Joined> join(@NonNull Class<Joined> type) {
     Class<?> first = Stream.of(type.getRecordComponents())
-        .filter(Reading::single)
+        .filter(Ordinance::single)
         .findFirst()
-        .<Class<?>>map(Reading::source)
+        .<Class<?>>map(Ordinance::source)
         .orElseThrow(() -> new IllegalArgumentException(String.format(
             "%s takes a fact as it is, which says what each record is about.", type.getName())));
     return given.getOrDefault(first, List.of()).stream()
@@ -174,23 +176,25 @@ public final class Reading {
    *
    * <p>
    * An element outside what was read, such as a field of a record the SDK
-   * declares, is judged by its own type's compile rules, read for it.
+   * declares, is judged by its own type's compile rules, interpreted for it.
    *
    * @param moment what is happening
-   * @return the refusals, in the order the rules run, empty when none refuses
+   * @return the refusals, in the order the rules are interpreted, empty when
+   *         none refuses
    */
   public List<Refused> judge(@NonNull Moment moment) {
     Element about = moment.about();
     if (!code.contains(about)) {
-      return compiling(List.of(about.around().getFirst())).judge(moment);
+      return compile(List.of(about.around().getFirst())).judge(moment);
     }
     List<Refused> judged = new ArrayList<>();
     for (Class<?> rule : named.keySet()) {
       boolean asks = Stream.of(rule.getRecordComponents())
           .anyMatch(component -> moment(component) && component.getType().isInstance(moment));
       List<Refused> sofar = Stream.concat(refused.stream(), judged.stream()).toList();
-      if (asks && runs(rule, about, sofar) && processed((Rule<?>) build(rule, taken(rule, about, Optional.of(moment))
-          .orElseThrow()), about) instanceof Outcome.Refuses<?>(Reason reason)) {
+      if (asks && interpretableAt(rule, about, sofar)
+          && processed((Rule<?>) build(rule, taken(rule, about, Optional.of(moment))
+              .orElseThrow()), about) instanceof Outcome.Refuses<?>(Reason reason)) {
         judged.add(new Refused(about, rule, reason));
       }
     }
@@ -198,20 +202,21 @@ public final class Reading {
   }
 
   /**
-   * Runs the rules of one kind, each once, at every element it runs at, then
-   * judges each {@link Moment} they gave.
+   * Interprets the rules of one kind, each once, at every element it is
+   * {@link #interpretableAt interpretable at}, then judges each {@link Moment}
+   * they gave. A rule asking for a moment is left for {@link #judge(Moment)}.
    *
-   * @param kind the kind
+   * @param kind the kind, {@link Rule.Compile} or {@link Rule.Runtime}
    */
-  private void run(Class<?> kind) {
+  private void interpret(Class<?> kind) {
     List<Given> happening = new ArrayList<>();
     named.forEach((rule, elements) -> {
-      if (!kind.isAssignableFrom(rule) || Stream.of(rule.getRecordComponents()).anyMatch(Reading::moment)) {
+      if (!kind.isAssignableFrom(rule) || Stream.of(rule.getRecordComponents()).anyMatch(Ordinance::moment)) {
         return;
       }
       List<Given> facts = new ArrayList<>();
       for (Element element : code) {
-        if (!runs(rule, element, refused)) {
+        if (!interpretableAt(rule, element, refused)) {
           continue;
         }
         switch (processed((Rule<?>) build(rule, taken(rule, element, Optional.empty()).orElseThrow()), element)) {
@@ -237,30 +242,31 @@ public final class Reading {
   }
 
   /**
-   * Whether a rule runs at an element: it is named there, or requires a fact
-   * the element inherits; each fact it can't run without is there; and each
-   * rule it requires ran there without refusing.
+   * Whether a rule is interpretable at an element: it is named there, or
+   * requires a fact the element inherits; each fact it can't do without is
+   * there; and each rule it requires is interpretable there too, and didn't
+   * refuse.
    *
    * @param rule    the rule
    * @param element the element
    * @param refused what was refused so far
-   * @return true when it runs there
+   * @return true when it is
    */
-  private boolean runs(Class<?> rule, Element element, Collection<Refused> refused) {
+  private boolean interpretableAt(Class<?> rule, Element element, Collection<Refused> refused) {
     List<Optional<Given>> facts = Stream.of(rule.getRecordComponents())
-        .filter(Reading::single)
+        .filter(Ordinance::single)
         .map(component -> at(source(component), element))
         .toList();
     boolean placed = named.getOrDefault(rule, Set.of()).contains(element)
         || facts.stream().flatMap(Optional::stream).anyMatch(Given::inherited);
     return placed && facts.stream().allMatch(Optional::isPresent)
-        && gates(rule).allMatch(gate -> runs(gate, element, refused)
+        && gates(rule).allMatch(gate -> interpretableAt(gate, element, refused)
             && refused.stream().noneMatch(each -> each.rule() == gate && each.about().equals(element)));
   }
 
   /**
    * Finds the fact an element inherits from a rule not named at it: that of the
-   * first element the rule names with one. An element outside the reading,
+   * first element the rule names with one. An element outside what was read,
    * such as another module's while this one compiles, is processed for it.
    *
    * @param rule    the rule, which requires nothing
@@ -491,14 +497,14 @@ public final class Reading {
    * are here to run.
    *
    * @param rules the rules
-   * @return the rules, in the order they run
+   * @return the rules, in the order they are interpreted
    * @throws IllegalStateException when rules require each other
    */
   private static List<Class<?>> ordered(Set<Class<?>> rules) {
     Map<Class<?>, Set<Class<?>>> pending = new LinkedHashMap<>();
     rules.forEach(rule -> pending.put(rule, Stream.concat(gates(rule), Stream.of(rule.getRecordComponents())
         .filter(component -> !moment(component))
-        .<Class<?>>map(Reading::source))
+        .<Class<?>>map(Ordinance::source))
         .collect(Collectors.toSet())));
     List<Class<?>> ordered = new ArrayList<>();
     while (!pending.isEmpty()) {
@@ -540,7 +546,7 @@ public final class Reading {
   }
 
   /**
-   * Loads a rule, which the compiler knows only by name, since running it
+   * Loads a rule, which the compiler knows only by name, since interpreting it
    * takes its class.
    *
    * @param rule the rule, as a reader sees it

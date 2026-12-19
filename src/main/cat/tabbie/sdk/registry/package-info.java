@@ -5,7 +5,7 @@
  * processor lists those types in the module's {@link Registration} index, and
  * core reads every module's index into a {@link Registry}, which puts each
  * registered type and every type nested in it into one
- * {@link cat.tabbie.sdk.rule.Reading}, so what one module names in another is
- * found there, by the same rules the processor runs while each compiles.
+ * {@link cat.tabbie.sdk.rule.Ordinance}, so what one module names in another is
+ * found there, by the same rules the processor interprets while each compiles.
  */
 package cat.tabbie.sdk.registry;

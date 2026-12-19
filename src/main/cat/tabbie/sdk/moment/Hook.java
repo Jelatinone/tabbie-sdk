@@ -18,7 +18,7 @@ import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.code.Values;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
-import cat.tabbie.sdk.metatabbie.Metatabbie;
+import cat.tabbie.sdk.metatabbie.Document;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
@@ -47,7 +47,7 @@ import lombok.NonNull;
  * sequence. Every hook's mark declares {@code int order() default 1}.
  *
  * <p>
- * Every hook is handed its shapes and the records its code keeps. A moment
+ * Every hook is handed its shapes and the documents its code keeps. A moment
  * that hands over more says so with {@link #hands()}, as a change hands its
  * {@link Change}.
  */
@@ -55,13 +55,13 @@ import lombok.NonNull;
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.ANNOTATION_TYPE)
 @Ruled({Hook.OnRegisteredShapeOrRecord.class, Hook.PublicOnRecord.class, Hook.ReturnsNothingOrVerdict.class,
-    Hook.ArgumentsHandedOver.class, Hook.ReadsOwnShapesAndRecords.class, Hook.Guarded.class,
+    Hook.ArgumentsHandedOver.class, Hook.ReadsOwnShapesAndDocuments.class, Hook.Guarded.class,
     Hook.GuardNotOverridden.class,
-    Hook.OnlySdkMoments.class, Hook.OrderAtLeastOne.class, Hook.ReadsAfterWrite.class})
+    Hook.OnlySdkMoments.class, Hook.OrderAtLeastOne.class})
 public @interface Hook {
 
   /**
-   * Returns what the moment hands its hooks besides shapes and records.
+   * Returns what the moment hands its hooks besides shapes and documents.
    *
    * @return the types handed over, none by default
    */
@@ -199,10 +199,10 @@ public @interface Hook {
   }
 
   /**
-   * Each argument of a hook is one Tabbie hands over: a shape, a record the
-   * code keeps, as a {@code Metatabbie.Document} or an {@code Optional}, or
-   * what the hook's moment {@link Hook#hands() hands} over. A verb's are
-   * judged so by {@link Verb.ArgumentsHandedOver}.
+   * Each argument of a hook is one Tabbie hands over: a shape, a
+   * {@link Document document} the code keeps, or what the hook's moment
+   * {@link Hook#hands() hands} over. A verb's are judged so by
+   * {@link Verb.ArgumentsHandedOver}.
    */
   @Require({OnRegisteredShapeOrRecord.class, PublicOnRecord.class})
   record ArgumentsHandedOver() implements Rule.Compile.Check {
@@ -229,9 +229,8 @@ public @interface Hook {
           .map(argument -> Reason.Declaration.of(rule, method.display(),
               "%s takes a %s, which Tabbie can't hand over.", argument.type().map(Type::name)
                   .orElse(argument.qualified()))
-              .withFix(new Fix.Help("""
-                  Take a shape, or a record the code keeps, as a Metatabbie.Document or an Optional, and read \
-                  parameters through this or a handle.""")));
+              .withFix(new Fix.Help(
+                  "Take a shape, or a document the code keeps, and read parameters through this or a handle.")));
     }
 
     /**
@@ -250,40 +249,33 @@ public @interface Hook {
     }
 
     /**
-     * Finds what an argument hands over: a shape, as written, or the record
-     * a {@code Metatabbie.Document} or an {@code Optional} wraps.
+     * Finds what an argument hands over: a shape or a document.
      *
      * @param argument the argument, as written
      * @return the type handed over, or empty when it is none Tabbie hands
      *         over
      */
     public static Optional<Type> reached(@NonNull Use argument) {
-      boolean wrapped = argument.is(Metatabbie.Document.class) || argument.is(Optional.class);
-      Optional<Type> reached = wrapped
-          ? argument.arguments().stream().findFirst().flatMap(Use::type)
-          : argument.type();
-      return reached.filter(each -> wrapped
-          ? each instanceof Type.Record && each.is(Metatabbie.class)
-          : each.is(Shaped.Kind.class));
+      return argument.type().filter(each -> each.is(Shaped.Kind.class) || Document.declared(each));
     }
   }
 
   /**
-   * A hook reads only its own type's shapes and records, and those of what
+   * A hook reads only its own type's shapes and documents, and those of what
    * it extends. A verb's are judged so by
-   * {@link Verb.ReadsOwnShapesAndRecords}.
+   * {@link Verb.ReadsOwnShapesAndDocuments}.
    */
   @Require(ArgumentsHandedOver.class)
-  record ReadsOwnShapesAndRecords() implements Rule.Compile.Check {
+  record ReadsOwnShapesAndDocuments() implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return element instanceof Method method ? judged(ReadsOwnShapesAndRecords.class, method) : Optional.empty();
+      return element instanceof Method method ? judged(ReadsOwnShapesAndDocuments.class, method) : Optional.empty();
     }
 
     /**
      * Judges each argument of a hook or verb, by whether it reads its own
-     * type's shapes and records, or those of what it extends.
+     * type's shapes and documents, or those of what it extends.
      *
      * @param rule   the rule judging it, which a refusal names
      * @param method the hook or verb
@@ -299,8 +291,8 @@ public @interface Hook {
           .findFirst()
           .map(reached -> Reason.Declaration.of(rule, method.display(),
               """
-                  %1$s reads %2$s, which belongs to %3$s. A moment sees its own type's shapes and records, and \
-                  those of what it extends.""", reached.display(), reached.outermost().display())
+                  %1$s reads %2$s, which belongs to %3$s. A moment sees its own type's shapes and documents, \
+                  and those of what it extends.""", reached.display(), reached.outermost().display())
               .withFix(new Fix.Help(String.format("Extend %s, or remove it.", reached.outermost().display()))));
     }
   }
@@ -402,57 +394,6 @@ public @interface Hook {
      */
     static int order(@NonNull Values written) {
       return written.strings("order").stream().findFirst().map(Integer::parseInt).orElse(1);
-    }
-  }
-
-  /**
-   * A hook reading a record as an {@code Optional} runs after a hook of its
-   * type writing it at the same moment, at a higher order, since hooks at one
-   * order may run at the same time.
-   */
-  @Require(OrderAtLeastOne.class)
-  record ReadsAfterWrite() implements Rule.Compile.Check {
-
-    @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
-      }
-      return method.annotations().stream()
-          .filter(written -> written.type().has(Hook.class))
-          .flatMap(written -> method.arguments().stream()
-              .filter(argument -> argument.is(Optional.class))
-              .flatMap(argument -> argument.arguments().stream().findFirst().stream())
-              .flatMap(read -> type.methods().stream()
-                  .filter(writer -> !writer.name().equals(method.name()) && writes(writer, written, read))
-                  .findFirst()
-                  .map(writer -> Reason.Declaration.of(ReadsAfterWrite.class, type.display(method), """
-                      %s reads %s at order %s of @%s, where %s writes it, and hooks at one order may run at \
-                      the same time.""", read.type().map(Type::name).orElse(read.qualified()),
-                      OrderAtLeastOne.order(written), written.type().display(), type.display(writer))
-                      .withFix(new Fix.Write(String.format("@%s(order = %d)", written.type().display(),
-                          OrderAtLeastOne.order(written) + 1))))
-                  .stream()))
-          .findFirst();
-    }
-
-    /**
-     * Whether a method writes a record at a hook's moment and order: it
-     * carries the same mark at the same order, and takes the record as a
-     * {@code Metatabbie.Document}.
-     *
-     * @param writer  the method
-     * @param written the reader's mark, as written
-     * @param read    the record read
-     * @return true when it does
-     */
-    private static boolean writes(Method writer, Values written, Use read) {
-      return writer.annotations().stream()
-          .anyMatch(mark -> mark.type().qualified().equals(written.type().qualified())
-              && OrderAtLeastOne.order(mark) == OrderAtLeastOne.order(written))
-          && writer.arguments().stream()
-              .anyMatch(argument -> argument.is(Metatabbie.Document.class) && argument.arguments().stream()
-                  .anyMatch(each -> each.qualified().equals(read.qualified())));
     }
   }
 }

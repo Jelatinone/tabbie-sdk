@@ -7,7 +7,7 @@ package cat.tabbie.sdk.rule;
  * is read, but each time that moment happens at an element it runs at.
  *
  * <p>
- * Core hands one over with {@link Reading#judge(Moment)}. A rule may give one
+ * Core hands one over with {@link Ordinance#judge(Moment)}. A rule may give one
  * too, as a fact, for something that happens as the code is read: a parameter's
  * default is a change into that value. It is then judged at the element it is
  * about, and a refusal is of the element the rule gave it at.
