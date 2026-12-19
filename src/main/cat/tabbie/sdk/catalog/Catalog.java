@@ -52,7 +52,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Catalog.OnRegisteredOrBound.class, Catalog.NamesOrderedVersion.class})
+@Ruled({ Catalog.OnRegisteredOrBound.class, Catalog.NamesOrderedVersion.class })
 public @interface Catalog {
 
   /**
@@ -216,7 +216,7 @@ public @interface Catalog {
       if (!(element instanceof Type type)) {
         return Outcome.holds();
       }
-      List<Line> near = lines.nearest(Distribution.levels(type));
+      List<Line> near = lines.nearest(Distribution.lineage(type));
       if (near.size() > 1) {
         return Outcome.refused(Reason.Declaration.tied(OneNearest.class, type.display(), "Catalog",
             near.stream().map(Line::about).map(Type::display).toList()));

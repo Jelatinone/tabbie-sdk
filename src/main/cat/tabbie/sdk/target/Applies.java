@@ -71,11 +71,11 @@ import lombok.NonNull;
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
-@Target({ElementType.METHOD, ElementType.TYPE})
+@Target({ ElementType.METHOD, ElementType.TYPE })
 @Repeatable(Applies.List.class)
-@Ruled({Applies.SaysSomething.class, Applies.BoundsHaveCatalog.class, Applies.ReadsBounds.class,
+@Ruled({ Applies.SaysSomething.class, Applies.BoundsHaveCatalog.class, Applies.ReadsBounds.class,
     Applies.NamesRegisteredDistributions.class, Applies.DistributionsReadBoundsLine.class,
-    Applies.BoundsAreVersions.class, Applies.RangeNotEmpty.class})
+    Applies.BoundsAreVersions.class, Applies.RangeNotEmpty.class })
 public @interface Applies {
 
   /**
@@ -161,7 +161,7 @@ public @interface Applies {
    */
   @Documented
   @Retention(RetentionPolicy.RUNTIME)
-  @Target({ElementType.METHOD, ElementType.TYPE})
+  @Target({ ElementType.METHOD, ElementType.TYPE })
   @Ruled(Applies.class)
   @interface List {
 
@@ -538,7 +538,7 @@ public @interface Applies {
    *
    * @param lines every line named
    */
-  @Require({SaysSomething.class, BoundsHaveCatalog.class})
+  @Require({ SaysSomething.class, BoundsHaveCatalog.class })
   record ReadsBounds(@Require(Catalog.NamesOrderedVersion.class) @NonNull Relation<Catalog.Line> lines)
       implements Rule.Compile<Bounded> {
 
@@ -723,7 +723,7 @@ public @interface Applies {
       if (!(element instanceof Type type)) {
         return Outcome.holds();
       }
-      java.util.List<Type> near = Distribution.levels(type).stream()
+      java.util.List<Type> near = Distribution.lineage(type).stream()
           .map(level -> level.stream().filter(each -> !named(each).isEmpty()).toList())
           .filter(level -> !level.isEmpty())
           .findFirst()

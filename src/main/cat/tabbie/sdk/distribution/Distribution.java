@@ -61,8 +61,8 @@ import lombok.NonNull;
  * {@link Resume @Resume}. Being proxied, never instantiated, a distribution is
  * an interface. These rules are a distribution's, beside it here.
  */
-@Ruled({Distribution.IsInterface.class, Distribution.EachVerbOnce.class, Distribution.HoldPairsWithResume.class,
-    Distribution.GoesBy.class, Catalog.OneNearest.class, Applies.OneNearestEnvironments.class})
+@Ruled({ Distribution.IsInterface.class, Distribution.EachVerbOnce.class, Distribution.HoldPairsWithResume.class,
+    Distribution.GoesBy.class, Catalog.OneNearest.class, Applies.OneNearestEnvironments.class })
 public interface Distribution {
 
   /**
@@ -73,7 +73,7 @@ public interface Distribution {
    * @param type the distribution
    * @return the levels, itself alone first
    */
-  static List<List<Type>> levels(@NonNull Type type) {
+  static List<List<Type>> lineage(@NonNull Type type) {
     List<List<Type>> levels = new ArrayList<>();
     Set<Type> seen = new HashSet<>();
     List<Type> level = List.of(type);
@@ -118,7 +118,7 @@ public interface Distribution {
     @Override
     public Outcome<Names> process(@NonNull Element element) {
       return element instanceof Type type
-          ? Outcome.of(new Names(type, levels(type).stream()
+          ? Outcome.of(new Names(type, lineage(type).stream()
               .flatMap(List::stream)
               .flatMap(each -> named.about(each).stream())
               .map(each -> each.identity().canonical())
