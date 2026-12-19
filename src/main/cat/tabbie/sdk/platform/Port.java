@@ -4,6 +4,8 @@ import cat.tabbie.sdk.distribution.Start;
 import cat.tabbie.sdk.distribution.Stop;
 import cat.tabbie.sdk.failure.Refusal;
 import cat.tabbie.sdk.metatabbie.Parameter;
+import cat.tabbie.sdk.modifier.Max;
+import cat.tabbie.sdk.modifier.Min;
 import lombok.NonNull;
 
 /**
@@ -16,7 +18,7 @@ import lombok.NonNull;
  * @param number   the port's number, from 1 to 65535
  * @param protocol the protocol the game listens with
  */
-public record Port(@Parameter(min = 1, max = 65535) int number, @NonNull Protocol protocol) implements Resource {
+public record Port(@Parameter @Min(1) @Max(65535) int number, @NonNull Protocol protocol) implements Resource {
 
   /**
    * Claims the port before each start, before any shape's hooks.

@@ -22,6 +22,8 @@
  * <li>{@link cat.tabbie.sdk.dialogue}: what moments say and hear</li>
  * <li>{@link cat.tabbie.sdk.metatabbie}: what a Cat keeps and wears, such as
  * its saves</li>
+ * <li>{@link cat.tabbie.sdk.modifier}: what is written beside a declaration to
+ * say more of it, such as the bounds of a number</li>
  * <li>{@link cat.tabbie.sdk.content}: content, and the families it belongs
  * to</li>
  * <li>{@link cat.tabbie.sdk.distribution}: runtime families, how they start,
@@ -73,6 +75,7 @@ module cat.tabbie.sdk {
   exports cat.tabbie.sdk.failure;
   exports cat.tabbie.sdk.form;
   exports cat.tabbie.sdk.metatabbie;
+  exports cat.tabbie.sdk.modifier;
   exports cat.tabbie.sdk.moment;
   exports cat.tabbie.sdk.platform;
   exports cat.tabbie.sdk.registry;

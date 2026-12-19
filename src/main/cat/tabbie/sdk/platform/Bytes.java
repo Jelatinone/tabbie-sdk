@@ -1,6 +1,7 @@
 package cat.tabbie.sdk.platform;
 
 import cat.tabbie.sdk.metatabbie.Parameter;
+import cat.tabbie.sdk.modifier.Min;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -15,7 +16,7 @@ import lombok.experimental.FieldDefaults;
  *
  * @param count how many bytes, zero or more
  */
-public record Bytes(@Parameter(min = 0) long count) {
+public record Bytes(@Parameter @Min(0) long count) {
 
   /**
    * Makes an amount of a number of units.

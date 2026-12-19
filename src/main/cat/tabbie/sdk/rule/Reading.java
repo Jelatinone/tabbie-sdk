@@ -37,7 +37,8 @@ import lombok.experimental.FieldDefaults;
  * <p>
  * No rule asks another for anything. What a rule needs is complete before it
  * runs, so nothing is worked out twice, and all there is to keep is what the
- * rules gave and refused.
+ * rules gave and refused. A rule asking for a {@link Moment} waits for it to
+ * happen.
  */
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public final class Reading {
@@ -161,30 +162,63 @@ public final class Reading {
         .orElseThrow(() -> new IllegalArgumentException(String.format(
             "%s takes a fact as it is, which says what each record is about.", type.getName())));
     return given.getOrDefault(first, List.of()).stream()
-        .flatMap(each -> taken(type, each.at()).stream())
+        .flatMap(each -> taken(type, each.at(), Optional.empty()).stream())
         .map(values -> build(type, values))
         .toList();
   }
 
   /**
-   * Runs the rules of one kind, each once, at every element it runs at.
+   * Judges something happening, by the rules asking for it at the element it
+   * is about, as core does before it lets a parameter change. Nothing of it is
+   * kept.
+   *
+   * <p>
+   * An element outside what was read, such as a field of a record the SDK
+   * declares, is judged by its own type's compile rules, read for it.
+   *
+   * @param moment what is happening
+   * @return the refusals, in the order the rules run, empty when none refuses
+   */
+  public List<Refused> judge(@NonNull Moment moment) {
+    Element about = moment.about();
+    if (!code.contains(about)) {
+      return compiling(List.of(about.around().getFirst())).judge(moment);
+    }
+    List<Refused> judged = new ArrayList<>();
+    for (Class<?> rule : named.keySet()) {
+      boolean asks = Stream.of(rule.getRecordComponents())
+          .anyMatch(component -> moment(component) && component.getType().isInstance(moment));
+      List<Refused> sofar = Stream.concat(refused.stream(), judged.stream()).toList();
+      if (asks && runs(rule, about, sofar) && processed((Rule<?>) build(rule, taken(rule, about, Optional.of(moment))
+          .orElseThrow()), about) instanceof Outcome.Refuses<?>(Reason reason)) {
+        judged.add(new Refused(about, rule, reason));
+      }
+    }
+    return judged;
+  }
+
+  /**
+   * Runs the rules of one kind, each once, at every element it runs at, then
+   * judges each {@link Moment} they gave.
    *
    * @param kind the kind
    */
   private void run(Class<?> kind) {
+    List<Given> happening = new ArrayList<>();
     named.forEach((rule, elements) -> {
-      if (!kind.isAssignableFrom(rule)) {
+      if (!kind.isAssignableFrom(rule) || Stream.of(rule.getRecordComponents()).anyMatch(Reading::moment)) {
         return;
       }
       List<Given> facts = new ArrayList<>();
       for (Element element : code) {
-        if (!runs(rule, element)) {
+        if (!runs(rule, element, refused)) {
           continue;
         }
-        switch (processed((Rule<?>) build(rule, taken(rule, element).orElseThrow()), element)) {
+        switch (processed((Rule<?>) build(rule, taken(rule, element, Optional.empty()).orElseThrow()), element)) {
           case Outcome.Holds<?> _ -> {
           }
-          case Outcome.Gives<?>(Fact fact) -> facts.add(new Given(element, fact, false));
+          case Outcome.Gives<?>(List<? extends Fact> gives) -> gives.forEach(fact -> facts.add(new Given(element, fact,
+              false)));
           case Outcome.Refuses<?>(Reason reason) -> refused.add(new Refused(element, rule, reason));
         }
       }
@@ -196,7 +230,10 @@ public final class Reading {
             .flatMap(element -> inherited(inheriting, element).stream())
             .toList());
       }
+      facts.stream().filter(each -> each.fact() instanceof Moment).forEach(happening::add);
     });
+    happening.forEach(each -> judge((Moment) each.fact())
+        .forEach(judged -> refused.add(new Refused(each.at(), judged.rule(), judged.reason()))));
   }
 
   /**
@@ -206,17 +243,19 @@ public final class Reading {
    *
    * @param rule    the rule
    * @param element the element
+   * @param refused what was refused so far
    * @return true when it runs there
    */
-  private boolean runs(Class<?> rule, Element element) {
+  private boolean runs(Class<?> rule, Element element, Collection<Refused> refused) {
     List<Optional<Given>> facts = Stream.of(rule.getRecordComponents())
         .filter(Reading::single)
         .map(component -> at(source(component), element))
         .toList();
     boolean placed = named.getOrDefault(rule, Set.of()).contains(element)
         || facts.stream().flatMap(Optional::stream).anyMatch(Given::inherited);
-    return placed && facts.stream().allMatch(Optional::isPresent) && gates(rule).allMatch(gate -> runs(gate, element)
-        && refused.stream().noneMatch(each -> each.rule() == gate && each.about().equals(element)));
+    return placed && facts.stream().allMatch(Optional::isPresent)
+        && gates(rule).allMatch(gate -> runs(gate, element, refused)
+            && refused.stream().noneMatch(each -> each.rule() == gate && each.about().equals(element)));
   }
 
   /**
@@ -230,11 +269,13 @@ public final class Reading {
    */
   private Optional<Given> inherited(Rule<?> rule, Element element) {
     for (Element source : rule.inheritsFrom(element)) {
-      Optional<Fact> fact = code.contains(source)
-          ? at(rule.getClass(), source).map(Given::fact)
-          : under(source).contains(rule.getClass()) && processed(rule, source) instanceof Outcome.Gives<?>(Fact gives)
-              ? Optional.of(gives)
-              : Optional.empty();
+      Optional<Fact> fact = Optional.empty();
+      if (code.contains(source)) {
+        fact = at(rule.getClass(), source).map(Given::fact);
+      } else if (under(source).contains(rule.getClass())
+          && processed(rule, source) instanceof Outcome.Gives<?>(List<? extends Fact> gives)) {
+        fact = gives.stream().<Fact>map(each -> each).findFirst();
+      }
       if (fact.isPresent()) {
         return Optional.of(new Given(element, fact.get(), true));
       }
@@ -263,12 +304,17 @@ public final class Reading {
    *
    * @param type    the record
    * @param element the element
+   * @param moment  what is happening, or empty as the code is read
    * @return what each component takes, in order, or empty when a fact it
    *         can't do without isn't there
    */
-  private Optional<List<Object>> taken(Class<?> type, Element element) {
+  private Optional<List<Object>> taken(Class<?> type, Element element, Optional<Moment> moment) {
     List<Object> values = new ArrayList<>();
     for (RecordComponent component : type.getRecordComponents()) {
+      if (moment(component)) {
+        values.add(moment.orElseThrow());
+        continue;
+      }
       Optional<Fact> fact = at(source(component), element).map(Given::fact);
       if (component.getType() == Relation.class) {
         values.add(relation(source(component)));
@@ -314,10 +360,21 @@ public final class Reading {
    * it.
    *
    * @param component the component
-   * @return true when it isn't an {@code Optional} or a {@link Relation}
+   * @return true when it isn't an {@code Optional}, a {@link Relation} or a
+   *         {@link Moment}
    */
   private static boolean single(RecordComponent component) {
-    return component.getType() != Optional.class && component.getType() != Relation.class;
+    return component.getType() != Optional.class && component.getType() != Relation.class && !moment(component);
+  }
+
+  /**
+   * Whether a component asks for a {@link Moment}, which no rule gives.
+   *
+   * @param component the component
+   * @return true when it does
+   */
+  private static boolean moment(RecordComponent component) {
+    return Moment.class.isAssignableFrom(component.getType());
   }
 
   /**
@@ -440,6 +497,7 @@ public final class Reading {
   private static List<Class<?>> ordered(Set<Class<?>> rules) {
     Map<Class<?>, Set<Class<?>>> pending = new LinkedHashMap<>();
     rules.forEach(rule -> pending.put(rule, Stream.concat(gates(rule), Stream.of(rule.getRecordComponents())
+        .filter(component -> !moment(component))
         .<Class<?>>map(Reading::source))
         .collect(Collectors.toSet())));
     List<Class<?>> ordered = new ArrayList<>();

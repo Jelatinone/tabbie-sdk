@@ -39,7 +39,7 @@ import lombok.NonNull;
  * Exposing it on a {@link Workspace} carries its change out through the plate's
  * leases, after checking its file still holds its side before, and passes with
  * its side after.
- * 
+ *
  * It fails with {@link Reason.Place.Changed} when the file holds
  * something else, changing nothing. Bytes are named by
  * {@link Describe descriptions}, and an image reads them through the shapes

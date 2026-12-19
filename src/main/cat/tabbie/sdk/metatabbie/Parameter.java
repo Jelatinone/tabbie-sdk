@@ -26,6 +26,7 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.failure.Violation;
 import cat.tabbie.sdk.form.Properties;
+import cat.tabbie.sdk.moment.Change;
 import cat.tabbie.sdk.moment.Command;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
@@ -62,12 +63,14 @@ import lombok.NonNull;
  * {@link cat.tabbie.sdk.platform.Port}, is kept as that field, under the
  * parameter's own key. A record with more is a bundle: each field is kept
  * under its own key, and in a file, a bundle's fields are the file's keys. A
- * number may be bounded with {@link #min()} and {@link #max()}, and a value
- * outside them is refused.
+ * number may be bounded by modifiers written beside it, such as
+ * {@link cat.tabbie.sdk.modifier.Min @Min} and
+ * {@link cat.tabbie.sdk.modifier.Max @Max}, which refuse a default outside
+ * them as the registry loads it, and each new value before core keeps it.
  *
  * <p>
  * A type extending one with parameters changes a default by overriding the
- * method, without this annotation: the key and bounds stay the original's,
+ * method, without this annotation: the key and modifiers stay the original's,
  * and a redefinition keeps its values with the original's.
  */
 @Documented
@@ -75,10 +78,9 @@ import lombok.NonNull;
 @Target({ElementType.METHOD, ElementType.RECORD_COMPONENT})
 @Ruled({Parameter.OnKeyedShapeOrRegistered.class, Parameter.FileKeepsKeys.class, Parameter.NotUntracked.class,
     Parameter.HasRegisteredOwner.class, Parameter.OverrideNotRestated.class, Parameter.HasDefault.class,
-    Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.OnlyNumbersBounded.class,
-    Parameter.BoundsInOrder.class, Parameter.RecordMarksFields.class, Parameter.LoneFieldNamesNoKey.class,
-    Parameter.KeysUnique.class, Command.RecordsUnique.class, Parameter.Declares.class,
-    Parameter.DefaultsWithinBounds.class, Metatabbie.Retains.class, Metatabbie.KeptOnce.class})
+    Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.RecordMarksFields.class,
+    Parameter.LoneFieldNamesNoKey.class, Parameter.KeysUnique.class, Command.RecordsUnique.class,
+    Parameter.Declares.class, Parameter.Defaults.class, Metatabbie.Retains.class, Metatabbie.KeptOnce.class})
 public @interface Parameter {
 
   /**
@@ -100,31 +102,14 @@ public @interface Parameter {
   String value() default "";
 
   /**
-   * Returns the lowest value a number may be.
-   *
-   * @return the lower bound, or negative infinity for none
-   */
-  double min() default Double.NEGATIVE_INFINITY;
-
-  /**
-   * Returns the highest value a number may be.
-   *
-   * @return the upper bound, or positive infinity for none
-   */
-  double max() default Double.POSITIVE_INFINITY;
-
-  /**
    * A parameter as declared: the method or record field carrying
-   * {@code @Parameter}, with its key, type and bounds.
+   * {@code @Parameter}, with its key and type.
    *
    * @param about the method or field
    * @param key   the key it names, its name when it names none
    * @param type  its type, as written
-   * @param min   its lower bound, negative infinity for none
-   * @param max   its upper bound, positive infinity for none
    */
-  record Declared(@NonNull Element about, @NonNull String key, @NonNull Use type, double min, double max)
-      implements Fact {
+  record Declared(@NonNull Element about, @NonNull String key, @NonNull Use type) implements Fact {
 
     /**
      * Returns the method's or field's name.
@@ -208,9 +193,7 @@ public @interface Parameter {
      * @return the parameter
      */
     public static Declared of(@NonNull Element about, @NonNull Use type, @NonNull Values written) {
-      return new Declared(about, written.string("value").orElse(about.name()), type,
-          written.strings("min").stream().findFirst().map(Double::parseDouble).orElse(Double.NEGATIVE_INFINITY),
-          written.strings("max").stream().findFirst().map(Double::parseDouble).orElse(Double.POSITIVE_INFINITY));
+      return new Declared(about, written.string("value").orElse(about.name()), type);
     }
 
     /**
@@ -250,9 +233,35 @@ public @interface Parameter {
     }
 
     /**
+     * Describes its change as every change it is: its own, and that of each
+     * field users set, when it returns a record. Core hands each to
+     * {@link cat.tabbie.sdk.rule.Reading#judge} before it keeps the value.
+     *
+     * @param method the method declaring it, or one overriding that
+     * @param before the old value
+     * @param after  the new value
+     * @return the changes, its own first
+     * @throws Violation with {@link Reason.Registry.Unreachable} when a field
+     *                   can't be read
+     */
+    public List<Change.Before<Object>> changes(@NonNull Method method, @NonNull Object before,
+        @NonNull Object after) {
+      List<Change.Before<Object>> changes = new ArrayList<>(List.of(new Change.Before<>(method, before, after)));
+      for (Component field : type.type().map(Declared::fields).orElse(List.of())) {
+        try {
+          java.lang.reflect.Method accessor = field.reflected().orElseThrow().getAccessor();
+          changes.add(new Change.Before<>(field, accessor.invoke(before), accessor.invoke(after)));
+        } catch (ReflectiveOperationException exception) {
+          throw new Violation(new Reason.Registry.Unreachable(field.display()), exception);
+        }
+      }
+      return changes;
+    }
+
+    /**
      * Returns the field standing for it, when its type is a record with one
-     * field users set: kept under this parameter's key, with its own bounds,
-     * such as a port's number from 1 to 65535.
+     * field users set: kept under this parameter's key, with its own
+     * modifiers, such as a port's number, from 1 to 65535.
      *
      * @return the field, or empty when its type is no such record
      */
@@ -281,41 +290,6 @@ public @interface Parameter {
       return parts;
     }
 
-    /**
-     * Whether it names a bound.
-     *
-     * @return true when its lower or upper bound is not open
-     */
-    public boolean bounded() {
-      return min != Double.NEGATIVE_INFINITY || max != Double.POSITIVE_INFINITY;
-    }
-
-    /**
-     * Describes its bounds as a message names them.
-     *
-     * @return such as {@code from 1 to 20}, {@code 1 or more},
-     *         {@code 20 or less} or {@code any value}
-     */
-    public String bounds() {
-      if (min != Double.NEGATIVE_INFINITY && max != Double.POSITIVE_INFINITY) {
-        return String.format("from %s to %s", shown(min), shown(max));
-      }
-      if (min != Double.NEGATIVE_INFINITY) {
-        return String.format("%s or more", shown(min));
-      }
-      return max != Double.POSITIVE_INFINITY ? String.format("%s or less", shown(max)) : "any value";
-    }
-
-    /**
-     * Writes a bound as a message shows it: a whole number without a
-     * fraction.
-     *
-     * @param bound the bound
-     * @return the bound as text
-     */
-    private static String shown(double bound) {
-      return bound == Math.rint(bound) && Math.abs(bound) < 1e15 ? String.valueOf((long) bound) : String.valueOf(bound);
-    }
   }
 
   /**
@@ -404,7 +378,7 @@ public @interface Parameter {
   }
 
   /**
-   * An override of a parameter takes its key and bounds from the original,
+   * An override of a parameter takes its key and modifiers from the original,
    * so it doesn't restate {@code @Parameter}.
    */
   @Require({OnKeyedShapeOrRegistered.class, FileKeepsKeys.class})
@@ -422,7 +396,7 @@ public @interface Parameter {
           .filter(inherited -> inherited.name().equals(method.name()))
           .findFirst()
           .map(inherited -> Reason.Declaration.of(OverrideNotRestated.class, type.display(method),
-              "%s overrides the parameter %s, so it takes its key and bounds from there.",
+              "%s overrides the parameter %s, so it takes its key and modifiers from there.",
               inherited.key())
               .withFix(new Fix.Help("Remove @Parameter, and change only the default.")));
     }
@@ -499,55 +473,6 @@ public @interface Parameter {
         }
       }
       return Optional.empty();
-    }
-  }
-
-  /**
-   * Only a number is bounded.
-   */
-  @Require(OverrideNotRestated.class)
-  record OnlyNumbersBounded() implements Rule.Compile.Check {
-
-    @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
-      }
-      if (type instanceof Type.Record) {
-        return Optional.empty();
-      }
-      return Declared.of(method, method.returns(), method.annotation(Parameter.class).orElseThrow())
-          .parts(type.display(method)).entrySet().stream()
-          .filter(part -> part.getValue().bounded() && !Declared.numeric(part.getValue().type()))
-          .findFirst()
-          .map(part -> Reason.Declaration.of(OnlyNumbersBounded.class, part.getKey(),
-              "%s names a min or a max, but its type, %s, isn't a number.", part.getValue().type().type()
-                  .map(Type::name).orElse(part.getValue().type().qualified()))
-              .withFix(new Fix.Help("Bound only numbers, or remove the bounds.")));
-    }
-  }
-
-  /**
-   * A number's bounds run the right way round, its min no more than its max.
-   */
-  @Require(OnlyNumbersBounded.class)
-  record BoundsInOrder() implements Rule.Compile.Check {
-
-    @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
-      }
-      if (type instanceof Type.Record) {
-        return Optional.empty();
-      }
-      return Declared.of(method, method.returns(), method.annotation(Parameter.class).orElseThrow())
-          .parts(type.display(method)).entrySet().stream()
-          .filter(part -> part.getValue().min() > part.getValue().max())
-          .findFirst()
-          .map(part -> Reason.Declaration.of(BoundsInOrder.class, part.getKey(), "%s's bounds, %s, run backwards.",
-              part.getValue().bounds())
-              .withFix(new Fix.Help("Swap its min and max.")));
     }
   }
 
@@ -692,7 +617,7 @@ public @interface Parameter {
   /**
    * Declares a parameter where {@code @Parameter} is written on a method,
    * and passes it to each method overriding it, which takes its key and
-   * bounds from there.
+   * modifiers from there.
    */
   record Declares() implements Rule.Compile<Declared> {
 
@@ -713,20 +638,22 @@ public @interface Parameter {
   }
 
   /**
-   * The default a parameter gives lies within its bounds, and so do its
-   * record's fields', checked at load by calling it once, as the runner would
-   * for a Cat that sets none: where it is declared, and at each method
-   * overriding it.
+   * Gives each parameter's default, as a change into it, so whatever judges a
+   * change judges the default as the registry loads it: where the parameter is
+   * declared, and at each method overriding it. It is asked of the loaded
+   * method, as core would for a Cat that sets none. A parameter typed with a
+   * patch has none.
    *
    * @param parameter the parameter, as declared or inherited
    */
-  record DefaultsWithinBounds(@Require(Declares.class) @NonNull Declared parameter) implements Rule.Runtime.Check {
+  record Defaults(@Require(Declares.class) @NonNull Declared parameter)
+      implements Rule.Runtime<Change.Before<Object>> {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome<Change.Before<Object>> process(@NonNull Element element) {
       if (!(element instanceof Method method) || !(method.declaring() instanceof Type.Interface type)
           || Patch.references(parameter.type())) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Class<?> loaded = type.reflected().orElseThrow();
       Object defaults = Proxy.newProxyInstance(loaded.getClassLoader(), new Class<?>[] {loaded},
@@ -743,52 +670,7 @@ public @interface Parameter {
       } catch (ReflectiveOperationException | RuntimeException exception) {
         throw new Violation(new Reason.Registry.Unreachable(method.display()), exception);
       }
-      return within(method.display(), parameter, value)
-          .or(() -> value instanceof Record bundle ? bundled(bundle) : Optional.empty());
-    }
-
-    /**
-     * Refuses the first field of a default bundle lying outside its own
-     * bounds.
-     *
-     * @param bundle the bundle a parameter's default gives
-     * @return the refusal, or empty when each field lies within its bounds
-     * @throws Violation with {@link Reason.Registry.Unreachable} when a field
-     *                   can't be read
-     */
-    private static Optional<Reason.Declaration> bundled(Record bundle) {
-      for (Component field : Declared.fields(Type.of(bundle.getClass()))) {
-        Object value;
-        try {
-          value = field.reflected().orElseThrow().getAccessor().invoke(bundle);
-        } catch (ReflectiveOperationException exception) {
-          throw new Violation(new Reason.Registry.Unreachable(field.display()), exception);
-        }
-        Optional<Reason.Declaration> outside = within(field.display(), Declared.of(field, field.type(),
-            field.annotation(Parameter.class).orElseThrow()), value);
-        if (outside.isPresent()) {
-          return outside;
-        }
-      }
-      return Optional.empty();
-    }
-
-    /**
-     * Refuses a number outside its parameter's bounds.
-     *
-     * @param name      the parameter or field, as the refusal names it
-     * @param parameter the parameter, with its bounds
-     * @param value     its default
-     * @return the refusal, or empty when the default lies within its bounds
-     */
-    private static Optional<Reason.Declaration> within(String name, Declared parameter, Object value) {
-      return value instanceof Number number
-          && (number.doubleValue() < parameter.min() || number.doubleValue() > parameter.max())
-              ? Optional.of(Reason.Declaration.of(DefaultsWithinBounds.class, name,
-                  "%s defaults to %s, outside its bounds, %s.",
-                  String.valueOf(value), parameter.bounds())
-                  .withFix(new Fix.Help("Give it a default within them.")))
-              : Optional.empty();
+      return value == null ? Outcome.holds() : Outcome.of(parameter.changes(method, value, value));
     }
   }
 

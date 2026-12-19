@@ -1,11 +1,13 @@
 package cat.tabbie.sdk.rule;
 
+import java.util.List;
+
 import cat.tabbie.sdk.failure.Reason;
 import lombok.NonNull;
 
 /**
- * What follows from the facts one rule read: nothing, a fact other rules may
- * read, or a refusal saying what is wrong and how to put it right.
+ * What follows from an element a rule processed: nothing, facts other rules may
+ * take, or a refusal saying what is wrong and how to put it right.
  *
  * @param <Follows> the kind of fact the rule gives
  */
@@ -29,7 +31,18 @@ public sealed interface Outcome<Follows extends Fact> permits Outcome.Holds, Out
    * @return the outcome
    */
   static <Follows extends Fact> Outcome<Follows> of(@NonNull Follows fact) {
-    return new Gives<>(fact);
+    return new Gives<>(List.of(fact));
+  }
+
+  /**
+   * Gives several facts.
+   *
+   * @param <Follows> the kind of fact the rule gives
+   * @param facts     the facts
+   * @return the outcome, giving nothing when there are none
+   */
+  static <Follows extends Fact> Outcome<Follows> of(@NonNull List<Follows> facts) {
+    return new Gives<>(facts);
   }
 
   /**
@@ -52,12 +65,19 @@ public sealed interface Outcome<Follows extends Fact> permits Outcome.Holds, Out
   }
 
   /**
-   * A fact follows.
+   * Facts follow.
    *
    * @param <Follows> the kind of fact the rule gives
-   * @param fact      the fact
+   * @param facts     the facts
    */
-  record Gives<Follows extends Fact>(@NonNull Follows fact) implements Outcome<Follows> {
+  record Gives<Follows extends Fact>(@NonNull List<Follows> facts) implements Outcome<Follows> {
+
+    /**
+     * Copies the facts.
+     */
+    public Gives {
+      facts = List.copyOf(facts);
+    }
   }
 
   /**

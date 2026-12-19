@@ -32,6 +32,7 @@ import lombok.NonNull;
  * there is one;</li>
  * <li><b>a {@link Relation} of it</b>: every one given, at any element.</li>
  * </ul>
+ * A component asking for a {@link Moment} names no rule, since none gives it.
  *
  * <p>
  * On the rule itself, it hands nothing over: the rule runs at an element only
@@ -177,7 +178,10 @@ public @interface Require {
       if (!(element instanceof Type.Record type)) {
         return Optional.empty();
       }
-      return type.components().stream().flatMap(component -> refusal(component).stream()).findFirst();
+      return type.components().stream()
+          .filter(component -> component.type().type().filter(asked -> asked.is(Moment.class)).isEmpty())
+          .flatMap(component -> refusal(component).stream())
+          .findFirst();
     }
 
     /**

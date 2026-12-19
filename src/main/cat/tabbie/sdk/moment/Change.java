@@ -19,6 +19,7 @@ import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Parameter;
+import cat.tabbie.sdk.rule.Moment;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -144,6 +145,20 @@ public interface Change<Value> {
      * @return the order, 1 or more, 1 by default
      */
     int order() default 1;
+  }
+
+  /**
+   * A change about to happen, to a parameter or a field of the bundle it
+   * returns: the {@link Moment} a rule asks for to refuse it, such as
+   * {@link cat.tabbie.sdk.modifier.Min.AtLeast}.
+   *
+   * @param <Value> the parameter's type
+   * @param about   the method or field
+   * @param before  the old value
+   * @param after   the new value
+   */
+  record Before<Value>(@NonNull Element about, @NonNull Value before, @NonNull Value after)
+      implements Change<Value>, Moment {
   }
 
   /**

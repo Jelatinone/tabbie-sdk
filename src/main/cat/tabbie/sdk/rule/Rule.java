@@ -32,6 +32,11 @@ import lombok.NonNull;
  * taking nothing has no components.
  *
  * <p>
+ * A runtime rule may ask for a {@link Moment} too, such as a parameter about to
+ * change. It then runs not as the code is read, but each time that happens, and
+ * refuses it or lets it.
+ *
+ * <p>
  * A rule is one of two kinds. A {@link Compile compile rule} concludes only
  * from what is there, so it runs while a module compiles, where a refusal is
  * a javac error, and again as the registry loads the module, so a module
@@ -48,7 +53,8 @@ import lombok.NonNull;
  *
  * @param <Follows> the kind of fact it gives, {@link Refused} for a check
  */
-@Ruled({Rule.IsRecord.class, Rule.OneKind.class, Rule.InheritingTakesNothing.class, Require.WithoutCycle.class,
+@Ruled({Rule.IsRecord.class, Rule.OneKind.class, Rule.InheritingTakesNothing.class,
+    Rule.MomentOnlyJudged.class, Require.WithoutCycle.class,
     Require.CompileFirst.class, Require.TakesWhatIsGiven.class})
 public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Runtime {
 
@@ -194,6 +200,28 @@ public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Ru
           .map(component -> Reason.Declaration.of(InheritingTakesNothing.class, component.display(),
               "%s is taken by a rule that inherits, which may run where no rule gives it.")
               .withFix(new Fix.Help("Read what it needs from the element.")));
+    }
+  }
+
+  /**
+   * A rule asking for a {@link Moment} is a runtime check asking for that one:
+   * it runs each time the moment happens, so nothing could take a fact it gave.
+   */
+  record MomentOnlyJudged() implements Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type.Record type)) {
+        return Optional.empty();
+      }
+      long asked = type.components().stream()
+          .filter(component -> component.type().type().filter(each -> each.is(Moment.class)).isPresent())
+          .count();
+      return asked == 0 || asked == 1 && type.is(Runtime.Check.class)
+          ? Optional.empty()
+          : Optional.of(Reason.Declaration.of(MomentOnlyJudged.class, type.display(),
+              "%s asks for a moment, so it only judges that one, each time it happens.")
+              .withFix(new Fix.Help("Make it a Rule.Runtime.Check asking for one moment.")));
     }
   }
 }
