@@ -6,12 +6,15 @@ import cat.tabbie.sdk.failure.Reason;
 import lombok.NonNull;
 
 /**
- * What follows from an element a rule processed: nothing, facts other rules may
- * take, or a refusal saying what is wrong and how to put it right.
+ * What follows from an element a rule processed: nothing, a fact other rules
+ * may take, something happening, or a refusal saying what is wrong and how to
+ * put it right. A rule gives one fact at an element at most, so a
+ * {@link Relation} holds one at each.
  *
  * @param <Follows> the kind of fact the rule gives
  */
-public sealed interface Outcome<Follows extends Fact> permits Outcome.Holds, Outcome.Gives, Outcome.Refuses {
+public sealed interface Outcome<Follows extends Fact>
+    permits Outcome.Holds, Outcome.Gives, Outcome.Happens, Outcome.Refuses {
 
   /**
    * Holds, giving nothing.
@@ -31,18 +34,18 @@ public sealed interface Outcome<Follows extends Fact> permits Outcome.Holds, Out
    * @return the outcome
    */
   static <Follows extends Fact> Outcome<Follows> of(@NonNull Follows fact) {
-    return new Gives<>(List.of(fact));
+    return new Gives<>(fact);
   }
 
   /**
-   * Gives several facts.
+   * Makes things happen as the code is read, each judged where it happens.
    *
    * @param <Follows> the kind of fact the rule gives
-   * @param facts     the facts
-   * @return the outcome, giving nothing when there are none
+   * @param moments   what happens, in the order it is judged
+   * @return the outcome
    */
-  static <Follows extends Fact> Outcome<Follows> of(@NonNull List<Follows> facts) {
-    return new Gives<>(facts);
+  static <Follows extends Fact> Outcome<Follows> happens(@NonNull List<? extends Moment> moments) {
+    return new Happens<>(List.copyOf(moments));
   }
 
   /**
@@ -65,18 +68,31 @@ public sealed interface Outcome<Follows extends Fact> permits Outcome.Holds, Out
   }
 
   /**
-   * Facts follow.
+   * A fact follows.
    *
    * @param <Follows> the kind of fact the rule gives
-   * @param facts     the facts
+   * @param fact      the fact
    */
-  record Gives<Follows extends Fact>(@NonNull List<Follows> facts) implements Outcome<Follows> {
+  record Gives<Follows extends Fact>(@NonNull Follows fact) implements Outcome<Follows> {
+  }
+
+  /**
+   * Things happen as the code is read, such as a parameter's default, which
+   * is a change into that value, and one into each of its fields. Each is
+   * judged at the element it is about, by the rules asking for it, and a
+   * refusal is of the element the rule processed. Nothing of them is kept, so
+   * no rule takes them.
+   *
+   * @param <Follows> the kind of fact the rule gives
+   * @param moments   what happens, in the order it is judged
+   */
+  record Happens<Follows extends Fact>(@NonNull List<Moment> moments) implements Outcome<Follows> {
 
     /**
-     * Copies the facts.
+     * Copies what happens.
      */
-    public Gives {
-      facts = List.copyOf(facts);
+    public Happens {
+      moments = List.copyOf(moments);
     }
   }
 

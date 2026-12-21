@@ -177,6 +177,23 @@ public sealed interface Type extends Element
   }
 
   /**
+   * Returns what it, or a type it extends, hands a generic type as its first
+   * type argument, such as the fact a rule gives.
+   *
+   * @param of the generic type, which one of them extends directly
+   * @return the argument, or empty when none extends it, or one does without
+   *         an argument
+   * @apiNote derived from {@link #lineage()}
+   */
+  default Optional<Use> argument(@NonNull java.lang.Class<?> of) {
+    return lineage().stream()
+        .flatMap(each -> each.extended().stream())
+        .filter(use -> use.is(of))
+        .flatMap(use -> use.arguments().stream())
+        .findFirst();
+  }
+
+  /**
    * Whether it is, or extends, a type the SDK or the JDK declares.
    *
    * @param type the type

@@ -293,15 +293,16 @@ public interface Document<Value> {
    * A document has a key: a registered type is around it, or is it. A
    * parameter is judged so by {@link Parameter.HasRegisteredOwner}.
    *
-   * @param retained what it keeps
+   * @param retained what each type keeps
    */
-  record HasKey(@Require(Retains.class) @NonNull Retained retained) implements Rule.Compile.Check {
+  @Require(Retains.class)
+  record HasKey(@Require(Retains.class) @NonNull Relation<Retained> retained) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return retained.key().isEmpty()
-          ? Optional.of(Reason.Declaration.ownerless(HasKey.class, element.display()))
-          : Optional.empty();
+      return retained.about(element)
+          .filter(each -> each.key().isEmpty())
+          .map(each -> Reason.Declaration.ownerless(HasKey.class, element.display()));
     }
   }
 
@@ -310,22 +311,22 @@ public interface Document<Value> {
    * shares that of the type it redefines: while a module compiles, no two of
    * its own, and once loaded, no two of any module's.
    *
-   * @param retained what the type keeps
-   * @param every    what every type keeps
+   * @param retained what each type keeps
    */
-  record KeptOnce(
-      @Require(Retains.class) @NonNull Retained retained,
-      @Require(Retains.class) @NonNull Relation<Retained> every) implements Rule.Compile.Check {
+  @Require(Retains.class)
+  record KeptOnce(@Require(Retains.class) @NonNull Relation<Retained> retained) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return every.stream()
-          .filter(other -> !other.about().equals(retained.about()) && !other.shared() && !retained.shared())
-          .filter(other -> other.key().isPresent() && other.key().equals(retained.key()))
-          .findFirst()
-          .map(other -> Reason.Declaration.of(KeptOnce.class, retained.about().display(),
-              "%1$s is kept under %2$s, and so is %3$s.", retained.key().orElseThrow(), other.about().display())
-              .withFix(new Fix.Help("Rename one, or register it by another identifier.")));
+      return retained.about(element)
+          .filter(mine -> !mine.shared())
+          .flatMap(mine -> retained
+              .filter(other -> !other.about().equals(mine.about()) && !other.shared() && other.key().isPresent()
+                  && other.key().equals(mine.key()))
+              .findFirst()
+              .map(other -> Reason.Declaration.of(KeptOnce.class, mine.about().display(),
+                  "%1$s is kept under %2$s, and so is %3$s.", mine.key().orElseThrow(), other.about().display())
+                  .withFix(new Fix.Help("Rename one, or register it by another identifier."))));
     }
   }
 

@@ -118,9 +118,7 @@ public interface Distribution {
     @Override
     public Outcome<Names> process(@NonNull Element element) {
       return element instanceof Type type
-          ? Outcome.of(new Names(type, lineage(type).stream()
-              .flatMap(List::stream)
-              .flatMap(each -> named.about(each).stream())
+          ? Outcome.of(new Names(type, named.within(lineage(type).stream().flatMap(List::stream).toList()).stream()
               .map(each -> each.identity().canonical())
               .collect(Collectors.toSet())))
           : Outcome.holds();

@@ -104,21 +104,20 @@ public @interface Registered {
    * An identifier names one type: while a module compiles, one of its own,
    * and once loaded, one of any module's.
    *
-   * @param named the registered type
-   * @param every every registered type
+   * @param named every registered type
    */
-  record NamedOnce(
-      @Require(NamesIdentifier.class) @NonNull Named named,
-      @Require(NamesIdentifier.class) @NonNull Relation<Named> every) implements Rule.Compile.Check {
+  @Require(NamesIdentifier.class)
+  record NamedOnce(@Require(NamesIdentifier.class) @NonNull Relation<Named> named) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return every.stream()
-          .filter(other -> !other.about().equals(element) && other.identity().equals(named.identity()))
-          .findFirst()
-          .map(other -> Reason.Declaration.of(NamedOnce.class, element.display(),
-              "%s is registered as %s, and so is %s.", named.identity(), other.about().display())
-              .withFix(new Fix.Help("Give each an identifier of its own.")));
+      return named.about(element)
+          .flatMap(mine -> named.except(element)
+              .filter(other -> other.identity().equals(mine.identity()))
+              .findFirst()
+              .map(other -> Reason.Declaration.of(NamedOnce.class, element.display(),
+                  "%s is registered as %s, and so is %s.", mine.identity(), other.about().display())
+                  .withFix(new Fix.Help("Give each an identifier of its own."))));
     }
   }
 }

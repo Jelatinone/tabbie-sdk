@@ -18,6 +18,7 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Patch;
+import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -293,16 +294,17 @@ public @interface Shaped {
   /**
    * Every redefinition carries {@code @Shaped}, so readers can see it.
    *
-   * @param redefined the shapes it redefines
+   * @param redefinitions the shapes each type redefines
    */
-  record RedefinitionSaysShaped(@Require(Redefined.Finds.class) @NonNull Redefined redefined)
+  @Require(Redefined.Finds.class)
+  record RedefinitionSaysShaped(@Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions)
       implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return element.has(Shaped.class)
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(RedefinitionSaysShaped.class, element.display(), "%s redefines %s.",
+      return redefinitions.about(element)
+          .filter(redefined -> !element.has(Shaped.class))
+          .map(redefined -> Reason.Declaration.of(RedefinitionSaysShaped.class, element.display(), "%s redefines %s.",
               redefined.shapes().getFirst().display())
               .withFix(new Fix.Add("@Shaped",
                   "so readers can see it: bare where it stays, with a path where it moves")));
@@ -313,17 +315,17 @@ public @interface Shaped {
    * A bare {@code @Shaped}, which marks a redefinition, sits only on a shape
    * that redefines one.
    *
-   * @param path      the path it writes, if any
-   * @param redefined the shapes it redefines, if any
+   * @param paths         the path each shape writes
+   * @param redefinitions the shapes each type redefines
    */
   record BareOnlyOnRedefinition(
-      @Require(Path.Finds.class) @NonNull Optional<Path> path,
-      @Require(Redefined.Finds.class) @NonNull Optional<Redefined> redefined) implements Rule.Compile.Check {
+      @Require(Path.Finds.class) @NonNull Relation<Path> paths,
+      @Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return element instanceof Type type && type.is(Kind.class) && type.has(Shaped.class)
-          && path.isEmpty() && redefined.isEmpty()
+          && paths.about(type).isEmpty() && redefinitions.about(type).isEmpty()
               ? Optional.of(Reason.Declaration.of(BareOnlyOnRedefinition.class, type.display(),
                   "%s has @Shaped without a path, which marks a redefinition, but it redefines no shape.")
                   .withFix(new Fix.Help("Give it a path.")))
@@ -335,18 +337,18 @@ public @interface Shaped {
    * A shape that redefines none writes its own path, so its name never
    * follows the type's. The kinds here are no shapes themselves.
    *
-   * @param path      the path it writes, if any
-   * @param redefined the shapes it redefines, if any
+   * @param paths         the path each shape writes
+   * @param redefinitions the shapes each type redefines
    */
   @Require(BareOnlyOnRedefinition.class)
   record DefinitionHasPath(
-      @Require(Path.Finds.class) @NonNull Optional<Path> path,
-      @Require(Redefined.Finds.class) @NonNull Optional<Redefined> redefined) implements Rule.Compile.Check {
+      @Require(Path.Finds.class) @NonNull Relation<Path> paths,
+      @Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return element instanceof Type type && type.is(Kind.class) && !type.outermost().isExactly(Shaped.class)
-          && path.isEmpty() && redefined.isEmpty()
+          && paths.about(type).isEmpty() && redefinitions.about(type).isEmpty()
               ? Optional.of(Reason.Declaration.of(DefinitionHasPath.class, type.display(),
                   "%s is a %s shape that redefines none, so it needs a path of its own.",
                   type.is(Folder.class) || type.is(Folders.class) ? "folder" : "file")
@@ -358,23 +360,24 @@ public @interface Shaped {
   /**
    * A bare redefinition changes something about what it redefines.
    *
-   * @param redefined the shapes it redefines
-   * @param path      the path it writes, if any
+   * @param redefinitions the shapes each type redefines
+   * @param paths         the path each shape writes
    */
+  @Require(Redefined.Finds.class)
   record RedefinitionChangesSomething(
-      @Require(Redefined.Finds.class) @NonNull Redefined redefined,
-      @Require(Path.Finds.class) @NonNull Optional<Path> path) implements Rule.Compile.Check {
+      @Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions,
+      @Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return element instanceof Type type && type.has(Shaped.class) && path.isEmpty()
-          && type.annotations().size() == 1 && type.methods().isEmpty() && type.fields().isEmpty()
-          && type.nested().isEmpty()
-              ? Optional.of(Reason.Declaration.of(RedefinitionChangesSomething.class, type.display(),
-                  "%s redefines %s but changes nothing about it, so it says nothing.",
-                  redefined.shapes().getFirst().display())
-                  .withFix(new Fix.Help("Give it a path, tracking or an install, or remove it.")))
-              : Optional.empty();
+      return redefinitions.about(element)
+          .filter(redefined -> element instanceof Type type && type.has(Shaped.class) && paths.about(type).isEmpty()
+              && type.annotations().size() == 1 && type.methods().isEmpty() && type.fields().isEmpty()
+              && type.nested().isEmpty())
+          .map(redefined -> Reason.Declaration.of(RedefinitionChangesSomething.class, element.display(),
+              "%s redefines %s but changes nothing about it, so it says nothing.",
+              redefined.shapes().getFirst().display())
+              .withFix(new Fix.Help("Give it a path, tracking or an install, or remove it.")));
     }
   }
 
@@ -382,17 +385,18 @@ public @interface Shaped {
    * A path names each folder on the way: {@code ...}, for folders in between,
    * isn't supported.
    *
-   * @param path the path it writes
+   * @param paths the path each shape writes
    */
-  record PathNamesEachFolder(@Require(Path.Finds.class) @NonNull Path path) implements Rule.Compile.Check {
+  @Require(Path.Finds.class)
+  record PathNamesEachFolder(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return odd(path)
+      return paths.about(element).flatMap(path -> odd(path)
           .filter("..."::equals)
           .map(odd -> Reason.Declaration.of(PathNamesEachFolder.class, element.display(),
               "%s's path \"%s\" has \"...\" for folders in between, which 1.0 doesn't support.", path.shown())
-              .withFix(new Fix.Help("Declare each folder as a shape and nest them.")));
+              .withFix(new Fix.Help("Declare each folder as a shape and nest them."))));
     }
 
     /**
@@ -412,17 +416,18 @@ public @interface Shaped {
   /**
    * A path stays inside where it is declared: each part is a plain name.
    *
-   * @param path the path it writes
+   * @param paths the path each shape writes
    */
-  record PathStaysInside(@Require(Path.Finds.class) @NonNull Path path) implements Rule.Compile.Check {
+  @Require(Path.Finds.class)
+  record PathStaysInside(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return PathNamesEachFolder.odd(path)
+      return paths.about(element).flatMap(path -> PathNamesEachFolder.odd(path)
           .filter(odd -> !odd.equals("..."))
           .map(odd -> Reason.Declaration.of(PathStaysInside.class, element.display(), "%s's path \"%s\" has \"%s\".",
               path.shown(), odd)
-              .withFix(new Fix.Help("A path stays inside where it's declared, so each part must be a plain name.")));
+              .withFix(new Fix.Help("A path stays inside where it's declared, so each part must be a plain name."))));
     }
   }
 
@@ -430,18 +435,20 @@ public @interface Shaped {
    * Each placeholder in a path is {@value Shaped#NAME}, or that of a patch
    * the shape's owner holds.
    *
-   * @param path the path it writes
+   * @param paths the path each shape writes
    */
-  @Require({PathNamesEachFolder.class, PathStaysInside.class})
-  record PlaceholdersKnown(@Require(Path.Finds.class) @NonNull Path path) implements Rule.Compile.Check {
+  @Require({PathNamesEachFolder.class, PathStaysInside.class, Path.Finds.class})
+  record PlaceholdersKnown(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     private static final Pattern PLACEHOLDER = Pattern.compile("%.?|\\{[^}/]*}?|}");
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Type type)) {
+      Optional<Path> found = paths.about(element);
+      if (!(element instanceof Type type) || found.isEmpty()) {
         return Optional.empty();
       }
+      Path path = found.get();
       List<String> known = Perpatch.held(type).stream().map(Perpatch::placeholder).toList();
       return PLACEHOLDER.matcher(path.shown()).results()
           .map(MatchResult::group)
@@ -460,20 +467,22 @@ public @interface Shaped {
    * A redefinition moving a shape that is one per patch names the patch in
    * its new path.
    *
-   * @param path      the path it writes
-   * @param redefined the shapes it redefines, if any
+   * @param paths         the path each shape writes
+   * @param redefinitions the shapes each type redefines
    */
-  @Require(PlaceholdersKnown.class)
+  @Require({PlaceholdersKnown.class, Path.Finds.class})
   record MovedPartNamesPatch(
-      @Require(Path.Finds.class) @NonNull Path path,
-      @Require(Redefined.Finds.class) @NonNull Optional<Redefined> redefined) implements Rule.Compile.Check {
+      @Require(Path.Finds.class) @NonNull Relation<Path> paths,
+      @Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Type type) || Perpatch.named(type).isPresent() || !Perpatch.redefined(type)) {
+      if (!(element instanceof Type type) || paths.about(type).isEmpty() || Perpatch.named(type).isPresent()
+          || !Perpatch.redefined(type)) {
         return Optional.empty();
       }
-      return redefined.map(each -> each.shapes().getFirst())
+      return redefinitions.about(type)
+          .map(each -> each.shapes().getFirst())
           .map(moved -> Reason.Declaration.of(MovedPartNamesPatch.class, type.display(),
               "%1$s gives %2$s a path of its own, and %2$s is part of each patch.", moved.display())
               .withFix(new Fix.Help(Perpatch.of(moved)
@@ -523,21 +532,23 @@ public @interface Shaped {
   /**
    * A shape one per patch isn't inside one per the same patch already.
    *
-   * @param each the patch it is one per
-   * @param path the path it writes, if any
+   * @param perpatches the patch each shape is one per
+   * @param paths      the path each shape writes
    */
-  @Require(PatchReadByFolder.class)
+  @Require({PatchReadByFolder.class, Perpatch.Finds.class})
   record PatchNotNested(
-      @Require(Perpatch.Finds.class) @NonNull Perpatch each,
-      @Require(Path.Finds.class) @NonNull Optional<Path> path) implements Rule.Compile.Check {
+      @Require(Perpatch.Finds.class) @NonNull Relation<Perpatch> perpatches,
+      @Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Type type)) {
+      Optional<Perpatch> found = perpatches.about(element);
+      if (!(element instanceof Type type) || found.isEmpty()) {
         return Optional.empty();
       }
+      Perpatch each = found.get();
       boolean named = switch (each.how()) {
-        case NODE, LIST -> path.isPresent();
+        case NODE, LIST -> paths.about(type).isPresent();
         case EACH, PART -> false;
       };
       boolean listed = Perpatch.each(type) && (type.is(Files.class) || type.is(Folders.class));
@@ -557,18 +568,20 @@ public @interface Shaped {
    * One list per patch names the patch in a folder before the last part, and
    * each node in it in the last.
    *
-   * @param path the path it writes
+   * @param paths the path each shape writes
    */
-  @Require({PlaceholdersKnown.class, PatchNotNested.class})
-  record ListPerPatchNamesPatchAndEach(@Require(Path.Finds.class) @NonNull Path path) implements Rule.Compile.Check {
+  @Require({PlaceholdersKnown.class, PatchNotNested.class, Path.Finds.class})
+  record ListPerPatchNamesPatchAndEach(@Require(Path.Finds.class) @NonNull Relation<Path> paths)
+      implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      Optional<String> patch = Path.patch(path.shown());
+      Optional<Path> found = paths.about(element);
+      Optional<String> patch = found.flatMap(path -> Path.patch(path.shown()));
       if (!(element instanceof Type type) || patch.isEmpty() || !type.is(Files.class) && !type.is(Folders.class)) {
         return Optional.empty();
       }
-      List<String> parts = path.parts();
+      List<String> parts = found.get().parts();
       if (parts.getLast().contains(NAME)
           && parts.subList(0, parts.size() - 1).stream().anyMatch(part -> Path.patch(part).isPresent())) {
         return Optional.empty();
@@ -585,74 +598,89 @@ public @interface Shaped {
    * Each part of a path has one placeholder at most, and each is written
    * once.
    *
-   * @param path the path it writes
+   * @param paths the path each shape writes
    */
-  @Require(MovedPartNamesPatch.class)
-  record OnePlaceholderAtMost(@Require(Path.Finds.class) @NonNull Path path) implements Rule.Compile.Check {
+  @Require({MovedPartNamesPatch.class, Path.Finds.class})
+  record OnePlaceholderAtMost(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      List<String> found = Path.placeholders(path.shown());
-      return found.stream().distinct().count() < found.size()
-          || path.parts().stream().anyMatch(part -> Path.placeholders(part).size() > 1)
-              ? Optional.of(Reason.Declaration.of(OnePlaceholderAtMost.class, element.display(),
-                  "%s's path \"%s\" has more than one placeholder where one goes.", path.shown())
-                  .withFix(new Fix.Help("Name each part with one placeholder at most, and each once.")))
-              : Optional.empty();
+      return paths.about(element)
+          .filter(path -> Path.placeholders(path.shown()).stream().distinct().count()
+              < Path.placeholders(path.shown()).size()
+              || path.parts().stream().anyMatch(part -> Path.placeholders(part).size() > 1))
+          .map(path -> Reason.Declaration.of(OnePlaceholderAtMost.class, element.display(),
+              "%s's path \"%s\" has more than one placeholder where one goes.", path.shown())
+              .withFix(new Fix.Help("Name each part with one placeholder at most, and each once.")));
     }
   }
 
   /**
    * Only the last part of a path takes {@value Shaped#NAME}.
    *
-   * @param path the path it writes
+   * @param paths the path each shape writes
    */
-  @Require(MovedPartNamesPatch.class)
-  record PlaceholderInLastPart(@Require(Path.Finds.class) @NonNull Path path) implements Rule.Compile.Check {
+  @Require({MovedPartNamesPatch.class, Path.Finds.class})
+  record PlaceholderInLastPart(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return path.parts().subList(0, path.parts().size() - 1).stream().anyMatch(part -> part.contains(NAME))
-          ? Optional.of(Reason.Declaration.of(PlaceholderInLastPart.class, element.display(),
+      return paths.about(element)
+          .filter(path -> path.parts().subList(0, path.parts().size() - 1).stream()
+              .anyMatch(part -> part.contains(NAME)))
+          .map(path -> Reason.Declaration.of(PlaceholderInLastPart.class, element.display(),
               "%s has {name} before the last part of \"%s\".", path.shown())
               .withFix(new Fix.Help(
-                  "Only the last part takes {name}, so declare that folder as a shape and nest this one in it.")))
-          : Optional.empty();
+                  "Only the last part takes {name}, so declare that folder as a shape and nest this one in it.")));
     }
   }
 
   /**
    * A list of files or folders tells each apart by {@value Shaped#NAME}.
    *
-   * @param path the path it writes
+   * @param paths the path each shape writes
    */
-  @Require(MovedPartNamesPatch.class)
-  record ManyNamesEach(@Require(Path.Finds.class) @NonNull Path path) implements Rule.Compile.Check {
+  @Require({MovedPartNamesPatch.class, Path.Finds.class})
+  record ManyNamesEach(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return element instanceof Type type && (type.is(Files.class) || type.is(Folders.class))
-          && Path.patch(path.shown()).isEmpty() && !path.parts().getLast().contains(NAME)
-              ? Optional.of(Reason.Declaration.of(ManyNamesEach.class, type.display(),
+          ? paths.about(type)
+              .filter(path -> Path.patch(path.shown()).isEmpty() && !path.parts().getLast().contains(NAME))
+              .map(path -> Reason.Declaration.of(ManyNamesEach.class, type.display(),
                   "%s extends Shaped.%s, so its path needs %s in the last part, such as \"%s/%s\".",
                   type.is(Files.class) ? "Files" : "Folders", NAME, path.shown(), NAME))
-              : Optional.empty();
+          : Optional.empty();
     }
   }
 
   /**
    * A path leaves out the extension its form adds.
    *
-   * @param path the path it writes
-   * @param read what it is read as
+   * @param paths       the path each shape writes
+   * @param interpreted what each shape is read as
    */
-  @Require(MovedPartNamesPatch.class)
+  @Require({MovedPartNamesPatch.class, Path.Finds.class, Interpreted.Finds.class})
   record NameLeavesOutExtension(
-      @Require(Path.Finds.class) @NonNull Path path,
-      @Require(Interpreted.Finds.class) @NonNull Interpreted read) implements Rule.Compile.Check {
+      @Require(Path.Finds.class) @NonNull Relation<Path> paths,
+      @Require(Interpreted.Finds.class) @NonNull Relation<Interpreted> interpreted) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return paths.about(element)
+          .flatMap(path -> interpreted.about(element).flatMap(read -> named(element, path, read)));
+    }
+
+    /**
+     * Judges what a shape is named, against what it is read as.
+     *
+     * @param element the shape
+     * @param path    the path it writes
+     * @param read    what it is read as
+     * @return the refusal, or empty when its name leaves out the extension
+     */
+    private static Optional<Reason.Declaration> named(Element element, Path path, Interpreted read) {
       String last = path.parts().getLast();
       return read.extensions().stream()
           .filter(extension -> last.endsWith(String.format(".%s", extension)))
@@ -671,23 +699,25 @@ public @interface Shaped {
   /**
    * An extension a shape names is one its form reads.
    *
-   * @param path the path it writes
-   * @param read what it is read as
+   * @param paths       the path each shape writes
+   * @param interpreted what each shape is read as
    */
-  @Require(MovedPartNamesPatch.class)
+  @Require({MovedPartNamesPatch.class, Path.Finds.class, Interpreted.Finds.class})
   record ExtensionReadByForm(
-      @Require(Path.Finds.class) @NonNull Path path,
-      @Require(Interpreted.Finds.class) @NonNull Interpreted read) implements Rule.Compile.Check {
+      @Require(Path.Finds.class) @NonNull Relation<Path> paths,
+      @Require(Interpreted.Finds.class) @NonNull Relation<Interpreted> interpreted) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return element.annotation(Shaped.class)
-          .flatMap(shaped -> shaped.string("extension"))
-          .filter(strict -> !read.extensions().isEmpty() && !read.extensions().contains(strict))
-          .map(strict -> Reason.Declaration.of(ExtensionReadByForm.class, element.display(),
-              "%1$s asks for .%2$s, but its form, %3$s, reads %4$s.", strict, read.as().name(),
-              listed(read.extensions()))
-              .withFix(new Fix.Help(String.format("Use one of those, or a form that reads .%s.", strict))));
+      return interpreted.about(element)
+          .filter(read -> paths.about(element).isPresent())
+          .flatMap(read -> element.annotation(Shaped.class)
+              .flatMap(shaped -> shaped.string("extension"))
+              .filter(strict -> !read.extensions().isEmpty() && !read.extensions().contains(strict))
+              .map(strict -> Reason.Declaration.of(ExtensionReadByForm.class, element.display(),
+                  "%1$s asks for .%2$s, but its form, %3$s, reads %4$s.", strict, read.as().name(),
+                  listed(read.extensions()))
+                  .withFix(new Fix.Help(String.format("Use one of those, or a form that reads .%s.", strict)))));
     }
 
     /**

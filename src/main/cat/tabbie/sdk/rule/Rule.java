@@ -4,8 +4,10 @@ import java.lang.reflect.AccessFlag;
 import java.util.List;
 import java.util.Optional;
 
+import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import lombok.NonNull;
@@ -26,10 +28,13 @@ import lombok.NonNull;
  *
  * <p>
  * What the code says itself, a rule reads from its element. What another rule
- * worked out, it takes as a component, saying which rule gives it with
- * {@link Require @Require}: the fact given at the same element, an
- * {@code Optional} of it, or a {@link Relation} of every one given. A rule
- * taking nothing has no components.
+ * worked out, it takes as a component, naming that rule with
+ * {@link Require @Require}: a {@link Relation} of every fact it gave, which
+ * the rule narrows itself, such as to the one
+ * {@link Relation#about(Element) about} its element. A rule taking nothing has
+ * no components. A rule with nothing to judge without another's fact names
+ * that rule on itself too, so it runs only where that one ran and didn't
+ * refuse.
  *
  * <p>
  * A runtime rule may ask for a {@link Moment} too, such as a parameter about to
@@ -54,8 +59,8 @@ import lombok.NonNull;
  * @param <Follows> the kind of fact it gives, {@link Refused} for a check
  */
 @Ruled({Rule.IsRecord.class, Rule.OneKind.class, Rule.InheritingTakesNothing.class,
-    Rule.MomentOnlyJudged.class, Require.WithoutCycle.class,
-    Require.CompileFirst.class, Require.TakesWhatIsGiven.class})
+    Rule.MomentOnlyJudged.class, Rule.CompileFirst.class, Rule.TakesWhatIsGiven.class,
+    Require.WithoutCycle.class})
 public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Runtime {
 
   /**
@@ -222,6 +227,73 @@ public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Ru
           : Optional.of(Reason.Declaration.of(MomentOnlyJudged.class, type.display(),
               "%s asks for a moment, so it only judges that one, each time it happens.")
               .withFix(new Fix.Help("Make it a Rule.Runtime.Check asking for one moment.")));
+    }
+  }
+
+  /**
+   * A compile rule requires only compile rules, since it runs where no runtime
+   * rule does.
+   */
+  record CompileFirst() implements Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element instanceof Type type && type.is(Compile.class)
+          ? Require.Required.by(type).all().stream()
+              .filter(required -> required.is(Runtime.class))
+              .findFirst()
+              .map(required -> Reason.Declaration.of(CompileFirst.class, type.display(),
+                  "%s is a compile rule, but requires %s, a runtime rule.", required.display())
+                  .withFix(new Fix.Help("Make it a runtime rule, or require only compile rules.")))
+          : Optional.empty();
+    }
+  }
+
+  /**
+   * Each component of a rule, but a {@link Moment}, names the rule giving what
+   * it takes, and takes a {@link Relation} of the fact that rule gives.
+   */
+  record TakesWhatIsGiven() implements Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element instanceof Type.Record type
+          ? type.components().stream()
+              .filter(component -> component.type().type().filter(asked -> asked.is(Moment.class)).isEmpty())
+              .flatMap(component -> judged(component).stream())
+              .findFirst()
+          : Optional.empty();
+    }
+
+    /**
+     * Judges one component.
+     *
+     * @param component the component
+     * @return the refusal, or empty when it takes what its rule gives
+     */
+    private static Optional<Reason.Declaration> judged(Component component) {
+      Optional<Require.Taken> taken = Require.Taken.by(component);
+      if (taken.isEmpty()) {
+        return Optional.of(Reason.Declaration.of(TakesWhatIsGiven.class, component.display(),
+            "%s doesn't say which rule gives it.")
+            .withFix(new Fix.Help("""
+                Name the one rule giving it, with @Require; what the code says itself is read from the element.""")));
+      }
+      Use what = taken.get().what();
+      if (!what.is(Relation.class)) {
+        return Optional.of(Reason.Declaration.of(TakesWhatIsGiven.class, component.display(),
+            "%s takes %s, but a rule takes every fact another gives, as a Relation.", what.display())
+            .withFix(new Fix.Help("Take a Relation of what it gives, and narrow it, such as with about(element).")));
+      }
+      Type source = taken.get().from();
+      Optional<Type> given = source.argument(Compile.class)
+          .or(() -> source.argument(Runtime.class))
+          .flatMap(Use::type)
+          .filter(fact -> !fact.isExactly(Refused.class) && !fact.is(Moment.class));
+      return given.isPresent() && given.equals(what.arguments().stream().findFirst().flatMap(Use::type))
+          ? Optional.empty()
+          : Optional.of(taken.get().mistaken(TakesWhatIsGiven.class, given.map(Type::display).orElse("no fact"))
+              .withFix(new Fix.Help("Take a Relation of what it gives.")));
     }
   }
 }

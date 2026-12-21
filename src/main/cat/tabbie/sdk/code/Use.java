@@ -3,6 +3,7 @@ package cat.tabbie.sdk.code;
 import java.lang.invoke.MethodType;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import lombok.NonNull;
 
@@ -59,5 +60,19 @@ public sealed interface Use extends Annotated permits Compile.OfUse, Runtime.OfU
   default String boxed() {
     Class<?> primitive = Class.forPrimitiveName(qualified());
     return primitive == null ? qualified() : MethodType.methodType(primitive).wrap().returnType().getCanonicalName();
+  }
+
+  /**
+   * Shows it as its author wrote it, as a refusal shows it.
+   *
+   * @return the text, such as {@code Relation<Catalog.Line>}, each type named
+   *         within the types it is written in
+   * @apiNote derived from {@link #type()} and {@link #arguments()}
+   */
+  default String display() {
+    String name = type().map(Type::display).orElse(qualified());
+    return arguments().isEmpty()
+        ? name
+        : String.format("%s<%s>", name, arguments().stream().map(Use::display).collect(Collectors.joining(", ")));
   }
 }

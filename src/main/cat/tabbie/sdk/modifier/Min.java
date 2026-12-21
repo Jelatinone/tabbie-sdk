@@ -19,6 +19,7 @@ import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.moment.Change;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -106,18 +107,20 @@ public @interface Min {
    * A value is at least the bound, before it changes to it. Only a number is
    * judged, since anything else is {@link OnNumberParameter}'s to refuse.
    *
-   * @param bound  the bound
+   * @param bounds each bound, as written or inherited
    * @param change the change about to happen
    */
-  record AtLeast(@Require(Bounds.class) @NonNull Bound bound, @NonNull Change.Before<?> change)
+  @Require(Bounds.class)
+  record AtLeast(@Require(Bounds.class) @NonNull Relation<Bound> bounds, @NonNull Change.Before<?> change)
       implements Rule.Runtime.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return change.after() instanceof Number number && number.doubleValue() < bound.least()
-          ? Optional.of(Reason.Declaration.of(AtLeast.class, element.display(), "%s is at least %s, not %s.",
-              bound.least(), number).withFix(new Fix.Help(String.format("Give it %d or more.", bound.least()))))
-          : Optional.empty();
+      return bounds.about(element)
+          .filter(bound -> change.after() instanceof Number number && number.doubleValue() < bound.least())
+          .map(bound -> Reason.Declaration.of(AtLeast.class, element.display(), "%s is at least %s, not %s.",
+              bound.least(), change.after())
+              .withFix(new Fix.Help(String.format("Give it %d or more.", bound.least()))));
     }
   }
 }

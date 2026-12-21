@@ -217,15 +217,15 @@ public record Registry(
    *         that kind
    */
   public <Kind> Optional<Type> named(@NonNull Identity<Kind> identity, @NonNull Class<Kind> kind) {
-    return ordinance.facts(Registered.NamesIdentifier.class).stream()
+    return ordinance.facts(Registered.NamesIdentifier.class)
         .filter(named -> named.identity().equals(identity) && named.about().is(kind))
-        .map(Registered.Named::about)
-        .findFirst();
+        .findFirst()
+        .map(Registered.Named::about);
   }
 
   /**
    * Finds one fact about the type an identifier names, such as the line a
-   * distribution reads. Something wanting several about each type joins them
+   * distribution reads. Something wanting several about each type reads each
    * from the {@link #ordinance()}.
    *
    * @param <Held>   the kind of fact
@@ -237,7 +237,7 @@ public record Registry(
    */
   public <Held extends Fact> Optional<Held> about(@NonNull Identity<?> identity,
       @NonNull Class<? extends Rule<Held>> source) {
-    return ordinance.facts(Registered.NamesIdentifier.class).stream()
+    return ordinance.facts(Registered.NamesIdentifier.class)
         .filter(named -> named.identity().equals(identity))
         .findFirst()
         .flatMap(named -> ordinance.facts(source).about(named.about()));

@@ -31,6 +31,7 @@ import cat.tabbie.sdk.moment.Command;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -343,17 +344,17 @@ public @interface Parameter {
    * {@link Document.HasKey}. It is judged only where a parameter may sit, so
    * one out of place is refused for that alone.
    *
-   * @param retained what the type declaring it keeps
+   * @param retained what each type declaring one keeps
    */
-  @Require(FileKeepsKeys.class)
-  record HasRegisteredOwner(@Require(Document.Retains.class) @NonNull Document.Retained retained)
+  @Require({FileKeepsKeys.class, Document.Retains.class})
+  record HasRegisteredOwner(@Require(Document.Retains.class) @NonNull Relation<Document.Retained> retained)
       implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return retained.key().isEmpty()
-          ? Optional.of(Reason.Declaration.ownerless(HasRegisteredOwner.class, element.display()))
-          : Optional.empty();
+      return retained.about(element)
+          .filter(each -> each.key().isEmpty())
+          .map(each -> Reason.Declaration.ownerless(HasRegisteredOwner.class, element.display()));
     }
   }
 
@@ -624,17 +625,20 @@ public @interface Parameter {
    * method, as core would for a Cat that sets none. A parameter typed with a
    * patch has none.
    *
-   * @param parameter the parameter, as declared or inherited
+   * @param declared each parameter, as declared or inherited
    */
-  record Defaults(@Require(Declares.class) @NonNull Declared parameter)
+  @Require(Declares.class)
+  record Defaults(@Require(Declares.class) @NonNull Relation<Declared> declared)
       implements Rule.Runtime<Change.Before<Object>> {
 
     @Override
     public Outcome<Change.Before<Object>> process(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.declaring() instanceof Type.Interface type)
-          || Patch.references(parameter.type())) {
+      Optional<Declared> found = declared.about(element);
+      if (found.isEmpty() || !(element instanceof Method method)
+          || !(method.declaring() instanceof Type.Interface type) || Patch.references(found.get().type())) {
         return Outcome.holds();
       }
+      Declared parameter = found.get();
       Class<?> loaded = type.reflected().orElseThrow();
       Object defaults = Proxy.newProxyInstance(loaded.getClassLoader(), new Class<?>[] { loaded },
           (proxy, called, arguments) -> {
@@ -650,7 +654,7 @@ public @interface Parameter {
       } catch (ReflectiveOperationException | RuntimeException exception) {
         throw new Violation(new Reason.Registry.Unreachable(method.display()), exception);
       }
-      return value == null ? Outcome.holds() : Outcome.of(parameter.changes(method, value, value));
+      return value == null ? Outcome.holds() : Outcome.happens(parameter.changes(method, value, value));
     }
   }
 

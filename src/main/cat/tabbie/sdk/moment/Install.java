@@ -91,9 +91,7 @@ public @interface Install {
       if (!(element instanceof Type type)) {
         return Outcome.holds();
       }
-      return type.around().stream()
-          .flatMap(each -> named.about(each).stream())
-          .findFirst()
+      return named.within(type.around()).findFirst()
           .map(owner -> Outcome.of(new Installed(type, owner)))
           .orElseGet(Outcome::holds);
     }

@@ -10,6 +10,7 @@ import java.util.Optional;
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -67,18 +68,18 @@ public @interface Tracked {
    * {@code @Tracked} or {@code @Untracked} changes something: what is around
    * the type, or what it extends, decides otherwise without it.
    *
-   * @param unsaid whether it is kept without either
+   * @param unsaid whether each type is kept without either
    */
-  @Require(NotAlsoUntracked.class)
-  record ChangesSomething(@Require(Kept.Finds.class) @NonNull Kept unsaid) implements Rule.Compile.Check {
+  @Require({NotAlsoUntracked.class, Kept.Finds.class})
+  record ChangesSomething(@Require(Kept.Finds.class) @NonNull Relation<Kept> unsaid) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       boolean tracked = element.has(Tracked.class);
-      return unsaid.kept() == tracked
-          ? Optional.of(Reason.Declaration.redundant(ChangesSomething.class, element.display(),
-              tracked ? "Tracked" : "Untracked", unsaid.why()))
-          : Optional.empty();
+      return unsaid.about(element)
+          .filter(kept -> kept.kept() == tracked)
+          .map(kept -> Reason.Declaration.redundant(ChangesSomething.class, element.display(),
+              tracked ? "Tracked" : "Untracked", kept.why()));
     }
   }
 

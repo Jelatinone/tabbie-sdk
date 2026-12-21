@@ -603,20 +603,24 @@ public @interface Applies {
    * An {@code @Applies} bounding versions names only distributions reading
    * the line its bounds are read in.
    *
-   * @param bounded the bounds
+   * @param bounded the bounds of each {@code @Applies}
    * @param named   every registered type
    * @param reads   the line each distribution reads
    */
-  @Require(NamesRegisteredDistributions.class)
+  @Require({NamesRegisteredDistributions.class, ReadsBounds.class})
   record DistributionsReadBoundsLine(
-      @Require(ReadsBounds.class) @NonNull Bounded bounded,
+      @Require(ReadsBounds.class) @NonNull Relation<Bounded> bounded,
       @Require(Registered.NamesIdentifier.class) @NonNull Relation<Registered.Named> named,
       @Require(Catalog.OneNearest.class) @NonNull Relation<Catalog.Reads> reads) implements Rule.Runtime.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      Type line = bounded.line().version();
-      java.util.List<String> strangers = bounded.regions().stream()
+      Optional<Bounded> found = bounded.about(element);
+      if (found.isEmpty()) {
+        return Optional.empty();
+      }
+      Type line = found.get().line().version();
+      java.util.List<String> strangers = found.get().regions().stream()
           .flatMap(region -> region.distributions().stream())
           .filter(id -> NamesRegisteredDistributions.distribution(id, named)
               .flatMap(reads::about)
@@ -637,29 +641,31 @@ public @interface Applies {
   /**
    * Each bound of an {@code @Applies} is a version its line reads.
    *
-   * @param bounded the bounds
+   * @param bounded the bounds of each {@code @Applies}
    */
-  @Require(DistributionsReadBoundsLine.class)
-  record BoundsAreVersions(@Require(ReadsBounds.class) @NonNull Bounded bounded) implements Rule.Runtime.Check {
+  @Require({DistributionsReadBoundsLine.class, ReadsBounds.class})
+  record BoundsAreVersions(@Require(ReadsBounds.class) @NonNull Relation<Bounded> bounded)
+      implements Rule.Runtime.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return bounded.regions().stream()
+      return bounded.about(element).flatMap(each -> each.regions().stream()
           .map(Region::bounds)
           .flatMap(bounds -> Stream.concat(
-              bounds.since().flatMap(since -> unread("since", since)).stream(),
-              bounds.before().flatMap(before -> unread("before", before)).stream()))
-          .findFirst();
+              bounds.since().flatMap(since -> unread(each, "since", since)).stream(),
+              bounds.before().flatMap(before -> unread(each, "before", before)).stream()))
+          .findFirst());
     }
 
     /**
      * Refuses a bound its line can't read.
      *
-     * @param key   the element it is written in
-     * @param bound the bound
+     * @param bounded the bounds it is one of
+     * @param key     the element it is written in
+     * @param bound   the bound
      * @return the refusal, or empty when the line reads it
      */
-    private Optional<Reason.Declaration> unread(String key, String bound) {
+    private static Optional<Reason.Declaration> unread(Bounded bounded, String key, String bound) {
       try {
         Version.read(bounded.line().loaded(), bound);
         return Optional.empty();
@@ -675,23 +681,23 @@ public @interface Applies {
    * An {@code @Applies} bounding versions on both sides applies to some
    * version: its first comes before its last.
    *
-   * @param bounded the bounds
+   * @param bounded the bounds of each {@code @Applies}
    */
-  @Require(BoundsAreVersions.class)
-  record RangeNotEmpty(@Require(ReadsBounds.class) @NonNull Bounded bounded) implements Rule.Runtime.Check {
+  @Require({BoundsAreVersions.class, ReadsBounds.class})
+  record RangeNotEmpty(@Require(ReadsBounds.class) @NonNull Relation<Bounded> bounded) implements Rule.Runtime.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return bounded.regions().stream()
+      return bounded.about(element).flatMap(each -> each.regions().stream()
           .map(Region::bounds)
           .filter(bounds -> bounds.since().isPresent() && bounds.before().isPresent())
-          .filter(bounds -> Version.read(bounded.line().loaded(), bounds.since().get())
-              .order(Version.read(bounded.line().loaded(), bounds.before().get())) >= 0)
+          .filter(bounds -> Version.read(each.line().loaded(), bounds.since().get())
+              .order(Version.read(each.line().loaded(), bounds.before().get())) >= 0)
           .findFirst()
           .map(bounds -> Reason.Declaration.of(RangeNotEmpty.class, element.display(), """
               %1$s's @Applies(since = "%2$s", before = "%3$s") applies to no version, since %2$s doesn't come \
               before %3$s.""", bounds.since().get(), bounds.before().get())
-              .withFix(new Fix.Help("Swap them, or widen the range.")));
+              .withFix(new Fix.Help("Swap them, or widen the range."))));
     }
   }
 

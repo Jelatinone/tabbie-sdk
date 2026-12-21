@@ -48,10 +48,10 @@ public @interface Ruled {
   Class<?>[] value();
 
   /**
-   * An annotation or type naming a rule names every rule it requires at the
-   * same element, itself or through what it inherits rules from, so they run
-   * at the same elements. A rule giving it an {@code Optional} or a
-   * {@link Relation} runs wherever that one is named.
+   * An annotation or type naming a rule names every rule it requires on its
+   * type, itself or through what it inherits rules from, so they run at the
+   * same elements. A rule it only takes facts from, naming it on a component
+   * alone, runs wherever that one is named.
    */
   record NamesRequired() implements Rule.Compile.Check {
 
@@ -63,7 +63,7 @@ public @interface Ruled {
       Set<Type> rules = new LinkedHashSet<>();
       named(type, rules, new LinkedHashSet<>());
       for (Type rule : rules) {
-        Optional<Type> missing = Require.WithoutCycle.beside(rule).stream()
+        Optional<Type> missing = Require.Required.by(rule).first().stream()
             .filter(required -> !rules.contains(required))
             .findFirst();
         if (missing.isPresent()) {

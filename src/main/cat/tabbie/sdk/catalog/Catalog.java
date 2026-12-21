@@ -6,7 +6,6 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.AccessFlag;
-import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -216,12 +215,12 @@ public @interface Catalog {
       if (!(element instanceof Type type)) {
         return Outcome.holds();
       }
-      List<Line> near = lines.nearest(Distribution.lineage(type));
-      if (near.size() > 1) {
+      Relation<Line> near = lines.nearest(Distribution.lineage(type));
+      if (near.count() > 1) {
         return Outcome.refused(Reason.Declaration.tied(OneNearest.class, type.display(), "Catalog",
             near.stream().map(Line::about).map(Type::display).toList()));
       }
-      return near.stream().findFirst()
+      return near.findFirst()
           .map(line -> Outcome.of(new Reads(type, line)))
           .orElseGet(Outcome::holds);
     }

@@ -22,6 +22,7 @@ import cat.tabbie.sdk.metatabbie.Document;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -334,15 +335,16 @@ public @interface Hook {
   /**
    * A guard binds every type extending its own, so nothing overrides it.
    *
-   * @param guard the guard the method is bound by
+   * @param guards the guard each method is bound by
    */
-  record GuardNotOverridden(@Require(Guarded.class) @NonNull Guard guard) implements Rule.Compile.Check {
+  @Require(Guarded.class)
+  record GuardNotOverridden(@Require(Guarded.class) @NonNull Relation<Guard> guards) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return guard.about().equals(element)
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(GuardNotOverridden.class, element.display(),
+      return guards.about(element)
+          .filter(guard -> !guard.about().equals(element))
+          .map(guard -> Reason.Declaration.of(GuardNotOverridden.class, element.display(),
               "%s overrides the guard %s, but a guard binds every type extending its own.", guard.about().display())
               .withFix(new Fix.Help("Remove the override, and change what it guards with a hook.")));
     }

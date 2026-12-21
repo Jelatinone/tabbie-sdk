@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
@@ -28,8 +29,9 @@ import lombok.experimental.FieldDefaults;
  *
  * <p>
  * It interprets each rule once, in order, after every rule it requires. The
- * rule runs at each element it is named for, and, where it requires a fact an
- * element {@link Rule#inheritsFrom(Element) inherits}, at that element too. An
+ * rule runs at each element it is named for, and, where a rule it requires on
+ * itself gave a fact an element {@link Rule#inheritsFrom(Element) inherits},
+ * at that element too. An
  * element is under the rules named with {@link Ruled @Ruled} by each
  * annotation written on it, and by what those annotations carry; a type is
  * under those it and each type it extends name.
@@ -47,19 +49,11 @@ public final class Ordinance {
 
   Map<Class<?>, Set<Element>> named;
 
-  Map<Class<?>, List<Given>> given = new HashMap<>();
+  Map<Class<?>, Require.Required> requires = new HashMap<>();
+
+  Map<Class<?>, Relation<?>> relations = new HashMap<>();
 
   Set<Refused> refused = new LinkedHashSet<>();
-
-  /**
-   * A fact, and the element it was given at, or inherited by.
-   *
-   * @param at        the element
-   * @param fact      the fact
-   * @param inherited whether the element inherits it
-   */
-  private record Given(Element at, Fact fact, boolean inherited) {
-  }
 
   /**
    * Finds the rules some types are under, and orders them, with none
@@ -145,31 +139,6 @@ public final class Ordinance {
   }
 
   /**
-   * Gathers facts into a record of them, as something outside the rules asks
-   * for them: each component names the rule giving it with
-   * {@link Require @Require}, as a rule's does. There is a record for each
-   * element with every fact it must have.
-   *
-   * @param <Joined> the record
-   * @param type     the record's type, which this package can build
-   * @return the records, in the order their first fact was given
-   * @throws IllegalArgumentException when no component takes a fact as it is,
-   *                                  so nothing says what each record is about
-   */
-  public <Joined extends Record> List<Joined> join(@NonNull Class<Joined> type) {
-    Class<?> first = Stream.of(type.getRecordComponents())
-        .filter(Ordinance::single)
-        .findFirst()
-        .<Class<?>>map(Ordinance::source)
-        .orElseThrow(() -> new IllegalArgumentException(String.format(
-            "%s takes a fact as it is, which says what each record is about.", type.getName())));
-    return given.getOrDefault(first, List.of()).stream()
-        .flatMap(each -> taken(type, each.at(), Optional.empty()).stream())
-        .map(values -> build(type, values))
-        .toList();
-  }
-
-  /**
    * Judges something happening, by the rules asking for it at the element it
    * is about, as core does before it lets a parameter change. Nothing of it is
    * kept.
@@ -193,8 +162,8 @@ public final class Ordinance {
           .anyMatch(component -> moment(component) && component.getType().isInstance(moment));
       List<Refused> sofar = Stream.concat(refused.stream(), judged.stream()).toList();
       if (asks && interpretableAt(rule, about, sofar)
-          && processed((Rule<?>) build(rule, taken(rule, about, Optional.of(moment))
-              .orElseThrow()), about) instanceof Outcome.Refuses<?>(Reason reason)) {
+          && processed((Rule<?>) build(rule, taken(rule, about, Optional.of(moment))), about)
+              instanceof Outcome.Refuses<?>(Reason reason)) {
         judged.add(new Refused(about, rule, reason));
       }
     }
@@ -204,48 +173,50 @@ public final class Ordinance {
   /**
    * Interprets the rules of one kind, each once, at every element it is
    * {@link #interpretableAt interpretable at}, then judges each {@link Moment}
-   * they gave. A rule asking for a moment is left for {@link #judge(Moment)}.
+   * they made happen. A rule asking for a moment is left for
+   * {@link #judge(Moment)}.
    *
    * @param kind the kind, {@link Rule.Compile} or {@link Rule.Runtime}
    */
   private void interpret(Class<?> kind) {
-    List<Given> happening = new ArrayList<>();
+    List<Map.Entry<Element, Moment>> happening = new ArrayList<>();
     named.forEach((rule, elements) -> {
       if (!kind.isAssignableFrom(rule) || Stream.of(rule.getRecordComponents()).anyMatch(Ordinance::moment)) {
         return;
       }
-      List<Given> facts = new ArrayList<>();
+      Map<Element, Fact> given = new LinkedHashMap<>();
       for (Element element : code) {
         if (!interpretableAt(rule, element, refused)) {
           continue;
         }
-        switch (processed((Rule<?>) build(rule, taken(rule, element, Optional.empty()).orElseThrow()), element)) {
+        switch (processed((Rule<?>) build(rule, taken(rule, element, Optional.empty())), element)) {
           case Outcome.Holds<?> _ -> {
           }
-          case Outcome.Gives<?>(List<? extends Fact> gives) -> gives.forEach(fact -> facts.add(new Given(element, fact,
-              false)));
+          case Outcome.Gives<?>(Fact fact) -> given.put(element, fact);
+          case Outcome.Happens<?>(List<Moment> moments) -> moments.forEach(moment -> happening.add(
+              Map.entry(element, moment)));
           case Outcome.Refuses<?>(Reason reason) -> refused.add(new Refused(element, rule, reason));
         }
       }
-      given.put(rule, facts);
+      Map<Element, Fact> inherited = new LinkedHashMap<>();
       if (inherits(rule)) {
         Rule<?> inheriting = (Rule<?>) build(rule, List.of());
-        facts.addAll(code.stream()
+        code.stream()
             .filter(element -> !elements.contains(element))
-            .flatMap(element -> inherited(inheriting, element).stream())
-            .toList());
+            .forEach(element -> inherited(inheriting, element, given)
+                .ifPresent(fact -> inherited.put(element, fact)));
       }
-      facts.stream().filter(each -> each.fact() instanceof Moment).forEach(happening::add);
+      relations.put(rule, new Relation<>(given, inherited));
     });
-    happening.forEach(each -> judge((Moment) each.fact())
-        .forEach(judged -> refused.add(new Refused(each.at(), judged.rule(), judged.reason()))));
+    happening.forEach(each -> judge(each.getValue())
+        .forEach(judged -> refused.add(new Refused(each.getKey(), judged.rule(), judged.reason()))));
   }
 
   /**
-   * Whether a rule is interpretable at an element: it is named there, or
-   * requires a fact the element inherits; each fact it can't do without is
-   * there; and each rule it requires is interpretable there too, and didn't
-   * refuse.
+   * Whether a rule is interpretable at an element: it is named there, or a
+   * rule it requires on itself gave a fact the element inherits; and each
+   * rule it requires on itself is there too, interpretable and not refusing,
+   * or with its fact inherited.
    *
    * @param rule    the rule
    * @param element the element
@@ -253,14 +224,11 @@ public final class Ordinance {
    * @return true when it is
    */
   private boolean interpretableAt(Class<?> rule, Element element, Collection<Refused> refused) {
-    List<Optional<Given>> facts = Stream.of(rule.getRecordComponents())
-        .filter(Ordinance::single)
-        .map(component -> at(source(component), element))
-        .toList();
+    List<Class<?>> gates = requires(rule).first().stream().<Class<?>>map(Ordinance::load).toList();
     boolean placed = named.getOrDefault(rule, Set.of()).contains(element)
-        || facts.stream().flatMap(Optional::stream).anyMatch(Given::inherited);
-    return placed && facts.stream().allMatch(Optional::isPresent)
-        && gates(rule).allMatch(gate -> interpretableAt(gate, element, refused)
+        || gates.stream().anyMatch(gate -> relation(gate).inherits(element));
+    return placed && gates.stream().allMatch(gate -> relation(gate).inherits(element)
+        || interpretableAt(gate, element, refused)
             && refused.stream().noneMatch(each -> each.rule() == gate && each.about().equals(element)));
   }
 
@@ -271,19 +239,17 @@ public final class Ordinance {
    *
    * @param rule    the rule, which requires nothing
    * @param element the element
+   * @param given   the fact the rule gave at each element read
    * @return the fact, or empty when none of those elements has one
    */
-  private Optional<Given> inherited(Rule<?> rule, Element element) {
+  private Optional<Fact> inherited(Rule<?> rule, Element element, Map<Element, Fact> given) {
     for (Element source : rule.inheritsFrom(element)) {
-      Optional<Fact> fact = Optional.empty();
-      if (code.contains(source)) {
-        fact = at(rule.getClass(), source).map(Given::fact);
-      } else if (under(source).contains(rule.getClass())
-          && processed(rule, source) instanceof Outcome.Gives<?>(List<? extends Fact> gives)) {
-        fact = gives.stream().<Fact>map(each -> each).findFirst();
+      if (code.contains(source) && given.containsKey(source)) {
+        return Optional.of(given.get(source));
       }
-      if (fact.isPresent()) {
-        return Optional.of(new Given(element, fact.get(), true));
+      if (!code.contains(source) && under(source).contains(rule.getClass())
+          && processed(rule, source) instanceof Outcome.Gives<?>(Fact fact)) {
+        return Optional.of(fact);
       }
     }
     return Optional.empty();
@@ -306,71 +272,39 @@ public final class Ordinance {
   }
 
   /**
-   * Takes what each component of a record asks for, at an element.
+   * Takes what each component of a rule asks for, at an element: a
+   * {@link Relation} of every fact the rule it names gave, or what is
+   * happening.
    *
-   * @param type    the record
+   * @param type    the rule
    * @param element the element
    * @param moment  what is happening, or empty as the code is read
-   * @return what each component takes, in order, or empty when a fact it
-   *         can't do without isn't there
+   * @return what each component takes, in order
+   * @throws IllegalStateException when a component names no rule and nothing
+   *                               is happening, which
+   *                               {@link Rule.TakesWhatIsGiven} refuses while
+   *                               the SDK compiles
    */
-  private Optional<List<Object>> taken(Class<?> type, Element element, Optional<Moment> moment) {
+  private List<Object> taken(Class<?> type, Element element, Optional<Moment> moment) {
     List<Object> values = new ArrayList<>();
-    for (RecordComponent component : type.getRecordComponents()) {
-      if (moment(component)) {
-        values.add(moment.orElseThrow());
-        continue;
-      }
-      Optional<Fact> fact = at(source(component), element).map(Given::fact);
-      if (component.getType() == Relation.class) {
-        values.add(relation(source(component)));
-      } else if (component.getType() == Optional.class) {
-        values.add(fact);
-      } else if (fact.isPresent()) {
-        values.add(fact.get());
-      } else {
-        return Optional.empty();
-      }
+    for (Component component : ((Type.Record) requires(type).about()).components()) {
+      values.add(Require.Taken.by(component)
+          .<Object>map(taken -> relation(load(taken.from())))
+          .or(() -> moment)
+          .orElseThrow(() -> new IllegalStateException(String.format(
+              "%s names no rule giving it, with @Require.", component.display()))));
     }
-    return Optional.of(values);
+    return values;
   }
 
   /**
-   * Finds the fact a rule gave at an element, or that the element inherits.
-   *
-   * @param rule    the rule
-   * @param element the element
-   * @return the fact, or empty when there is none
-   */
-  private Optional<Given> at(Class<?> rule, Element element) {
-    return given.getOrDefault(rule, List.of()).stream().filter(each -> each.at().equals(element)).findFirst();
-  }
-
-  /**
-   * Gathers every fact a rule gave, those inherited left out, since each is
-   * one of them.
+   * Returns every fact a rule gave, and those inherited from it.
    *
    * @param rule the rule
-   * @return the facts, each once
+   * @return the relation, of no facts when the rule hasn't been interpreted
    */
   private Relation<?> relation(Class<?> rule) {
-    return new Relation<>(given.getOrDefault(rule, List.of()).stream()
-        .filter(each -> !each.inherited())
-        .map(Given::fact)
-        .distinct()
-        .toList());
-  }
-
-  /**
-   * Whether a component takes a fact as it is, so a record is nothing without
-   * it.
-   *
-   * @param component the component
-   * @return true when it isn't an {@code Optional}, a {@link Relation} or a
-   *         {@link Moment}
-   */
-  private static boolean single(RecordComponent component) {
-    return component.getType() != Optional.class && component.getType() != Relation.class && !moment(component);
+    return relations.getOrDefault(rule, Relation.none());
   }
 
   /**
@@ -384,29 +318,13 @@ public final class Ordinance {
   }
 
   /**
-   * Returns the rule a component names as giving its fact.
+   * Returns what a rule requires, read once.
    *
-   * @param component the component
-   * @return the rule
-   * @throws IllegalStateException when it names none, which
-   *                               {@link Require.TakesWhatIsGiven} refuses
-   *                               while the SDK compiles
+   * @param type the rule
+   * @return what it requires
    */
-  private static Class<?> source(RecordComponent component) {
-    return Optional.ofNullable(component.getAnnotation(Require.class))
-        .<Class<?>>map(require -> require.value()[0])
-        .orElseThrow(() -> new IllegalStateException(String.format("%s.%s names no rule giving it, with @Require.",
-            component.getDeclaringRecord().getName(), component.getName())));
-  }
-
-  /**
-   * Streams the rules a rule requires on itself.
-   *
-   * @param rule the rule
-   * @return the rules
-   */
-  private static Stream<Class<?>> gates(Class<?> rule) {
-    return Stream.ofNullable(rule.getAnnotation(Require.class)).flatMap(require -> Stream.of(require.value()));
+  private Require.Required requires(Class<?> type) {
+    return requires.computeIfAbsent(type, each -> Require.Required.by(Type.of(each)));
   }
 
   /**
@@ -500,11 +418,9 @@ public final class Ordinance {
    * @return the rules, in the order they are interpreted
    * @throws IllegalStateException when rules require each other
    */
-  private static List<Class<?>> ordered(Set<Class<?>> rules) {
+  private List<Class<?>> ordered(Set<Class<?>> rules) {
     Map<Class<?>, Set<Class<?>>> pending = new LinkedHashMap<>();
-    rules.forEach(rule -> pending.put(rule, Stream.concat(gates(rule), Stream.of(rule.getRecordComponents())
-        .filter(component -> !moment(component))
-        .<Class<?>>map(Ordinance::source))
+    rules.forEach(rule -> pending.put(rule, requires(rule).all().stream().<Class<?>>map(Ordinance::load)
         .collect(Collectors.toSet())));
     List<Class<?>> ordered = new ArrayList<>();
     while (!pending.isEmpty()) {
