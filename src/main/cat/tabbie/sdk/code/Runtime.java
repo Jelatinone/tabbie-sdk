@@ -29,7 +29,7 @@ import lombok.NonNull;
  */
 sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfConstructor, Runtime.OfField,
     Runtime.OfComponent,
-    Runtime.OfPackage, Runtime.OfModule, Runtime.OfUse, Runtime.OfValues {
+    Runtime.OfPackage, Runtime.OfModule, Runtime.OfUse, Runtime.OfVariable, Runtime.OfValues {
 
   /**
    * Reads a loaded type as the kind it is.
@@ -120,6 +120,11 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
           .filter(each -> each.getType() != Object.class)
           .<Use>map(OfUse::new)
           .toList();
+    }
+
+    @Override
+    default List<Variable> variables() {
+      return Arrays.stream(loaded().getTypeParameters()).<Variable>map(OfVariable::new).toList();
     }
 
     @Override
@@ -458,6 +463,37 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
       return use instanceof AnnotatedParameterizedType parameterized
           ? Arrays.stream(parameterized.getAnnotatedActualTypeArguments()).<Use>map(OfUse::new).toList()
           : List.of();
+    }
+
+    @Override
+    public Optional<Variable> variable() {
+      return use.getType() instanceof java.lang.reflect.TypeVariable<?> variable
+          && variable.getGenericDeclaration() instanceof java.lang.Class<?>
+              ? Optional.of(new OfVariable(variable))
+              : Optional.empty();
+    }
+  }
+
+  /**
+   * A type variable, as reflection reads it.
+   *
+   * @param loaded the variable, which a type declares
+   */
+  record OfVariable(java.lang.reflect.@NonNull TypeVariable<?> loaded) implements Runtime, Variable {
+
+    @Override
+    public String name() {
+      return loaded.getName();
+    }
+
+    @Override
+    public Type declaring() {
+      return Runtime.type((java.lang.Class<?>) loaded.getGenericDeclaration());
+    }
+
+    @Override
+    public List<Values> annotations() {
+      return OfValues.on(loaded);
     }
   }
 

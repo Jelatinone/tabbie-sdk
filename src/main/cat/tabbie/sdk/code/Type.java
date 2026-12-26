@@ -3,8 +3,10 @@ package cat.tabbie.sdk.code;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import javax.lang.model.element.TypeElement;
@@ -69,6 +71,14 @@ public sealed interface Type extends Element
    */
   @NonNull
   List<Use> extended();
+
+  /**
+   * Returns the type variables it declares, in order.
+   *
+   * @return the variables, empty when it declares none
+   */
+  @NonNull
+  List<Variable> variables();
 
   /**
    * Returns the types written in it.
@@ -177,20 +187,72 @@ public sealed interface Type extends Element
   }
 
   /**
-   * Returns what it, or a type it extends, hands a generic type as its first
-   * type argument, such as the fact a rule gives.
+   * Returns what it gives a generic type as its first type argument, such as
+   * the fact a rule gives, as {@link #given(Variable)} finds it.
    *
-   * @param of the generic type, which one of them extends directly
-   * @return the argument, or empty when none extends it, or one does without
-   *         an argument
-   * @apiNote derived from {@link #lineage()}
+   * @param of the generic type, which it extends
+   * @return the argument, or empty when it doesn't extend it, or extends it
+   *         without an argument
+   * @apiNote derived from {@link #lineage()}, {@link #variables()} and
+   *          {@link #given(Variable)}
    */
   default Optional<Use> argument(@NonNull java.lang.Class<?> of) {
     return lineage().stream()
-        .flatMap(each -> each.extended().stream())
-        .filter(use -> use.is(of))
-        .flatMap(use -> use.arguments().stream())
-        .findFirst();
+        .filter(each -> each.isExactly(of))
+        .findFirst()
+        .flatMap(generic -> generic.variables().stream().findFirst())
+        .flatMap(this::given);
+  }
+
+  /**
+   * Returns what it gives a type variable of a type it extends. A type between
+   * them passing a variable of its own on is followed, so where
+   * {@code Stage<C> extends Moment<C>}, {@code Boot extends Stage<Start>}
+   * gives {@code Moment}'s variable {@code Start}.
+   *
+   * @param variable the variable
+   * @return the argument, as written where it is given, which is still a
+   *         variable when it is one of this type's own; or empty when it
+   *         doesn't extend the variable's type, or extends it without an
+   *         argument
+   * @apiNote derived from {@link #extended()}, {@link #variables()} and
+   *          {@link Use#variable()}
+   */
+  default Optional<Use> given(@NonNull Variable variable) {
+    return given(variable, Map.of());
+  }
+
+  /**
+   * Returns what it gives a type variable of a type it extends, with what is
+   * known of its own variables.
+   *
+   * @param variable the variable
+   * @param bound    what each of its own variables was given, by a type
+   *                 extending it, empty when none was
+   * @return the argument, or empty when it doesn't extend the variable's type
+   *         with one
+   */
+  private Optional<Use> given(Variable variable, Map<Variable, Use> bound) {
+    for (Use use : extended()) {
+      Optional<Type> extended = use.type();
+      if (extended.isEmpty()) {
+        continue;
+      }
+      List<Variable> variables = extended.get().variables();
+      List<Use> arguments = use.arguments();
+      Map<Variable, Use> passed = new HashMap<>();
+      for (int index = 0; index < Math.min(variables.size(), arguments.size()); index++) {
+        Use argument = arguments.get(index);
+        passed.put(variables.get(index), argument.variable().map(bound::get).orElse(argument));
+      }
+      Optional<Use> found = passed.containsKey(variable)
+          ? Optional.of(passed.get(variable))
+          : extended.get().given(variable, passed);
+      if (found.isPresent()) {
+        return found;
+      }
+    }
+    return Optional.empty();
   }
 
   /**

@@ -16,13 +16,15 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import lombok.NonNull;
 
 /**
- * Names the {@link Rule rules} of the annotation or type it sits on, in the
- * order they run. An annotation's rules run at each element it is written
- * on, and at each element carrying it on an annotation written there, as
- * {@code @Hook}'s run at each method marked with a hook's moment; a type's
- * rules run at the type and at every type extending it: the rules on
- * {@code @Command} check every command, and those on a type every type
- * extending it.
+ * Says whose {@link Rule rules} run where it sits: on an annotation or a type,
+ * those it names, in the order they run; on a type variable, those of the
+ * type given in its place.
+ *
+ * <p>
+ * An annotation's rules run at each element it is written on, and at each
+ * element carrying it on an annotation written there; a type's rules run at
+ * the type and at every type extending it: the rules on {@code @Command} check
+ * every command, and those on a type every type extending it.
  *
  * <p>
  * A value may name another annotation or type carrying {@code @Ruled}
@@ -31,11 +33,21 @@ import lombok.NonNull;
  * {@code @Ruled(Shaped.class)}. One list may name rules and inherit others.
  * It names every rule each of its rules requires at the same element, so a
  * rule runs wherever those do.
+ *
+ * <p>
+ * On a type variable, it names nothing: the type given there is named in its
+ * place, once a type extending this one gives it. So
+ * {@code Moment<@Ruled Called extends Call>} runs {@code Start}'s rules at
+ * every type extending {@code Moment<Start>}, about that type; a type passing
+ * the variable on, as a generic one does, gets them once a type extending it
+ * gives one. That is the one difference by where it sits: on an annotation or
+ * a type, it names something, and on a type variable, nothing, as the rules
+ * beside it here say.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
-@Target({ElementType.ANNOTATION_TYPE, ElementType.TYPE})
-@Ruled(Ruled.NamesRequired.class)
+@Target({ElementType.ANNOTATION_TYPE, ElementType.TYPE, ElementType.TYPE_PARAMETER})
+@Ruled({Ruled.NamesRequired.class, Ruled.NamesSomething.class, Ruled.VariableNamesNothing.class})
 public @interface Ruled {
 
   /**
@@ -43,9 +55,48 @@ public @interface Ruled {
    * from.
    *
    * @return each rule's record, or an annotation or type carrying
-   *         {@code @Ruled} whose rules it inherits
+   *         {@code @Ruled} whose rules it inherits; nothing on a type
+   *         variable
    */
-  Class<?>[] value();
+  Class<?>[] value() default {};
+
+  /**
+   * On an annotation or a type, it names something: a rule, or an annotation
+   * or type whose rules it inherits.
+   */
+  record NamesSomething() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element.annotation(Ruled.class)
+          .filter(ruled -> ruled.types("value").isEmpty())
+          .map(ruled -> Reason.Declaration.of(NamesSomething.class, element.display(),
+              "%s carries @Ruled, but names no rule.")
+              .withFix(new Fix.Help("Name its rules, or remove @Ruled.")));
+    }
+  }
+
+  /**
+   * On a type variable, it names nothing, since the type given there brings
+   * its own rules. Rules for every type giving it belong on the type
+   * declaring the variable, which those types extend.
+   */
+  record VariableNamesNothing() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element instanceof Type type
+          ? type.variables().stream()
+              .filter(variable -> variable.annotation(Ruled.class)
+                  .filter(ruled -> !ruled.types("value").isEmpty())
+                  .isPresent())
+              .findFirst()
+              .map(variable -> Reason.Declaration.of(VariableNamesNothing.class, variable.display(),
+                  "%s names rules with @Ruled, but a type variable names none: what is given brings its own.")
+                  .withFix(new Fix.Help(String.format("Name them on %s instead.", type.display()))))
+          : Optional.empty();
+    }
+  }
 
   /**
    * An annotation or type naming a rule names every rule it requires on its

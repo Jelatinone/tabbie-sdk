@@ -56,7 +56,9 @@ import lombok.NonNull;
  * On a {@link Document document} nested in such a type, the document is the
  * parameter: it holds the value, its {@code get()}'s body gives the default,
  * and it is kept with the type around it, under the key given, or else its
- * simple name in kebab case.
+ * simple name in kebab case. A type extending the document and
+ * {@code Moment<Change<V>>} acts when users change it, and is handed the
+ * {@link Change}.
  *
  * <p>
  * A parameter is a string, a number, a boolean or an enum, a record, or a

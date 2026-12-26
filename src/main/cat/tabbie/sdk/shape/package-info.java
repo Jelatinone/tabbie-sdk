@@ -8,7 +8,8 @@
  * What a shape says itself is read from its {@link cat.tabbie.sdk.code.Type}.
  * What follows from that is a {@link cat.tabbie.sdk.rule.Fact} each, given by
  * the rule beside it: the {@link cat.tabbie.sdk.shape.Path} it writes, what
- * it {@link cat.tabbie.sdk.shape.Redefined redefines}, what it is
+ * it {@link cat.tabbie.sdk.shape.Redefined redefines} or
+ * {@link cat.tabbie.sdk.shape.Added adds to}, what it is
  * {@link cat.tabbie.sdk.shape.Interpreted read as}, the patch it is one
  * {@link cat.tabbie.sdk.shape.Perpatch per}, whether it is
  * {@link cat.tabbie.sdk.shape.Kept kept}, and where it is

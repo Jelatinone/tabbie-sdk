@@ -4,6 +4,7 @@ import java.lang.invoke.MethodType;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import lombok.NonNull;
 
@@ -39,6 +40,15 @@ public sealed interface Use extends Annotated permits Compile.OfUse, Runtime.OfU
   List<Use> arguments();
 
   /**
+   * Returns the type variable it is, when it is one a type declares.
+   *
+   * @return the variable, or empty for a type, a primitive, or a method's
+   *         variable
+   */
+  @NonNull
+  Optional<Variable> variable();
+
+  /**
    * Whether it is written as exactly a type the SDK or the JDK declares,
    * {@code void} and the primitives included.
    *
@@ -48,6 +58,21 @@ public sealed interface Use extends Annotated permits Compile.OfUse, Runtime.OfU
    */
   default boolean is(@NonNull Class<?> type) {
     return qualified().equals(type.getCanonicalName());
+  }
+
+  /**
+   * Whether it is written as the same type as another, its type arguments
+   * included, as two moments at one call take it.
+   *
+   * @param other the other use
+   * @return true when both name the same type with the same arguments
+   * @apiNote derived from {@link #qualified()} and {@link #arguments()}
+   */
+  default boolean sameAs(@NonNull Use other) {
+    List<Use> mine = arguments();
+    List<Use> theirs = other.arguments();
+    return qualified().equals(other.qualified()) && mine.size() == theirs.size()
+        && IntStream.range(0, mine.size()).allMatch(index -> mine.get(index).sameAs(theirs.get(index)));
   }
 
   /**

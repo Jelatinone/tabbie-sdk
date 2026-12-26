@@ -16,10 +16,12 @@ import javax.lang.model.element.ModuleElement;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 
@@ -34,7 +36,7 @@ import lombok.NonNull;
  */
 sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfConstructor, Compile.OfField,
     Compile.OfComponent,
-    Compile.OfPackage, Compile.OfModule, Compile.OfUse, Compile.OfValues {
+    Compile.OfPackage, Compile.OfModule, Compile.OfUse, Compile.OfVariable, Compile.OfValues {
 
   /**
    * Reads a type the compiler sees as the kind it is.
@@ -146,6 +148,13 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
           .filter(each -> !((TypeElement) ((DeclaredType) each).asElement()).getQualifiedName()
               .contentEquals(Object.class.getCanonicalName()))
           .<Use>map(each -> new OfUse(each, elements()))
+          .toList();
+    }
+
+    @Override
+    default List<Variable> variables() {
+      return element().getTypeParameters().stream()
+          .<Variable>map(each -> new OfVariable(each, elements()))
           .toList();
     }
 
@@ -488,6 +497,38 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
       return use instanceof DeclaredType declared
           ? declared.getTypeArguments().stream().<Use>map(each -> new OfUse(each, elements)).toList()
           : List.of();
+    }
+
+    @Override
+    public Optional<Variable> variable() {
+      return use instanceof TypeVariable variable && variable.asElement() instanceof TypeParameterElement parameter
+          && parameter.getGenericElement() instanceof TypeElement
+              ? Optional.of(new OfVariable(parameter, elements))
+              : Optional.empty();
+    }
+  }
+
+  /**
+   * A type variable, as the compiler reads it.
+   *
+   * @param element  the variable's element, which a type declares
+   * @param elements the compiler's utilities for elements
+   */
+  record OfVariable(@NonNull TypeParameterElement element, @NonNull Elements elements) implements Compile, Variable {
+
+    @Override
+    public String name() {
+      return element.getSimpleName().toString();
+    }
+
+    @Override
+    public Type declaring() {
+      return Compile.type((TypeElement) element.getGenericElement(), elements);
+    }
+
+    @Override
+    public List<Values> annotations() {
+      return Compile.annotations(element, elements);
     }
   }
 

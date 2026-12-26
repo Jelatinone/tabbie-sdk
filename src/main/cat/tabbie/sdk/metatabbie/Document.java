@@ -11,7 +11,6 @@ import cat.tabbie.sdk.code.Method;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
-import cat.tabbie.sdk.moment.Moment;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
@@ -54,19 +53,20 @@ import lombok.NonNull;
  * <p>
  * Marked {@link Parameter @Parameter}, it is a value users set: it is kept with
  * the parameters of the type around it, under the parameter's key, and says
- * no place. Extending {@link cat.tabbie.sdk.moment.Moment Moment} too, it acts
- * when users change it.
+ * no place. A type extending it and
+ * {@code Moment<Change<V>>} acts when users change it, such as by typing the
+ * new value into the running game; its default stays the document's own.
  *
  * <p>
- * A moment asks for the document with a method without a body, and core gives
- * it: what it reads includes what the moment has put, and what it puts is kept
- * only when the whole moment succeeds. In a patch, it is that of the patch in
- * use.
+ * A moment asks for the document's value with a method without a body naming
+ * it with {@link Require @Require}, and core gives it: what it reads includes
+ * what the moment has put, and what it puts is kept only when the whole moment
+ * succeeds. In a patch, it is that of the patch in use.
  *
  * @param <Value> what it holds
  */
 @Ruled({Document.IsInterface.class, Document.NamesItsValue.class, Document.HasDefault.class,
-    Document.Retains.class, Document.KeptOnce.class, Require.SameKind.class, Document.OrdersAsMoment.class})
+    Document.Retains.class, Document.KeptOnce.class, Require.SameKind.class, Document.DefaultNotOverridden.class})
 public interface Document<Value> extends Requirable {
 
   /**
@@ -101,7 +101,8 @@ public interface Document<Value> extends Requirable {
    * registered identifier, then, unless it is its own owner, a slash and its
    * simple name in kebab case; its owner is the outermost registered type it
    * is, or is written in. A redefinition's parameters are kept with those of
-   * the type it redefines, under that type's key.
+   * the type it redefines, under that type's key, and a type adding to a
+   * document is kept as that document.
    *
    * @param about  the type
    * @param key    the key what it keeps is kept under, such as
@@ -110,8 +111,8 @@ public interface Document<Value> extends Requirable {
    * @param place  where what it keeps is kept
    * @param patch  the patch it is kept on each one of, or empty when it is
    *               kept once for the Cat, or elsewhere
-   * @param shared whether its parameters are kept with those of a type it
-   *               redefines, rather than on their own
+   * @param shared whether what it keeps is kept with that of a type it
+   *               redefines or adds to, rather than on its own
    */
   record Retained(
       @NonNull Type about,
@@ -158,6 +159,10 @@ public interface Document<Value> extends Requirable {
     public static Optional<Retained> of(@NonNull Type type) {
       if (declared(type) && type.has(Parameter.class)) {
         return type.outer().flatMap(Retained::of);
+      }
+      Optional<Retained> added = added(type);
+      if (added.isPresent()) {
+        return added;
       }
       if (!declared(type) && Parameter.Declared.declaredOn(type).isEmpty() || declared(type) && key(type).isEmpty()) {
         return Optional.empty();
@@ -210,6 +215,28 @@ public interface Document<Value> extends Requirable {
      * @param type the type
      * @return the type holding its parameters
      */
+    /**
+     * Finds how a type adding to a kept document is kept: as that document,
+     * under its key, since it is the same document with more behaviour,
+     * such as a moment typing its changes. A type naming a place or a
+     * parameter of its own adds to none.
+     *
+     * @param type the type
+     * @return how it is kept, shared with the document it adds to, or empty
+     *         when it adds to none
+     */
+    private static Optional<Retained> added(Type type) {
+      if (!declared(type) || type.has(Parameter.class) || type.has(Home.class) || type.has(Bed.class)
+          || type.has(Coat.class)) {
+        return Optional.empty();
+      }
+      return type.supertypes().stream()
+          .filter(Document::declared)
+          .flatMap(each -> of(each).stream())
+          .findFirst()
+          .map(each -> new Retained(type, each.key(), each.place(), each.patch(), true));
+    }
+
     private static Type holder(Type type) {
       return Redefined.of(type).stream()
           .flatMap(redefined -> redefined.shapes().stream())
@@ -330,19 +357,26 @@ public interface Document<Value> extends Requirable {
   }
 
   /**
-   * A document carrying {@link Require @Require} on itself is a moment too,
-   * since a document alone happens at no time to come after anything.
+   * A parameter's default is what its own {@code get()} says: a type extending
+   * its document, such as a moment typing its changes, doesn't override it.
    */
-  @Require(Require.SameKind.class)
-  record OrdersAsMoment() implements Rule.Compile.Check {
+  record DefaultNotOverridden() implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return element instanceof Type type && declared(type) && type.has(Require.class) && !type.is(Moment.class)
-          ? Optional.of(Reason.Declaration.of(OrdersAsMoment.class, type.display(),
-              "%s is a document carrying @Require, but no moment, so it happens at no time to come after anything.")
-              .withFix(new Fix.Help("Extend Moment too, or remove @Require.")))
-          : Optional.empty();
+      if (!(element instanceof Type type) || !declared(type) || type.has(Parameter.class)
+          || type.methods().stream().noneMatch(method -> method.name().equals("get") && method.arguments().isEmpty())) {
+        return Optional.empty();
+      }
+      return type.lineage().stream()
+          .skip(1)
+          .filter(each -> declared(each) && each.has(Parameter.class))
+          .findFirst()
+          .map(extended -> Reason.Declaration.of(DefaultNotOverridden.class, type.display(),
+              "%s overrides the default of %s, a parameter, whose default is changed nowhere but its own get().",
+              extended.display())
+              .withFix(new Fix.Help(String.format("Change the default in %s, or declare a parameter of its own.",
+                  extended.display()))));
     }
   }
 

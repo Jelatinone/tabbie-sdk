@@ -40,28 +40,18 @@ public interface Machine {
             port.protocol());
       });
     }
-
-    @Override
-    public void release(Resource resource) {
-    }
   };
 
   /**
-   * Claims a resource for the Cat while it runs: a port published from a
-   * container, or checked free on the host and claimed by no other Cat.
+   * Claims a resource for the Cat's run: a port published from a container,
+   * or checked free on the host and claimed by no other Cat. The claim lasts
+   * until the run ends, however it ends, so nothing releases it.
    *
    * @param resource the resource
    * @throws Refusal with {@link cat.tabbie.sdk.failure.Reason.Declined} when
    *                 the machine can't give it, saying why
    */
   void claim(@NonNull Resource resource) throws Refusal;
-
-  /**
-   * Releases a resource claimed before, after the Cat's game ends.
-   *
-   * @param resource the resource
-   */
-  void release(@NonNull Resource resource);
 
   /**
    * Returns the machine bound for the work running now.

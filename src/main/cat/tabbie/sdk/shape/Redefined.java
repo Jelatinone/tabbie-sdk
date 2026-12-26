@@ -11,8 +11,10 @@ import cat.tabbie.sdk.rule.Rule;
 import lombok.NonNull;
 
 /**
- * The shapes a type redefines: those it extends directly that have a path,
- * their own or one they keep in turn.
+ * The shapes a type carrying {@link Shaped @Shaped} redefines: those it
+ * extends directly that have a path, their own or one they keep in turn. A
+ * type extending a shape without it adds to the shape, as a moment acting on
+ * the file does, and redefines nothing.
  *
  * @param about  the type
  * @param shapes the shapes, in the order it extends them, at least one
@@ -33,6 +35,9 @@ public record Redefined(@NonNull Type about, @NonNull List<Type> shapes) impleme
    * @return the shapes, or empty when it redefines none
    */
   public static Optional<Redefined> of(@NonNull Type type) {
+    if (!type.has(Shaped.class)) {
+      return Optional.empty();
+    }
     return Optional.of(type.supertypes().stream()
         .filter(each -> each.lineage().stream().anyMatch(shape -> Path.of(shape).isPresent()))
         .toList())

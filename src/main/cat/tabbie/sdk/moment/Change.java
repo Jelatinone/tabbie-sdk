@@ -2,22 +2,42 @@ package cat.tabbie.sdk.moment;
 
 import java.io.IOException;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 
 import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
+import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
+import cat.tabbie.sdk.metatabbie.Document;
 import cat.tabbie.sdk.rule.Event;
+import cat.tabbie.sdk.rule.Relation;
+import cat.tabbie.sdk.rule.Require;
+import cat.tabbie.sdk.rule.Rule;
+import cat.tabbie.sdk.rule.Ruled;
+import cat.tabbie.sdk.shape.Shaped;
 import lombok.NonNull;
 
 /**
- * A parameter's value before and after users change it, as a
- * {@link Moment moment} at the parameter's document is handed it. It may leave
- * the value as it was: then {@link #before()} and {@link #after()} are equal,
- * and {@link #changed()} is false. A change no moment takes applies at the
- * next start, and Tabbie says so.
+ * A document's value before and after users change it, as a
+ * {@link Moment moment} at the change is handed it, such as one typing a new
+ * difficulty into the running game. It may leave the value as it was: then
+ * {@link #before()} and {@link #after()} are equal, and {@link #changed()} is
+ * false. A change no moment takes applies at the next start, and Tabbie says
+ * so.
  *
- * @param <Value> the parameter's type
+ * <p>
+ * A moment's {@code before} may refuse the change, worked out as core plans
+ * it; its {@code after} runs only while the game is up. Nothing is at a
+ * change, as {@link NothingAt} says.
+ *
+ * @param <Value> the document's value
  */
-public interface Change<Value> {
+@Ruled({Moment.Planned.class, Moment.Refusable.class, Moment.WhileUp.class, Change.NothingAt.class,
+    Change.OfItself.class})
+public sealed interface Change<Value> extends Call permits Change.Before, Change.Of {
 
   /**
    * Returns the value before the change.
@@ -119,5 +139,62 @@ public interface Change<Value> {
    * @param <Value> the values' type
    */
   record Of<Value>(@NonNull Value before, @NonNull Value after) implements Change<Value> {
+  }
+
+  /**
+   * A moment at a change takes the change of what it extends: a document's,
+   * as the value it holds, such as {@code Moment<Change<Level>>} on a
+   * document of a {@code Level}; or a shape's or a distribution's, whose
+   * parameters change together as the type itself, such as
+   * {@code Moment<Change<ServerProperties>>} on that shape.
+   *
+   * @param moments the call each moment takes
+   */
+  record OfItself(@Require(Moment.Takes.class) @NonNull Relation<Moment.Taking> moments)
+      implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      Optional<Moment.Taking> taking = moments.about(element).filter(each -> each.takes(Change.class));
+      if (taking.isEmpty()) {
+        return Optional.empty();
+      }
+      Type type = taking.get().about();
+      Optional<Use> changed = taking.get().call().arguments().stream().findFirst();
+      Optional<Use> value = type.argument(Document.class);
+      if (value.isPresent()) {
+        return changed.filter(each -> each.sameAs(value.get())).isPresent()
+            ? Optional.empty()
+            : Optional.of(Reason.Declaration.of(OfItself.class, type.display(),
+                "%s is a document of %s, but is at a change of %s.", value.get().display(),
+                changed.map(Use::display).orElse("nothing"))
+                .withFix(new Fix.Help(String.format("Extend Moment<Change<%s>>.", value.get().display()))));
+      }
+      return changed.flatMap(Use::type)
+          .filter(each -> type.is(each) && (each.is(Shaped.Kind.class) || each.is(Distribution.class)))
+          .isPresent()
+              ? Optional.empty()
+              : Optional.of(Reason.Declaration.of(OfItself.class, type.display(),
+                  "%s is at a change of %s, but isn't that document, shape or distribution.",
+                  changed.map(Use::display).orElse("nothing"))
+                  .withFix(new Fix.Help("Extend what changes, and take its change.")));
+    }
+  }
+
+  /**
+   * Nothing is at a change: core puts the new value, so there is nothing an
+   * {@link At} could return in its place. A moment acts before and after it.
+   *
+   * @param ats the call each {@code At} takes
+   */
+  record NothingAt(@Require(At.Takes.class) @NonNull Relation<Moment.Taking> ats) implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return ats.about(element)
+          .map(taking -> Reason.Declaration.of(NothingAt.class, taking.about().display(),
+              "%s is at a change, but core puts the new value, so nothing is at a change.")
+              .withFix(new Fix.Help("Make it a Moment, acting before or after the change.")));
+    }
   }
 }

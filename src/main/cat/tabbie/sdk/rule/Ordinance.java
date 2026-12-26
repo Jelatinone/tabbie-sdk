@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Violation;
 import lombok.AccessLevel;
@@ -41,6 +42,12 @@ import lombok.experimental.FieldDefaults;
  * is interpreted, so nothing is worked out twice, and all there is to keep is
  * what the rules gave and refused. A rule asking for an {@link Event} waits for
  * it to happen.
+ *
+ * <p>
+ * A type is under the rules of each type it gives a type variable carrying
+ * {@code @Ruled} too, of its own or of a type it extends, as if it extended
+ * that type. An annotation written on a type variable runs its rules at the
+ * type declaring the variable.
  */
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public final class Ordinance {
@@ -370,10 +377,13 @@ public final class Ordinance {
    */
   private static Set<Class<?>> under(Element element) {
     Set<Type> naming = new LinkedHashSet<>();
+    List<Type> annotations = new ArrayList<>(element.annotated());
     if (element instanceof Type type && !(type instanceof Type.Annotation)) {
       type.lineage().stream().filter(each -> !(each instanceof Type.Annotation)).forEach(naming::add);
+      given(type, naming);
+      type.variables().forEach(variable -> annotations.addAll(variable.annotated()));
     }
-    element.annotated().forEach(annotation -> {
+    annotations.forEach(annotation -> {
       naming.add(annotation);
       naming.addAll(annotation.annotated());
     });
@@ -381,6 +391,25 @@ public final class Ordinance {
     Set<Type> seen = new LinkedHashSet<>();
     naming.forEach(each -> named(each, rules, seen));
     return rules;
+  }
+
+  /**
+   * Adds the types a type gives each type variable carrying {@link Ruled}, of
+   * its own or of a type it extends, with what those types extend, and what
+   * they give in turn, so their rules run at it.
+   *
+   * @param type  the type
+   * @param found the types found so far, which this adds to
+   */
+  private static void given(Type type, Set<Type> found) {
+    type.lineage().stream()
+        .flatMap(each -> each.variables().stream())
+        .filter(variable -> variable.has(Ruled.class))
+        .flatMap(variable -> type.given(variable).flatMap(Use::type).stream())
+        .flatMap(argument -> argument.lineage().stream())
+        .filter(argument -> !(argument instanceof Type.Annotation) && found.add(argument))
+        .toList()
+        .forEach(argument -> given(argument, found));
   }
 
   /**

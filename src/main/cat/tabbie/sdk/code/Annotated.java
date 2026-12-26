@@ -7,11 +7,12 @@ import java.util.Optional;
 import lombok.NonNull;
 
 /**
- * Something annotations are written on: an {@link Element element}, or a
- * {@link Use type where it is used}. A reader gives only the annotations;
- * everything else here is worked out from them.
+ * Something annotations are written on: an {@link Element element}, a
+ * {@link Use type where it is used}, or a {@link Variable type variable}. A
+ * reader gives only the annotations; everything else here is worked out from
+ * them.
  */
-public sealed interface Annotated permits Element, Use {
+public sealed interface Annotated permits Element, Use, Variable {
 
   /**
    * Returns the annotations written on it.
@@ -53,7 +54,7 @@ public sealed interface Annotated permits Element, Use {
 
   /**
    * Returns the annotations written on it whose own type carries a
-   * meta-annotation, such as every hook on a method.
+   * meta-annotation, such as each modifier bounding a parameter.
    *
    * @param meta the meta-annotation
    * @return the annotations' types, in the order they are written, empty

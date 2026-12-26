@@ -11,9 +11,9 @@
  * <p>
  * Installing a component captures only its own content: it never downloads
  * runtimes, runs other installers, or starts processes. How a Cat starts,
- * stops and holds its saving is its distribution's to say, with its
- * {@link Start}, {@link Stop}, {@link Hold} and {@link Resume}; carrying it out
- * belongs to core.
+ * stops and holds its saving is said by an
+ * {@link cat.tabbie.sdk.moment.At At} at each
+ * {@link cat.tabbie.sdk.moment.Call call}; carrying it out belongs to core.
  */
 package cat.tabbie.sdk.distribution;
 

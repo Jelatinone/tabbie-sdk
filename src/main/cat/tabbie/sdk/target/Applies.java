@@ -9,6 +9,7 @@ import java.lang.annotation.Target;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -16,16 +17,15 @@ import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Product;
 import cat.tabbie.sdk.code.Element;
-import cat.tabbie.sdk.code.Method;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.code.Values;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.failure.Violation;
-import cat.tabbie.sdk.moment.Hook;
+import cat.tabbie.sdk.moment.At;
 import cat.tabbie.sdk.moment.Install;
-import cat.tabbie.sdk.moment.Verb;
+import cat.tabbie.sdk.moment.Moment;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registry;
 import cat.tabbie.sdk.rule.Fact;
@@ -71,7 +71,7 @@ import lombok.NonNull;
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
-@Target({ ElementType.METHOD, ElementType.TYPE })
+@Target(ElementType.TYPE)
 @Repeatable(Applies.List.class)
 @Ruled({ Applies.SaysSomething.class, Applies.BoundsHaveCatalog.class, Applies.ReadsBounds.class,
     Applies.NamesRegisteredDistributions.class, Applies.DistributionsReadBoundsLine.class,
@@ -156,12 +156,12 @@ public @interface Applies {
   }
 
   /**
-   * Holds the regions of a type or method naming several; written by the
-   * compiler, not by hand.
+   * Holds the regions of a type naming several; written by the compiler, not
+   * by hand.
    */
   @Documented
   @Retention(RetentionPolicy.RUNTIME)
-  @Target({ ElementType.METHOD, ElementType.TYPE })
+  @Target(ElementType.TYPE)
   @Ruled(Applies.class)
   @interface List {
 
@@ -328,6 +328,28 @@ public @interface Applies {
     }
 
     /**
+     * Whether this region applies to every target another does: every
+     * distribution, environment and platform it names, and every version
+     * within its bounds. Bounds are compared as written, since reading them
+     * takes their line: an open bound holds any, and a written one holds the
+     * same one.
+     *
+     * @param other the other region
+     * @param names every name the distribution an identifier names goes by,
+     *              itself included
+     * @return true when this one is at least as wide
+     */
+    public boolean contains(@NonNull Region other, @NonNull Function<String, Set<String>> names) {
+      boolean distributed = distributions.isEmpty()
+          || !other.distributions.isEmpty() && other.distributions.stream().allMatch(id -> appliesTo(names.apply(id)));
+      boolean bounded = (bounds.since().isEmpty() || bounds.since().equals(other.bounds.since()))
+          && (bounds.before().isEmpty() || bounds.before().equals(other.bounds.before()));
+      return distributed && bounded
+          && (environments.isEmpty() || !other.environments.isEmpty() && environments.containsAll(other.environments))
+          && (platforms.isEmpty() || !other.platforms.isEmpty() && platforms.containsAll(other.platforms));
+    }
+
+    /**
      * Whether this region applies to an environment.
      *
      * @param environment an environment
@@ -438,36 +460,31 @@ public @interface Applies {
   }
 
   /**
-   * {@code @Applies} says something where it sits: on a type, about a shape
-   * within it, or about a registered type; on a method, about a moment.
+   * {@code @Applies} says something where it sits: about a registered type,
+   * or about a shape, a moment or an {@link At} within it.
    */
   record SaysSomething() implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (element instanceof Type type) {
-        return Applies.Region.written(type).isEmpty() || type.has(Registered.class) || shaped(type)
-            ? Optional.empty()
-            : Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(), "Applies",
-                "nothing within it is a shape"));
-      }
-      return element instanceof Method method && !Applies.Region.written(method).isEmpty()
-          && method.marked(Hook.class).isEmpty() && method.marked(Verb.class).isEmpty()
-              ? Optional.of(Reason.Declaration.redundant(SaysSomething.class, method.display(), "Applies",
-                  "it is no moment, such as @Start"))
+      return element instanceof Type type && !Applies.Region.written(type).isEmpty()
+          && !type.has(Registered.class) && !placed(type)
+              ? Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(), "Applies",
+                  "nothing within it is a shape, a moment or an At"))
               : Optional.empty();
     }
 
     /**
-     * Whether a type says something of a place: it is a shape, or installs
-     * files, or a type within it does.
+     * Whether a type says something of a place or a time: it is a shape,
+     * installs files, or acts at a call, or a type within it does.
      *
      * @param type the type
      * @return true when it does
      */
-    private static boolean shaped(Type type) {
+    private static boolean placed(Type type) {
       return type.is(Shaped.Kind.class) || type.has(Shaped.class) || type.has(Install.class)
-          || type.nested().stream().anyMatch(SaysSomething::shaped);
+          || type.is(Moment.class) || type.is(At.class)
+          || type.nested().stream().anyMatch(SaysSomething::placed);
     }
   }
 
@@ -590,7 +607,7 @@ public @interface Applies {
      * @param named every registered type
      * @return the distribution, or empty when none is registered by it
      */
-    static Optional<Type> distribution(@NonNull String id, @NonNull Relation<Registered.Named> named) {
+    public static Optional<Type> distribution(@NonNull String id, @NonNull Relation<Registered.Named> named) {
       Identity<?> identity = Identity.parse(id);
       return named.stream()
           .filter(each -> each.identity().equals(identity) && each.about().is(Distribution.class))

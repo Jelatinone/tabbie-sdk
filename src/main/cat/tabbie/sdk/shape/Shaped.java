@@ -19,6 +19,7 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Patch;
 import cat.tabbie.sdk.rule.Relation;
+import cat.tabbie.sdk.rule.Requirable;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -39,9 +40,12 @@ import lombok.NonNull;
  * nested directly in a registered type, or in a plain interface grouping
  * declarations, starts at its root: a Cat's folder for a distribution or a
  * family, or each one's folder for a {@link Patch patch}.
- * A shape extending another redefines it, by identity: where it is, how it is
- * kept, when it applies. Every redefinition says so with {@code @Shaped}: with
- * a path where it moves, and bare where it stays.
+ * A shape extending another with {@code @Shaped} redefines it, by identity:
+ * where it is, how it is kept, when it applies; with a path where it moves,
+ * and bare where it stays. A type extending a shape without it adds to the
+ * shape, as one acting on the file at a {@link cat.tabbie.sdk.moment.Call call}
+ * does, such as {@code interface EulaStarting extends Eula, Moment<Start>},
+ * and is no shape of its own.
  *
  * <p>
  * The SDK's {@link cat.tabbie.sdk.rule.Rule rules} check every shape, when
@@ -51,9 +55,8 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Path.Finds.class, Redefined.Finds.class, Interpreted.Finds.class, Perpatch.Finds.class, Kept.Finds.class,
-    Located.Finds.class, Shaped.RedefinitionSaysShaped.class, Shaped.BareOnlyOnRedefinition.class,
-    Shaped.DefinitionHasPath.class,
+@Ruled({Path.Finds.class, Redefined.Finds.class, Added.Finds.class, Interpreted.Finds.class, Perpatch.Finds.class,
+    Kept.Finds.class, Located.Finds.class, Shaped.BareOnlyOnRedefinition.class, Shaped.DefinitionHasPath.class,
     Shaped.RedefinitionChangesSomething.class, Shaped.PathNamesEachFolder.class, Shaped.PathStaysInside.class,
     Shaped.PlaceholdersKnown.class, Shaped.MovedPartNamesPatch.class, Shaped.ReadsFormOrPatch.class,
     Shaped.PatchReadByFolder.class, Shaped.PatchNotNested.class, Shaped.ListPerPatchNamesPatchAndEach.class,
@@ -108,10 +111,11 @@ public @interface Shaped {
 
   /**
    * A kind of shape, which every shape extends through one of the four here:
-   * one file or folder, or a list of either.
+   * one file or folder, or a list of either. A moment's need takes a shape
+   * itself, naming it with {@link Require @Require}.
    */
   @Ruled(Shaped.class)
-  interface Kind {
+  interface Kind extends Requirable {
 
     /**
      * Whether a type is a shape, or has one nested in it.
@@ -292,26 +296,6 @@ public @interface Shaped {
   }
 
   /**
-   * Every redefinition carries {@code @Shaped}, so readers can see it.
-   *
-   * @param redefinitions the shapes each type redefines
-   */
-  @Require(Redefined.Finds.class)
-  record RedefinitionSaysShaped(@Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions)
-      implements Rule.Compile.Check {
-
-    @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return redefinitions.about(element)
-          .filter(redefined -> !element.has(Shaped.class))
-          .map(redefined -> Reason.Declaration.of(RedefinitionSaysShaped.class, element.display(), "%s redefines %s.",
-              redefined.shapes().getFirst().display())
-              .withFix(new Fix.Add("@Shaped",
-                  "so readers can see it: bare where it stays, with a path where it moves")));
-    }
-  }
-
-  /**
    * A bare {@code @Shaped}, which marks a redefinition, sits only on a shape
    * that redefines one.
    *
@@ -335,20 +319,23 @@ public @interface Shaped {
 
   /**
    * A shape that redefines none writes its own path, so its name never
-   * follows the type's. The kinds here are no shapes themselves.
+   * follows the type's. The kinds here are no shapes themselves, and nor is a
+   * type adding to a shape.
    *
    * @param paths         the path each shape writes
    * @param redefinitions the shapes each type redefines
+   * @param additions     the shapes each type adds to
    */
   @Require(BareOnlyOnRedefinition.class)
   record DefinitionHasPath(
       @Require(Path.Finds.class) @NonNull Relation<Path> paths,
-      @Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions) implements Rule.Compile.Check {
+      @Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions,
+      @Require(Added.Finds.class) @NonNull Relation<Added> additions) implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return element instanceof Type type && type.is(Kind.class) && !type.outermost().isExactly(Shaped.class)
-          && paths.about(type).isEmpty() && redefinitions.about(type).isEmpty()
+          && paths.about(type).isEmpty() && redefinitions.about(type).isEmpty() && additions.about(type).isEmpty()
               ? Optional.of(Reason.Declaration.of(DefinitionHasPath.class, type.display(),
                   "%s is a %s shape that redefines none, so it needs a path of its own.",
                   type.is(Folder.class) || type.is(Folders.class) ? "folder" : "file")

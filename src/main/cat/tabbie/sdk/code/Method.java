@@ -47,6 +47,19 @@ public sealed interface Method extends Element permits Compile.OfMethod, Runtime
   }
 
   /**
+   * Whether it is a record's accessor of one of its components, written or
+   * implied, which carries what is written on the component wherever it may.
+   *
+   * @return true when it is
+   * @apiNote derived from {@link #declaring()}, {@link #name()} and
+   *          {@link #arguments()}
+   */
+  default boolean accessor() {
+    return declaring() instanceof Type.Record record && arguments().isEmpty()
+        && record.components().stream().anyMatch(component -> component.name().equals(name()));
+  }
+
+  /**
    * Whether it is a default method: an interface's public method with neither
    * {@code ABSTRACT} nor {@code STATIC}.
    *

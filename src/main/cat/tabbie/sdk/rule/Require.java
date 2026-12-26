@@ -5,6 +5,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.AccessFlag;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -13,10 +14,18 @@ import java.util.stream.Stream;
 
 import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Method;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
+import cat.tabbie.sdk.metatabbie.Document;
+import cat.tabbie.sdk.metatabbie.Parameter;
+import cat.tabbie.sdk.metatabbie.Patch;
+import cat.tabbie.sdk.moment.At;
+import cat.tabbie.sdk.moment.Change;
+import cat.tabbie.sdk.moment.Moment;
+import cat.tabbie.sdk.shape.Shaped;
 import lombok.NonNull;
 
 /**
@@ -24,19 +33,26 @@ import lombok.NonNull;
  *
  * <p>
  * On a record's component, it names the one type giving what the component
- * takes. What that is, is for the kind of type it is written on to say, by
- * rules of its own: a {@link Rule rule} takes a {@link Relation} of every
- * fact the rule named gave, and narrows it itself. A component asking for an
- * {@link Event} names nothing, since nothing gives it.
+ * takes: a {@link Rule rule}'s component takes a {@link Relation} of every
+ * fact the rule named gave, and narrows it itself. A rule's component asking
+ * for an {@link Event} names nothing, since nothing gives it.
  *
  * <p>
- * On a type, it names what the type comes after, of its own kind, as
- * {@link Requirable} says, and hands nothing over. A rule runs only where each
- * one named ran and didn't refuse, so one mistake is refused once, by what it
- * breaks first, and also where an element inherits a fact from one of them;
- * so a rule with nothing to judge without another's fact names that one on
- * itself too. A moment happens after each one named, which happens when it
- * does.
+ * On a method without a body of a {@link cat.tabbie.sdk.moment.Moment moment}
+ * or an {@link cat.tabbie.sdk.moment.At At}, a need, it names the one type
+ * giving what the method returns, which Tabbie hands over: a document's value
+ * or its {@link cat.tabbie.sdk.moment.Change Change}, a shape itself, or a
+ * rule's facts. The moment acts after that source's own moments at the same
+ * call.
+ *
+ * <p>
+ * On a type, it names what the type comes after, of its own kind among those
+ * {@link Requirable#ORDERED ordered}, and hands nothing over. A rule runs only
+ * where each one named ran and didn't refuse, so one mistake is refused once,
+ * by what it breaks first, and also where an element inherits a fact from one
+ * of them; so a rule with nothing to judge without another's fact names that
+ * one on itself too. A moment or an {@code At} acts after each one named, at
+ * the same call.
  *
  * <p>
  * It means the same wherever it is written, and nothing needs itself through
@@ -44,14 +60,16 @@ import lombok.NonNull;
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
-@Target({ElementType.TYPE, ElementType.RECORD_COMPONENT})
-@Ruled({Require.SameKind.class, Require.NamesOneSource.class, Require.WithoutCycle.class})
+@Target({ElementType.TYPE, ElementType.RECORD_COMPONENT, ElementType.METHOD})
+@Ruled({Require.SameKind.class, Require.NamesOneSource.class, Require.OnNeed.class, Require.HandedOver.class,
+    Require.WithoutCycle.class})
 public @interface Require {
 
   /**
-   * Returns what is needed: on a component, the one giving what it takes.
+   * Returns what is needed: on a component or a method, the one giving what
+   * it takes.
    *
-   * @return the types, each a rule, a moment or a document
+   * @return the types, each one of {@link Requirable}'s kinds
    */
   Class<? extends Requirable>[] value();
 
@@ -93,11 +111,22 @@ public @interface Require {
   /**
    * Everything a type requires.
    *
-   * @param about the type
-   * @param first what it comes after, on itself, which says where it applies
-   * @param taken what each of its components takes
+   * @param about  the type
+   * @param first  what it comes after, on itself, which says where it applies
+   * @param taken  what each of its components takes
+   * @param needed what each of its needs names, the methods it declares
    */
-  record Required(@NonNull Type about, @NonNull List<Type> first, @NonNull List<Taken> taken) {
+  record Required(@NonNull Type about, @NonNull List<Type> first, @NonNull List<Taken> taken,
+      @NonNull List<Type> needed) {
+
+    /**
+     * Copies the lists.
+     */
+    public Required {
+      first = List.copyOf(first);
+      taken = List.copyOf(taken);
+      needed = List.copyOf(needed);
+    }
 
     /**
      * Reads what a type requires.
@@ -108,7 +137,11 @@ public @interface Require {
     public static Required by(@NonNull Type type) {
       return new Required(type, named(type).toList(), type instanceof Type.Record record
           ? record.components().stream().flatMap(component -> Taken.by(component).stream()).toList()
-          : List.of());
+          : List.of(), type.methods().stream()
+              .filter(method -> !method.accessor())
+              .flatMap(Required::named)
+              .distinct()
+              .toList());
     }
 
     /**
@@ -127,14 +160,18 @@ public @interface Require {
      * @return the types, each once
      */
     public List<Type> all() {
-      return Stream.concat(first.stream(), taken.stream().map(Taken::from)).distinct().toList();
+      return Stream.of(first.stream(), taken.stream().map(Taken::from), needed.stream())
+          .flatMap(each -> each)
+          .distinct()
+          .toList();
     }
   }
 
   /**
-   * On a type, it names types of the type's own kind, as
-   * {@link Requirable#kinds(Type)} says: a rule names rules, and a moment
-   * moments.
+   * On a type, it names types of the type's own kind among those
+   * {@link Requirable#ORDERED ordered}: a rule names rules, and a moment
+   * moments. A document or a shape comes after nothing, since it doesn't act
+   * at a time.
    */
   record SameKind() implements Rule.Compile.Check {
 
@@ -143,12 +180,14 @@ public @interface Require {
       if (!(element instanceof Type type) || !type.has(Require.class)) {
         return Optional.empty();
       }
-      List<Class<? extends Requirable>> kinds = Requirable.kinds(type);
+      List<Class<? extends Requirable>> kinds = Requirable.kinds(type).stream()
+          .filter(Requirable.ORDERED::contains)
+          .toList();
       if (kinds.isEmpty()) {
         return Optional.of(Reason.Declaration.of(SameKind.class, type.display(),
             "%s carries @Require, but isn't a %s, so nothing comes after what it names.",
-            Requirable.shown(Requirable.KINDS))
-            .withFix(new Fix.Help("Remove @Require, or name what it takes on its components.")));
+            Requirable.shown(Requirable.ORDERED))
+            .withFix(new Fix.Help("Remove @Require, or name what it takes on its components or needs.")));
       }
       return Required.named(type)
           .filter(named -> Requirable.kinds(named).stream().noneMatch(kinds::contains))
@@ -160,17 +199,135 @@ public @interface Require {
   }
 
   /**
-   * A component takes what one type gives, so it names one.
+   * A component or a need takes what one type gives, so it names one.
    */
   record NamesOneSource() implements Rule.Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return element instanceof Component && Required.named(element).count() > 1
+      return (element instanceof Component || element instanceof Method method && !method.accessor())
+          && Required.named(element).count() > 1
           ? Optional.of(Reason.Declaration.of(NamesOneSource.class, element.display(),
               "%s takes what one type gives, but names several.")
               .withFix(new Fix.Help("Name the one giving it.")))
           : Optional.empty();
+    }
+  }
+
+  /**
+   * On a method, it names a need's source: the method has no body and takes
+   * nothing, so Tabbie answers it, and it is a
+   * {@link cat.tabbie.sdk.moment.Moment moment}'s or an
+   * {@link cat.tabbie.sdk.moment.At At}'s, which Tabbie implements.
+   */
+  record OnNeed() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || method.accessor() || !method.has(Require.class)) {
+        return Optional.empty();
+      }
+      Type type = method.declaring();
+      boolean acting = type.is(Moment.class) || type.is(At.class);
+      return acting && method.flags().contains(AccessFlag.ABSTRACT) && method.arguments().isEmpty()
+          ? Optional.empty()
+          : Optional.of(Reason.Declaration.displaced(OnNeed.class, type.display(method), "Require",
+              "a moment's or an At's method without a body, taking nothing"));
+    }
+  }
+
+  /**
+   * On a need, it names what Tabbie hands over, and the method returns what
+   * that gives: a document's value or its
+   * {@link cat.tabbie.sdk.moment.Change Change}, a shape itself, or a rule's
+   * facts as a {@link Relation}. A document or a shape is the asking type's,
+   * or of a type it extends, or a {@link Patch patch}'s, reached through the
+   * one parameter of the asking type naming the patch, as a server's settings
+   * read the World it runs.
+   */
+  @Require({OnNeed.class, NamesOneSource.class})
+  record HandedOver() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Method method) || method.accessor()) {
+        return Optional.empty();
+      }
+      Optional<Type> named = Required.named(method).findFirst();
+      if (named.isEmpty()) {
+        return Optional.empty();
+      }
+      Type source = named.get();
+      Optional<String> gives = gives(source, method.returns());
+      if (gives.isPresent()) {
+        return Optional.of(Reason.Declaration.of(HandedOver.class, method.declaring().display(method),
+            "%s returns %s, but %s gives %s.", method.returns().display(), source.display(), gives.get())
+            .withFix(new Fix.Help(String.format("Return %s.", gives.get()))));
+      }
+      return source.is(Rule.class) ? Optional.empty() : reached(method, source);
+    }
+
+    /**
+     * Says what a source gives, when a need returns something else.
+     *
+     * @param source  the source
+     * @param returns what the need returns
+     * @return what the source gives, as a message says it, or empty when the
+     *         need returns it
+     */
+    private static Optional<String> gives(Type source, Use returns) {
+      if (source.is(Rule.class)) {
+        Optional<Use> fact = source.argument(Rule.class);
+        return returns.is(Relation.class) && fact.isPresent()
+            && returns.arguments().stream().findFirst().filter(each -> each.sameAs(fact.get())).isPresent()
+                ? Optional.empty()
+                : Optional.of(String.format("a Relation<%s>", fact.map(Use::display).orElse("Fact")));
+      }
+      if (Document.declared(source)) {
+        Optional<Use> value = source.argument(Document.class);
+        boolean holds = value.filter(returns::sameAs).isPresent() || returns.is(Change.class)
+            && value.filter(each -> returns.arguments().stream().findFirst().filter(each::sameAs).isPresent())
+                .isPresent();
+        return holds
+            ? Optional.empty()
+            : Optional.of(String.format("its value, %s, or its change", value.map(Use::display).orElse("nothing")));
+      }
+      if (source.is(Shaped.Kind.class)) {
+        return returns.type().filter(source::equals).isPresent()
+            ? Optional.empty()
+            : Optional.of(String.format("the shape itself, %s", source.display()));
+      }
+      return Optional.of("nothing Tabbie hands over: a need names a document, a shape or a rule");
+    }
+
+    /**
+     * Judges whether the asking type reaches a document or a shape.
+     *
+     * @param method the need
+     * @param source the document or shape
+     * @return the refusal, or empty when it reaches it
+     */
+    private static Optional<Reason.Declaration> reached(Method method, Type source) {
+      Type asking = method.declaring();
+      Type owner = source.outermost();
+      if (asking.lineage().stream().anyMatch(each -> each.outermost().is(owner))) {
+        return Optional.empty();
+      }
+      List<Parameter.Declared> naming = Stream.concat(Parameter.Declared.declaredOn(asking).stream(),
+          Parameter.Declared.inheritedBy(asking).stream())
+          .filter(parameter -> parameter.type().type().filter(owner::equals).isPresent())
+          .toList();
+      return owner.is(Patch.class) && naming.size() == 1
+          ? Optional.empty()
+          : Optional.of(Reason.Declaration.of(HandedOver.class, asking.display(method), naming.size() > 1
+              ? "%1$s reads %2$s, of %3$s, but several of its parameters name one, so nothing says which."
+              : """
+                  %1$s reads %2$s, which belongs to %3$s. It sees its own type's shapes and documents, those of \
+                  what it extends, and a patch's through the parameter naming it.""",
+              source.display(), owner.display())
+              .withFix(new Fix.Help(naming.size() > 1
+                  ? "Read it where one parameter names the patch."
+                  : String.format("Extend %s, or name it with a parameter.", owner.display()))));
     }
   }
 
