@@ -1,11 +1,11 @@
 package cat.tabbie.sdk.rule;
 
-import java.lang.reflect.AccessFlag;
 import java.util.List;
 import java.util.Optional;
 
 import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
@@ -165,7 +165,7 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return element instanceof Type.Class || element instanceof Type.Enum
-          || element instanceof Type.Record && !element.flags().contains(AccessFlag.PUBLIC)
+          || element instanceof Type.Record record && !record.modifiers().contains(Modifier.PUBLIC)
               ? Optional.of(Reason.Declaration.of(IsRecord.class, element.display(),
                   "%s is a rule, but isn't a public record.")
                   .withFix(new Fix.Help("Make it a public record of the facts it takes.")))
@@ -220,7 +220,7 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
         return Optional.empty();
       }
       long asked = type.components().stream()
-          .filter(component -> component.type().type().filter(each -> each.is(Event.class)).isPresent())
+          .filter(component -> component.type() instanceof Use.Declared event && event.type().is(Event.class))
           .count();
       return asked == 0 || asked == 1 && type.is(Runtime.Check.class)
           ? Optional.empty()
@@ -259,7 +259,7 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return element instanceof Type.Record type
           ? type.components().stream()
-              .filter(component -> component.type().type().filter(asked -> asked.is(Event.class)).isEmpty())
+              .filter(component -> !(component.type() instanceof Use.Declared asked && asked.type().is(Event.class)))
               .flatMap(component -> judged(component).stream())
               .findFirst()
           : Optional.empty();
@@ -280,7 +280,7 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
                 Name the one rule giving it, with @Require; what the code says itself is read from the element.""")));
       }
       Use what = taken.get().what();
-      if (!what.is(Relation.class)) {
+      if (!(what instanceof Use.Declared relation) || !relation.is(Relation.class)) {
         return Optional.of(Reason.Declaration.of(TakesWhatIsGiven.class, component.display(),
             "%s takes %s, but a rule takes every fact another gives, as a Relation.", what.display())
             .withFix(new Fix.Help("Take a Relation of what it gives, and narrow it, such as with about(element).")));
@@ -288,9 +288,15 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
       Type source = taken.get().from();
       Optional<Type> given = source.argument(Compile.class)
           .or(() -> source.argument(Runtime.class))
-          .flatMap(Use::type)
+          .filter(Use.Declared.class::isInstance)
+          .map(Use.Declared.class::cast)
+          .map(Use.Declared::type)
           .filter(fact -> !fact.isExactly(Refused.class) && !fact.is(Event.class));
-      return given.isPresent() && given.equals(what.arguments().stream().findFirst().flatMap(Use::type))
+      return given.isPresent() && given.equals(relation.arguments().stream()
+          .findFirst()
+          .filter(Use.Declared.class::isInstance)
+          .map(Use.Declared.class::cast)
+          .map(Use.Declared::type))
           ? Optional.empty()
           : Optional.of(taken.get().mistaken(TakesWhatIsGiven.class, given.map(Type::display).orElse("no fact"))
               .withFix(new Fix.Help("Take a Relation of what it gives.")));

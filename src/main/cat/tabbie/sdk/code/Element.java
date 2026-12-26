@@ -1,6 +1,5 @@
 package cat.tabbie.sdk.code;
 
-import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -27,13 +26,14 @@ public sealed interface Element extends Annotated permits Module, Package, Type,
   String name();
 
   /**
-   * Returns its access flags that are modifiers in source, written or implied
-   * by the language, such as an interface's {@code ABSTRACT}.
+   * Returns its modifiers, written or implied by the language, such as an
+   * interface's {@code ABSTRACT}.
    *
-   * @return the flags, empty for a module, a package or a record component
+   * @return the modifiers, empty for one with none, such as a module, a
+   *         package or a record component
    */
   @NonNull
-  Set<AccessFlag> flags();
+  Set<Modifier> modifiers();
 
   /**
    * Returns what it is written in: a member's type, a nested type's outer

@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
@@ -96,8 +97,9 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
    * @return true when it is
    */
   static boolean acts(@NonNull Method method) {
-    return (method.name().equals("before") || method.name().equals("after")) && method.arguments().size() == 1
-        && method.defaulted() && declared(method.declaring());
+    return method.modifiers().contains(Modifier.DEFAULT)
+        && (method.name().equals("before") || method.name().equals("after"))
+        && method.arguments().size() == 1 && declared(method.declaring());
   }
 
   /**
@@ -126,7 +128,7 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
         .filter(method -> method.arguments().isEmpty())
         .forEach(method -> nearest.putIfAbsent(method.name(), method));
     return nearest.values().stream()
-        .filter(method -> !method.defaulted() && !method.has(Parameter.class))
+        .filter(method -> method.modifiers().contains(Modifier.ABSTRACT) && !method.has(Parameter.class))
         .filter(method -> !method.declaring().isExactly(Document.class)
             && !method.declaring().outermost().isExactly(Shaped.class))
         .toList();
@@ -141,7 +143,7 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
    * @param about the moment or {@code At}
    * @param call  the call, such as {@code Start} or {@code Change<Level>}
    */
-  record Taking(@NonNull Type about, @NonNull Use call) implements Fact {
+  record Taking(@NonNull Type about, @NonNull Use.Declared call) implements Fact {
 
     /**
      * Whether it takes a call.
@@ -164,8 +166,8 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
     public Outcome<Taking> process(@NonNull Element element) {
       return element instanceof Type type
           ? type.argument(Moment.class)
-              .filter(call -> call.type().isPresent())
-              .<Outcome<Taking>>map(call -> Outcome.of(new Taking(type, call)))
+              .filter(Use.Declared.class::isInstance)
+              .<Outcome<Taking>>map(call -> Outcome.of(new Taking(type, (Use.Declared) call)))
               .orElseGet(Outcome::holds)
           : Outcome.holds();
     }
@@ -330,8 +332,8 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
       }
       for (Type required : Require.Required.by(type).first()) {
         for (java.lang.Class<?> generic : List.of(Moment.class, At.class)) {
-          Optional<Use> mine = type.argument(generic).filter(call -> call.type().isPresent());
-          Optional<Use> theirs = required.argument(generic).filter(call -> call.type().isPresent());
+          Optional<Use> mine = type.argument(generic).filter(Use.Declared.class::isInstance);
+          Optional<Use> theirs = required.argument(generic).filter(Use.Declared.class::isInstance);
           if (mine.isPresent() && theirs.isPresent() && !mine.get().sameAs(theirs.get())) {
             return Optional.of(Reason.Declaration.of(RequiresItsOwn.class, type.display(),
                 "%s is at %s, but requires %s, which is at %s.", mine.get().display(), required.display(),

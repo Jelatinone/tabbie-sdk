@@ -6,7 +6,6 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.invoke.MethodType;
-import java.lang.reflect.AccessFlag;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -22,6 +21,7 @@ import java.util.stream.Stream;
 import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.code.Values;
@@ -152,7 +152,7 @@ public @interface Parameter {
      * @return true when it is
      */
     public static boolean plain(@NonNull Use use) {
-      return TYPES.stream().anyMatch(use::is) || use.type().filter(each -> each.is(Enum.class)).isPresent();
+      return TYPES.stream().anyMatch(use::is) || use instanceof Use.Declared declared && declared.type().is(Enum.class);
     }
 
     /**
@@ -184,16 +184,21 @@ public @interface Parameter {
       if (plain(use) || Patch.reference(use)) {
         return true;
       }
-      if (use.is(List.class)) {
-        return !file && use.arguments().size() == 1 && worded(use.arguments().getFirst(), false, within);
+      if (!(use instanceof Use.Declared declared)) {
+        return false;
       }
-      Optional<Type> record = use.type().filter(Type.Record.class::isInstance);
-      if (record.isPresent() && fields(record.get()).size() == 1) {
-        Use lone = fields(record.get()).getFirst().type();
-        return plain(lone) || !file && lone.is(List.class) && lone.arguments().size() == 1
-            && plain(lone.arguments().getFirst());
+      if (declared.is(List.class)) {
+        return !file && declared.arguments().size() == 1 && worded(declared.arguments().getFirst(), false, within);
       }
-      return !within && record.isPresent();
+      if (!(declared.type() instanceof Type.Record record)) {
+        return false;
+      }
+      if (fields(record).size() == 1) {
+        Use lone = fields(record).getFirst().type();
+        return plain(lone) || !file && lone instanceof Use.Declared list && list.is(List.class)
+            && list.arguments().size() == 1 && plain(list.arguments().getFirst());
+      }
+      return !within;
     }
 
     /**
@@ -292,7 +297,7 @@ public @interface Parameter {
     public List<Change.Before<Object>> changes(@NonNull Element element, @NonNull Object before,
         @NonNull Object after) {
       List<Change.Before<Object>> changes = new ArrayList<>(List.of(new Change.Before<>(element, before, after)));
-      for (Component field : type.type().map(Declared::fields).orElse(List.of())) {
+      for (Component field : record().map(Declared::fields).orElse(List.of())) {
         try {
           java.lang.reflect.Method accessor = field.reflected().orElseThrow().getAccessor();
           changes.add(new Change.Before<>(field, accessor.invoke(before), accessor.invoke(after)));
@@ -304,6 +309,18 @@ public @interface Parameter {
     }
 
     /**
+     * Returns the record its type is, when it is one, such as a port or a
+     * bundle.
+     *
+     * @return the record, or empty when its type is none
+     */
+    public Optional<Type.Record> record() {
+      return type instanceof Use.Declared declared && declared.type() instanceof Type.Record record
+          ? Optional.of(record)
+          : Optional.empty();
+    }
+
+    /**
      * Returns the field standing for it, when its type is a record with one
      * field users set: kept under this parameter's key, with its own
      * modifiers, such as a port's number, from 1 to 65535.
@@ -311,7 +328,7 @@ public @interface Parameter {
      * @return the field, or empty when its type is no such record
      */
     public Optional<Declared> lone() {
-      return type.type()
+      return record()
           .map(Declared::fields)
           .filter(fields -> fields.size() == 1)
           .map(List::getFirst)
@@ -329,7 +346,7 @@ public @interface Parameter {
     public Map<String, Declared> parts(@NonNull String at) {
       Map<String, Declared> parts = new LinkedHashMap<>();
       parts.put(at, this);
-      type.type().filter(Type.Record.class::isInstance).ifPresent(record -> fields(record).forEach(field -> parts.put(
+      record().ifPresent(record -> fields(record).forEach(field -> parts.put(
           String.format("%s.%s", record.display(), field.name()), of(field, field.type(),
               field.annotation(Parameter.class).orElseThrow()))));
       return parts;
@@ -469,7 +486,7 @@ public @interface Parameter {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
         return Optional.empty();
       }
-      return !(type instanceof Type.Record) && method.flags().contains(AccessFlag.ABSTRACT)
+      return !(type instanceof Type.Record) && method.modifiers().contains(Modifier.ABSTRACT)
           && !Patch.references(method.returns())
               ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(method),
                   "%s is a parameter with no default.")
@@ -489,8 +506,8 @@ public @interface Parameter {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
         return Optional.empty();
       }
-      return !(type instanceof Type.Record) && !method.flags().contains(AccessFlag.ABSTRACT)
-          && (!method.defaulted() || !method.arguments().isEmpty())
+      return !(type instanceof Type.Record) && !method.modifiers().contains(Modifier.ABSTRACT)
+          && (!method.modifiers().contains(Modifier.DEFAULT) || !method.arguments().isEmpty())
               ? Optional.of(Reason.Declaration.unfit(DefaultMethodTakingNothing.class, type.display(method),
                   "Parameter",
                   "is a default method of an interface that takes nothing, whose body gives the default"))
@@ -517,7 +534,7 @@ public @interface Parameter {
       for (int index = 0; index < parts.size(); index++) {
         Use use = parts.get(index).getValue().type();
         if (!Declared.worded(use, file, index > 0)) {
-          String shown = use.type().map(Type::name).orElse(use.qualified());
+          String shown = use.named();
           return Optional.of(file
               ? Reason.Declaration.unkeepableInFile(TypeAllowed.class, parts.get(index).getKey(), shown)
               : Reason.Declaration.unkeepable(TypeAllowed.class, parts.get(index).getKey(), shown));
@@ -536,8 +553,8 @@ public @interface Parameter {
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return Declared.site(element)
-          .flatMap(parameter -> parameter.type().type())
-          .filter(record -> record instanceof Type.Record && Declared.fields(record).isEmpty())
+          .flatMap(Declared::record)
+          .filter(record -> Declared.fields(record).isEmpty())
           .map(record -> Reason.Declaration.of(RecordMarksFields.class, element.display(),
               "%1$s is a %2$s, but none of %2$s's fields carries @Parameter, so users set nothing in it.",
               record.name())
@@ -555,8 +572,8 @@ public @interface Parameter {
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return Declared.site(element)
-          .flatMap(parameter -> parameter.type().type())
-          .filter(record -> record instanceof Type.Record && Declared.fields(record).size() == 1)
+          .flatMap(Declared::record)
+          .filter(record -> Declared.fields(record).size() == 1)
           .flatMap(record -> {
             Component lone = Declared.fields(record).getFirst();
             return lone.annotation(Parameter.class)
@@ -601,8 +618,7 @@ public @interface Parameter {
           continue;
         }
         held(keys, owners, parameter.key(), parameter.name(), parameter.name());
-        Optional<Type> bundle = parameter.type().type()
-            .filter(record -> record instanceof Type.Record && Declared.fields(record).size() > 1);
+        Optional<Type.Record> bundle = parameter.record().filter(record -> Declared.fields(record).size() > 1);
         if (bundle.isEmpty()) {
           continue;
         }

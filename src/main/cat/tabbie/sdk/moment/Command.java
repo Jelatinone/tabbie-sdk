@@ -5,7 +5,6 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +14,7 @@ import java.util.stream.Stream;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
@@ -80,7 +80,7 @@ public @interface Command {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
         return Optional.empty();
       }
-      return method.flags().contains(AccessFlag.PUBLIC) && method.returns().qualified().equals(type.qualified())
+      return method.modifiers().contains(Modifier.PUBLIC) && method.returns().qualified().equals(type.qualified())
           ? Optional.empty()
           : Optional.of(Reason.Declaration.unfit(PublicReturningBundle.class, type.display(method),
               "Command", String.format("is public and returns the %s it replaces", type.name())));
@@ -103,17 +103,15 @@ public @interface Command {
       List<Use> arguments = method.arguments();
       for (int index = 0; index < arguments.size(); index++) {
         Use argument = arguments.get(index);
-        Optional<Use> word = argument.is(Optional.class) || argument.is(List.class)
-            && index == arguments.size() - 1
-                ? argument.arguments().stream().findFirst()
+        Optional<Use> word = argument instanceof Use.Declared declared && (declared.is(Optional.class)
+            || declared.is(List.class) && index == arguments.size() - 1)
+                ? declared.arguments().stream().findFirst()
                 : Optional.of(argument);
         if (word.filter(each -> Parameter.Declared.worded(each, true, true)
-            && each.type().filter(Type.Record.class::isInstance).isEmpty())
+            && !(each instanceof Use.Declared declared && declared.type() instanceof Type.Record))
             .isEmpty()) {
           return Optional.of(Reason.Declaration.unkeepable(ArgumentsAreWords.class, String.format(
-              "%s.%s's argument %d", type.display(), method.name(), index + 1), argument.type()
-                  .map(Type::name)
-                  .orElse(argument.qualified())));
+              "%s.%s's argument %d", type.display(), method.name(), index + 1), argument.named()));
         }
       }
       return Optional.empty();
@@ -143,9 +141,8 @@ public @interface Command {
       Map<String, List<String>> bundles = new LinkedHashMap<>();
       Stream.concat(inherited.values().stream(), Parameter.Declared.declaredOn(type).stream()
           .filter(parameter -> !inherited.containsKey(parameter.name())))
-          .filter(parameter -> parameter.type().type()
-              .filter(each -> each instanceof Type.Record
-                  && each.methods().stream().anyMatch(command -> command.has(Command.class)))
+          .filter(parameter -> parameter.record()
+              .filter(each -> each.methods().stream().anyMatch(command -> command.has(Command.class)))
               .isPresent())
           .forEach(parameter -> bundles.computeIfAbsent(parameter.type().qualified(), _ -> new ArrayList<>())
               .add(parameter.name()));

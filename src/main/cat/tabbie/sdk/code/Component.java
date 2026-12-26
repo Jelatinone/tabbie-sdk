@@ -7,7 +7,7 @@ import lombok.NonNull;
 
 /**
  * A record's component, with the annotations written on it. Its parent is
- * its record, and it has no flags.
+ * its record.
  */
 public sealed interface Component extends Element permits Compile.OfComponent, Runtime.OfComponent {
 

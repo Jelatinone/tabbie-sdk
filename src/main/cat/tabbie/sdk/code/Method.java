@@ -1,14 +1,14 @@
 package cat.tabbie.sdk.code;
 
-import java.lang.reflect.AccessFlag;
 import java.util.List;
 import java.util.Optional;
 
 import lombok.NonNull;
 
 /**
- * A method written in a type, those the compiler adds left out. Whether it is
- * abstract, static or public is in its {@link #flags() flags}.
+ * A method written in a type: those the compiler adds, and a record's
+ * accessors, are left out. Whether it has a body, is a default or is static is
+ * in its {@link #modifiers() modifiers}, which combine.
  */
 public sealed interface Method extends Element permits Compile.OfMethod, Runtime.OfMethod {
 
@@ -44,31 +44,6 @@ public sealed interface Method extends Element permits Compile.OfMethod, Runtime
    */
   default Type declaring() {
     return parent().filter(Type.class::isInstance).map(Type.class::cast).orElseThrow();
-  }
-
-  /**
-   * Whether it is a record's accessor of one of its components, written or
-   * implied, which carries what is written on the component wherever it may.
-   *
-   * @return true when it is
-   * @apiNote derived from {@link #declaring()}, {@link #name()} and
-   *          {@link #arguments()}
-   */
-  default boolean accessor() {
-    return declaring() instanceof Type.Record record && arguments().isEmpty()
-        && record.components().stream().anyMatch(component -> component.name().equals(name()));
-  }
-
-  /**
-   * Whether it is a default method: an interface's public method with neither
-   * {@code ABSTRACT} nor {@code STATIC}.
-   *
-   * @return true when it is
-   * @apiNote derived from {@link #flags()} and {@link #declaring()}
-   */
-  default boolean defaulted() {
-    return declaring() instanceof Type.Interface && flags().contains(AccessFlag.PUBLIC)
-        && !flags().contains(AccessFlag.ABSTRACT) && !flags().contains(AccessFlag.STATIC);
   }
 
   /**

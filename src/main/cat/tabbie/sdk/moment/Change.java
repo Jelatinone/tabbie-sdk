@@ -170,7 +170,9 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
                 changed.map(Use::display).orElse("nothing"))
                 .withFix(new Fix.Help(String.format("Extend Moment<Change<%s>>.", value.get().display()))));
       }
-      return changed.flatMap(Use::type)
+      return changed.filter(Use.Declared.class::isInstance)
+          .map(Use.Declared.class::cast)
+          .map(Use.Declared::type)
           .filter(each -> type.is(each) && (each.is(Shaped.Kind.class) || each.is(Distribution.class)))
           .isPresent()
               ? Optional.empty()

@@ -3,12 +3,12 @@ package cat.tabbie.sdk.code;
 import lombok.NonNull;
 
 /**
- * A type variable as the type declaring it writes it, with the annotations
- * written there, such as {@code @Ruled Called} on
+ * A type variable as the type, method or constructor declaring it writes it,
+ * with the annotations written there, such as {@code @Ruled Called} on
  * {@link cat.tabbie.sdk.moment.Moment Moment}. A type extending the one
  * declaring it gives it an argument, which {@link Type#given(Variable)} finds.
- * It is declared in its type's heading, so it is no {@link Element}: an
- * annotation written on it is read at that type.
+ * It is declared in its declaration's heading, so it is no {@link Element}:
+ * an annotation written on a type's variable is read at that type.
  */
 public sealed interface Variable extends Annotated permits Compile.OfVariable, Runtime.OfVariable {
 
@@ -21,12 +21,12 @@ public sealed interface Variable extends Annotated permits Compile.OfVariable, R
   String name();
 
   /**
-   * Returns the type declaring it.
+   * Returns what declares it: a type, a method or a constructor.
    *
-   * @return the type
+   * @return the declaration
    */
   @NonNull
-  Type declaring();
+  Element declaring();
 
   /**
    * Names it within its type, as a refusal names it.

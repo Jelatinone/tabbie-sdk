@@ -45,7 +45,10 @@ public record Interpreted(@NonNull Type about, @NonNull Type as) implements Fact
     return type.extended().stream()
         .filter(use -> use.is(Shaped.File.Of.class) || use.is(Shaped.Folder.Of.class)
             || use.is(Shaped.Files.Of.class) || use.is(Shaped.Folders.Of.class))
-        .flatMap(use -> use.arguments().stream().findFirst().flatMap(Use::type).stream())
+        .flatMap(use -> use.arguments().stream().findFirst().stream())
+        .filter(Use.Declared.class::isInstance)
+        .map(Use.Declared.class::cast)
+        .map(Use.Declared::type)
         .findFirst();
   }
 

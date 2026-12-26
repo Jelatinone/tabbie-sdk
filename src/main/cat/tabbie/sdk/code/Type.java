@@ -70,7 +70,7 @@ public sealed interface Type extends Element
    * @return the types, empty when it extends none but {@code Object}
    */
   @NonNull
-  List<Use> extended();
+  List<Use.Declared> extended();
 
   /**
    * Returns the type variables it declares, in order.
@@ -89,8 +89,9 @@ public sealed interface Type extends Element
   List<Type> nested();
 
   /**
-   * Returns the methods written in it, those the compiler adds left out, by
-   * name.
+   * Returns the methods written in it, by name: those the compiler adds left
+   * out, and a record's accessors, since its components stand for them, as
+   * they do for its fields.
    *
    * @return the methods
    */
@@ -141,7 +142,7 @@ public sealed interface Type extends Element
    * @apiNote derived from {@link #extended()}
    */
   default List<Type> supertypes() {
-    return extended().stream().map(Use::type).flatMap(Optional::stream).toList();
+    return extended().stream().map(Use.Declared::type).toList();
   }
 
   /**
@@ -215,8 +216,7 @@ public sealed interface Type extends Element
    *         variable when it is one of this type's own; or empty when it
    *         doesn't extend the variable's type, or extends it without an
    *         argument
-   * @apiNote derived from {@link #extended()}, {@link #variables()} and
-   *          {@link Use#variable()}
+   * @apiNote derived from {@link #extended()} and {@link #variables()}
    */
   default Optional<Use> given(@NonNull Variable variable) {
     return given(variable, Map.of());
@@ -233,21 +233,19 @@ public sealed interface Type extends Element
    *         with one
    */
   private Optional<Use> given(Variable variable, Map<Variable, Use> bound) {
-    for (Use use : extended()) {
-      Optional<Type> extended = use.type();
-      if (extended.isEmpty()) {
-        continue;
-      }
-      List<Variable> variables = extended.get().variables();
+    for (Use.Declared use : extended()) {
+      List<Variable> variables = use.type().variables();
       List<Use> arguments = use.arguments();
       Map<Variable, Use> passed = new HashMap<>();
       for (int index = 0; index < Math.min(variables.size(), arguments.size()); index++) {
         Use argument = arguments.get(index);
-        passed.put(variables.get(index), argument.variable().map(bound::get).orElse(argument));
+        passed.put(variables.get(index), argument instanceof Use.Variable named && bound.containsKey(named.variable())
+            ? bound.get(named.variable())
+            : argument);
       }
       Optional<Use> found = passed.containsKey(variable)
           ? Optional.of(passed.get(variable))
-          : extended.get().given(variable, passed);
+          : use.type().given(variable, passed);
       if (found.isPresent()) {
         return found;
       }

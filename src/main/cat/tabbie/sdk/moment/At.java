@@ -5,7 +5,9 @@ import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.rule.Outcome;
@@ -63,8 +65,8 @@ public interface At<@Ruled Called extends Call> extends Requirable {
     public Outcome<Moment.Taking> process(@NonNull Element element) {
       return element instanceof Type type
           ? type.argument(At.class)
-              .filter(call -> call.type().isPresent())
-              .<Outcome<Moment.Taking>>map(call -> Outcome.of(new Moment.Taking(type, call)))
+              .filter(Use.Declared.class::isInstance)
+              .<Outcome<Moment.Taking>>map(call -> Outcome.of(new Moment.Taking(type, (Use.Declared) call)))
               .orElseGet(Outcome::holds)
           : Outcome.holds();
     }
@@ -94,8 +96,8 @@ public interface At<@Ruled Called extends Call> extends Requirable {
      * @return true when it is
      */
     private static boolean acts(Method method) {
-      return method.name().equals("at") && method.arguments().size() == 1 && method.defaulted()
-          && method.declaring().is(At.class);
+      return method.modifiers().contains(Modifier.DEFAULT) && method.name().equals("at")
+          && method.arguments().size() == 1 && method.declaring().is(At.class);
     }
   }
 }

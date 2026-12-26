@@ -5,12 +5,13 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.lang.reflect.AccessFlag;
 import java.util.Optional;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
@@ -123,7 +124,7 @@ public @interface Catalog {
     private static boolean ordered(Type line) {
       return line.extended().stream()
           .anyMatch(use -> use.is(Version.class) && use.arguments().size() == 1
-              && use.arguments().getFirst().type().filter(line::equals).isPresent());
+              && use.arguments().getFirst() instanceof Use.Declared argument && argument.type().equals(line));
     }
 
     /**
@@ -135,7 +136,7 @@ public @interface Catalog {
      */
     private static boolean reads(Type line) {
       return line.constructors().stream()
-          .anyMatch(constructor -> constructor.flags().contains(AccessFlag.PUBLIC)
+          .anyMatch(constructor -> constructor.modifiers().contains(Modifier.PUBLIC)
               && constructor.arguments().size() == 1 && constructor.arguments().getFirst().is(String.class));
     }
 

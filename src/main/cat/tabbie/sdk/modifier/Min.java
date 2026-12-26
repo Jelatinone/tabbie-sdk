@@ -71,7 +71,7 @@ public @interface Min {
           .filter(use -> !Parameter.Declared.numeric(use))
           .map(use -> Reason.Declaration.of(OnNumberParameter.class, element.display(),
               "%s is bounded, but its type, %s, isn't a number.",
-              use.type().map(Type::name).orElse(use.qualified()))
+              use.named())
               .withFix(new Fix.Help("Bound only numbers, or remove the bound.")));
     }
   }

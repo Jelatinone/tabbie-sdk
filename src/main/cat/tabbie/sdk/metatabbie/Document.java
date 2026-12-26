@@ -8,6 +8,7 @@ import java.util.stream.Stream;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
@@ -295,7 +296,7 @@ public interface Document<Value> extends Requirable {
           .flatMap(each -> each.methods().stream())
           .filter(HasDefault::gets)
           .findFirst()
-          .filter(Method::defaulted)
+          .filter(method -> method.modifiers().contains(Modifier.DEFAULT))
           .isEmpty()
               ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(),
                   "%s is a document that doesn't say what it holds until something is kept.")

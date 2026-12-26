@@ -51,7 +51,8 @@ public interface Patch {
    * @return true when it is
    */
   static boolean reference(@NonNull Use use) {
-    return use.type().filter(each -> each.is(Patch.class) && !each.isExactly(Patch.class)).isPresent();
+    return use instanceof Use.Declared declared && declared.type().is(Patch.class)
+        && !declared.type().isExactly(Patch.class);
   }
 
   /**
@@ -61,8 +62,8 @@ public interface Patch {
    * @return true when it does
    */
   static boolean references(@NonNull Use use) {
-    return reference(use) || use.is(List.class) && use.arguments().size() == 1
-        && reference(use.arguments().getFirst());
+    return reference(use) || use instanceof Use.Declared list && list.is(List.class) && list.arguments().size() == 1
+        && reference(list.arguments().getFirst());
   }
 
   /**

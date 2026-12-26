@@ -5,7 +5,6 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.lang.reflect.AccessFlag;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -15,6 +14,7 @@ import java.util.stream.Stream;
 import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
@@ -138,7 +138,6 @@ public @interface Require {
       return new Required(type, named(type).toList(), type instanceof Type.Record record
           ? record.components().stream().flatMap(component -> Taken.by(component).stream()).toList()
           : List.of(), type.methods().stream()
-              .filter(method -> !method.accessor())
               .flatMap(Required::named)
               .distinct()
               .toList());
@@ -205,7 +204,7 @@ public @interface Require {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return (element instanceof Component || element instanceof Method method && !method.accessor())
+      return (element instanceof Component || element instanceof Method)
           && Required.named(element).count() > 1
           ? Optional.of(Reason.Declaration.of(NamesOneSource.class, element.display(),
               "%s takes what one type gives, but names several.")
@@ -224,12 +223,12 @@ public @interface Require {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || method.accessor() || !method.has(Require.class)) {
+      if (!(element instanceof Method method) || !method.has(Require.class)) {
         return Optional.empty();
       }
       Type type = method.declaring();
       boolean acting = type.is(Moment.class) || type.is(At.class);
-      return acting && method.flags().contains(AccessFlag.ABSTRACT) && method.arguments().isEmpty()
+      return acting && method.modifiers().contains(Modifier.ABSTRACT) && method.arguments().isEmpty()
           ? Optional.empty()
           : Optional.of(Reason.Declaration.displaced(OnNeed.class, type.display(method), "Require",
               "a moment's or an At's method without a body, taking nothing"));
@@ -250,7 +249,7 @@ public @interface Require {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || method.accessor()) {
+      if (!(element instanceof Method method)) {
         return Optional.empty();
       }
       Optional<Type> named = Required.named(method).findFirst();
@@ -278,22 +277,23 @@ public @interface Require {
     private static Optional<String> gives(Type source, Use returns) {
       if (source.is(Rule.class)) {
         Optional<Use> fact = source.argument(Rule.class);
-        return returns.is(Relation.class) && fact.isPresent()
-            && returns.arguments().stream().findFirst().filter(each -> each.sameAs(fact.get())).isPresent()
+        return returns instanceof Use.Declared relation && relation.is(Relation.class) && fact.isPresent()
+            && relation.arguments().stream().findFirst().filter(each -> each.sameAs(fact.get())).isPresent()
                 ? Optional.empty()
                 : Optional.of(String.format("a Relation<%s>", fact.map(Use::display).orElse("Fact")));
       }
       if (Document.declared(source)) {
         Optional<Use> value = source.argument(Document.class);
-        boolean holds = value.filter(returns::sameAs).isPresent() || returns.is(Change.class)
-            && value.filter(each -> returns.arguments().stream().findFirst().filter(each::sameAs).isPresent())
+        boolean holds = value.filter(returns::sameAs).isPresent() || returns instanceof Use.Declared change
+            && change.is(Change.class)
+            && value.filter(each -> change.arguments().stream().findFirst().filter(each::sameAs).isPresent())
                 .isPresent();
         return holds
             ? Optional.empty()
             : Optional.of(String.format("its value, %s, or its change", value.map(Use::display).orElse("nothing")));
       }
       if (source.is(Shaped.Kind.class)) {
-        return returns.type().filter(source::equals).isPresent()
+        return returns instanceof Use.Declared shape && shape.type().equals(source)
             ? Optional.empty()
             : Optional.of(String.format("the shape itself, %s", source.display()));
       }
@@ -315,7 +315,7 @@ public @interface Require {
       }
       List<Parameter.Declared> naming = Stream.concat(Parameter.Declared.declaredOn(asking).stream(),
           Parameter.Declared.inheritedBy(asking).stream())
-          .filter(parameter -> parameter.type().type().filter(owner::equals).isPresent())
+          .filter(parameter -> parameter.type() instanceof Use.Declared named && named.type().equals(owner))
           .toList();
       return owner.is(Patch.class) && naming.size() == 1
           ? Optional.empty()

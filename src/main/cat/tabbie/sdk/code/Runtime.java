@@ -1,15 +1,20 @@
 package cat.tabbie.sdk.code;
 
 import java.lang.reflect.AccessFlag;
+import java.lang.reflect.AnnotatedArrayType;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.AnnotatedParameterizedType;
 import java.lang.reflect.AnnotatedType;
+import java.lang.reflect.AnnotatedTypeVariable;
+import java.lang.reflect.AnnotatedWildcardType;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -54,13 +59,35 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
   }
 
   /**
-   * Keeps the flags that are modifiers in source.
+   * Reads a type where it is used as the kind it is.
+   *
+   * @param use the type as written
+   * @return the use
+   */
+  static Use use(@NonNull AnnotatedType use) {
+    return switch (use) {
+      case AnnotatedArrayType array -> new OfArray(array);
+      case AnnotatedTypeVariable variable -> new OfVariableUse(variable);
+      case AnnotatedWildcardType wildcard -> new OfWildcard(wildcard);
+      default -> use.getType() instanceof java.lang.Class<?> named && named.isPrimitive()
+          ? new OfPrimitive(use)
+          : new OfDeclared(use);
+    };
+  }
+
+  /**
+   * Reads the flags reflection gives that are modifiers in source, as the
+   * model names them. What reflection says beside its flags, such as a
+   * method being a default, each reader adds.
    *
    * @param flags the flags reflection gives
-   * @return those that are modifiers
+   * @return the modifiers among them
    */
-  static Set<AccessFlag> modifiers(@NonNull Set<AccessFlag> flags) {
-    return flags.stream().filter(AccessFlag::sourceModifier).collect(Collectors.toUnmodifiableSet());
+  static Set<Modifier> modifiers(@NonNull Set<AccessFlag> flags) {
+    return flags.stream()
+        .filter(AccessFlag::sourceModifier)
+        .map(flag -> flag == AccessFlag.STRICT ? Modifier.STRICTFP : Modifier.valueOf(flag.name()))
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   /**
@@ -91,8 +118,17 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     }
 
     @Override
-    default Set<AccessFlag> flags() {
-      return modifiers(loaded().accessFlags());
+    default Set<Modifier> modifiers() {
+      Set<Modifier> modifiers = EnumSet.noneOf(Modifier.class);
+      modifiers.addAll(Runtime.modifiers(loaded().accessFlags()));
+      boolean extendsSealed = Stream.concat(Stream.ofNullable(loaded().getSuperclass()),
+          Arrays.stream(loaded().getInterfaces())).anyMatch(java.lang.Class::isSealed);
+      if (loaded().isSealed()) {
+        modifiers.add(Modifier.SEALED);
+      } else if (extendsSealed && !modifiers.contains(Modifier.FINAL)) {
+        modifiers.add(Modifier.NON_SEALED);
+      }
+      return Collections.unmodifiableSet(modifiers);
     }
 
     @Override
@@ -114,11 +150,11 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     }
 
     @Override
-    default List<Use> extended() {
+    default List<Use.Declared> extended() {
       return Stream.concat(Stream.ofNullable(loaded().getAnnotatedSuperclass()),
           Arrays.stream(loaded().getAnnotatedInterfaces()))
           .filter(each -> each.getType() != Object.class)
-          .<Use>map(OfUse::new)
+          .<Use.Declared>map(OfDeclared::new)
           .toList();
     }
 
@@ -137,6 +173,9 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
       return Arrays.stream(loaded().getDeclaredMethods())
           .filter(method -> !method.isSynthetic() && !method.isBridge())
           .sorted(Comparator.comparing(java.lang.reflect.Method::getName))
+          .filter(method -> Stream.ofNullable(loaded().getRecordComponents())
+              .flatMap(Arrays::stream)
+              .noneMatch(component -> method.equals(component.getAccessor())))
           .<Method>map(OfMethod::new)
           .toList();
     }
@@ -213,7 +252,7 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
   /**
    * A method, as reflection reads it.
    *
-   * @param loaded the method
+   * @param loaded the method, as loaded
    */
   record OfMethod(java.lang.reflect.@NonNull Method loaded) implements Runtime, Method {
 
@@ -233,8 +272,13 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
-      return modifiers(loaded.accessFlags());
+    public Set<Modifier> modifiers() {
+      Set<Modifier> modifiers = EnumSet.noneOf(Modifier.class);
+      modifiers.addAll(Runtime.modifiers(loaded.accessFlags()));
+      if (loaded.isDefault()) {
+        modifiers.add(Modifier.DEFAULT);
+      }
+      return Collections.unmodifiableSet(modifiers);
     }
 
     @Override
@@ -244,12 +288,12 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
 
     @Override
     public Use returns() {
-      return new OfUse(loaded.getAnnotatedReturnType());
+      return Runtime.use(loaded.getAnnotatedReturnType());
     }
 
     @Override
     public List<Use> arguments() {
-      return Arrays.stream(loaded.getAnnotatedParameterTypes()).<Use>map(OfUse::new).toList();
+      return Arrays.stream(loaded.getAnnotatedParameterTypes()).map(Runtime::use).toList();
     }
   }
 
@@ -271,8 +315,8 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
-      return modifiers(loaded.accessFlags());
+    public Set<Modifier> modifiers() {
+      return Runtime.modifiers(loaded.accessFlags());
     }
 
     @Override
@@ -282,7 +326,7 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
 
     @Override
     public List<Use> arguments() {
-      return Arrays.stream(loaded.getAnnotatedParameterTypes()).<Use>map(OfUse::new).toList();
+      return Arrays.stream(loaded.getAnnotatedParameterTypes()).map(Runtime::use).toList();
     }
   }
 
@@ -304,8 +348,8 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
-      return modifiers(loaded.accessFlags());
+    public Set<Modifier> modifiers() {
+      return Runtime.modifiers(loaded.accessFlags());
     }
 
     @Override
@@ -315,7 +359,7 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
 
     @Override
     public Use type() {
-      return new OfUse(loaded.getAnnotatedType());
+      return Runtime.use(loaded.getAnnotatedType());
     }
   }
 
@@ -344,7 +388,7 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
+    public Set<Modifier> modifiers() {
       return Set.of();
     }
 
@@ -355,7 +399,7 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
 
     @Override
     public Use type() {
-      return new OfUse(loaded.getAnnotatedType());
+      return Runtime.use(loaded.getAnnotatedType());
     }
 
     @Override
@@ -388,7 +432,7 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
+    public Set<Modifier> modifiers() {
       return Set.of();
     }
 
@@ -416,7 +460,7 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
+    public Set<Modifier> modifiers() {
       return Set.of();
     }
 
@@ -428,49 +472,124 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
 
   /**
    * A type where it is used, as reflection reads it.
+   */
+  sealed interface OfUse extends Runtime, Use permits OfDeclared, OfVariableUse, OfPrimitive, OfArray, OfWildcard {
+
+    /**
+     * Returns the type as written.
+     *
+     * @return the type
+     */
+    AnnotatedType use();
+
+    @Override
+    default List<Values> annotations() {
+      return OfValues.on(use());
+    }
+  }
+
+  /**
+   * A declared type where it is used, as reflection reads it.
    *
    * @param use the type as written
    */
-  record OfUse(@NonNull AnnotatedType use) implements Runtime, Use {
+  record OfDeclared(@NonNull AnnotatedType use) implements OfUse, Use.Declared {
 
     @Override
     public String qualified() {
-      return switch (use.getType()) {
-        case java.lang.Class<?> named -> named.getCanonicalName();
-        case ParameterizedType parameterized when parameterized.getRawType() instanceof java.lang.Class<?> raw ->
-            raw.getCanonicalName();
-        default -> use.getType().getTypeName();
-      };
+      return raw().getCanonicalName();
     }
 
     @Override
-    public Optional<Type> type() {
-      return switch (use.getType()) {
-        case java.lang.Class<?> named when !named.isPrimitive() && !named.isArray() -> Optional.of(Runtime.type(named));
-        case ParameterizedType parameterized when parameterized.getRawType() instanceof java.lang.Class<?> raw ->
-            Optional.of(Runtime.type(raw));
-        default -> Optional.empty();
-      };
-    }
-
-    @Override
-    public List<Values> annotations() {
-      return OfValues.on(use);
+    public Type type() {
+      return Runtime.type(raw());
     }
 
     @Override
     public List<Use> arguments() {
       return use instanceof AnnotatedParameterizedType parameterized
-          ? Arrays.stream(parameterized.getAnnotatedActualTypeArguments()).<Use>map(OfUse::new).toList()
+          ? Arrays.stream(parameterized.getAnnotatedActualTypeArguments()).map(Runtime::use).toList()
           : List.of();
     }
 
+    /**
+     * Returns the class it names, without its type arguments.
+     *
+     * @return the class
+     */
+    private java.lang.Class<?> raw() {
+      return use.getType() instanceof ParameterizedType parameterized
+          ? (java.lang.Class<?>) parameterized.getRawType()
+          : (java.lang.Class<?>) use.getType();
+    }
+  }
+
+  /**
+   * A type variable where it is used, as reflection reads it.
+   *
+   * @param use the variable as written
+   */
+  record OfVariableUse(@NonNull AnnotatedTypeVariable use) implements OfUse, Use.Variable {
+
     @Override
-    public Optional<Variable> variable() {
-      return use.getType() instanceof java.lang.reflect.TypeVariable<?> variable
-          && variable.getGenericDeclaration() instanceof java.lang.Class<?>
-              ? Optional.of(new OfVariable(variable))
-              : Optional.empty();
+    public String qualified() {
+      return use.getType().getTypeName();
+    }
+
+    @Override
+    public cat.tabbie.sdk.code.Variable variable() {
+      return new OfVariable((java.lang.reflect.TypeVariable<?>) use.getType());
+    }
+  }
+
+  /**
+   * A primitive, or {@code void}, where it is used, as reflection reads it.
+   *
+   * @param use the type as written
+   */
+  record OfPrimitive(@NonNull AnnotatedType use) implements OfUse, Use.Primitive {
+
+    @Override
+    public String qualified() {
+      return use.getType().getTypeName();
+    }
+  }
+
+  /**
+   * An array where it is used, as reflection reads it.
+   *
+   * @param use the array as written
+   */
+  record OfArray(@NonNull AnnotatedArrayType use) implements OfUse, Use.Array {
+
+    @Override
+    public String qualified() {
+      return String.format("%s[]", component().qualified());
+    }
+
+    @Override
+    public Use component() {
+      return Runtime.use(use.getAnnotatedGenericComponentType());
+    }
+  }
+
+  /**
+   * A wildcard type argument, as reflection reads it.
+   *
+   * @param use the wildcard as written
+   */
+  record OfWildcard(@NonNull AnnotatedWildcardType use) implements OfUse, Use.Wildcard {
+
+    @Override
+    public String qualified() {
+      if (use.getAnnotatedLowerBounds().length > 0) {
+        return String.format("? super %s", Runtime.use(use.getAnnotatedLowerBounds()[0]).qualified());
+      }
+      return Arrays.stream(use.getAnnotatedUpperBounds())
+          .filter(bound -> bound.getType() != Object.class)
+          .findFirst()
+          .map(bound -> String.format("? extends %s", Runtime.use(bound).qualified()))
+          .orElse("?");
     }
   }
 
@@ -487,8 +606,14 @@ sealed interface Runtime permits Runtime.OfType, Runtime.OfMethod, Runtime.OfCon
     }
 
     @Override
-    public Type declaring() {
-      return Runtime.type((java.lang.Class<?>) loaded.getGenericDeclaration());
+    public Element declaring() {
+      return switch (loaded.getGenericDeclaration()) {
+        case java.lang.Class<?> type -> Runtime.type(type);
+        case java.lang.reflect.Method method -> new OfMethod(method);
+        case java.lang.reflect.Constructor<?> constructor -> new OfConstructor(constructor);
+        default -> throw new IllegalStateException(String.format("%s is declared by %s, which declares no variables.",
+            loaded.getName(), loaded.getGenericDeclaration()));
+      };
     }
 
     @Override

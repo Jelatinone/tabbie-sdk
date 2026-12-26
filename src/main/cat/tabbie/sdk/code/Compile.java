@@ -1,8 +1,8 @@
 package cat.tabbie.sdk.code;
 
-import java.lang.reflect.AccessFlag;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -18,10 +18,11 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 
@@ -56,16 +57,31 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
   }
 
   /**
-   * Reads the modifiers the compiler gives as the access flags they are.
+   * Reads a type where it is used as the kind it is.
+   *
+   * @param use      the type as written
+   * @param elements the compiler's utilities for elements
+   * @return the use
+   */
+  static Use use(@NonNull TypeMirror use, @NonNull Elements elements) {
+    return switch (use) {
+      case DeclaredType declared -> new OfDeclared(declared, elements);
+      case TypeVariable variable -> new OfVariableUse(variable, elements);
+      case ArrayType array -> new OfArray(array, elements);
+      case WildcardType wildcard -> new OfWildcard(wildcard, elements);
+      default -> new OfPrimitive(use, elements);
+    };
+  }
+
+  /**
+   * Reads the modifiers the compiler gives, as the model names them.
    *
    * @param element the element carrying them
-   * @return the flags that are modifiers in source
+   * @return the modifiers, written or implied
    */
-  static Set<AccessFlag> modifiers(javax.lang.model.element.@NonNull Element element) {
-    Set<String> written = element.getModifiers().stream().map(Enum::name).collect(Collectors.toSet());
-    return Stream.of(AccessFlag.values())
-        .filter(AccessFlag::sourceModifier)
-        .filter(flag -> written.contains(flag.name()))
+  static Set<Modifier> modifiers(javax.lang.model.element.@NonNull Element element) {
+    return element.getModifiers().stream()
+        .map(each -> Modifier.valueOf(each.name()))
         .collect(Collectors.toUnmodifiableSet());
   }
 
@@ -118,8 +134,8 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     }
 
     @Override
-    default Set<AccessFlag> flags() {
-      return modifiers(element());
+    default Set<Modifier> modifiers() {
+      return Compile.modifiers(element());
     }
 
     @Override
@@ -142,12 +158,13 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     }
 
     @Override
-    default List<Use> extended() {
+    default List<Use.Declared> extended() {
       return Stream.concat(Stream.of(element().getSuperclass()), element().getInterfaces().stream())
-          .filter(each -> each.getKind() == TypeKind.DECLARED)
-          .filter(each -> !((TypeElement) ((DeclaredType) each).asElement()).getQualifiedName()
+          .filter(DeclaredType.class::isInstance)
+          .map(DeclaredType.class::cast)
+          .filter(each -> !((TypeElement) each.asElement()).getQualifiedName()
               .contentEquals(Object.class.getCanonicalName()))
-          .<Use>map(each -> new OfUse(each, elements()))
+          .<Use.Declared>map(each -> new OfDeclared(each, elements()))
           .toList();
     }
 
@@ -170,6 +187,8 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
       return ElementFilter.methodsIn(element().getEnclosedElements()).stream()
           .filter(method -> elements().getOrigin(method) == Elements.Origin.EXPLICIT)
           .sorted(Comparator.comparing(method -> method.getSimpleName().toString()))
+          .filter(method -> element().getRecordComponents().stream()
+              .noneMatch(component -> method.equals(component.getAccessor())))
           .<Method>map(method -> new OfMethod(method, elements()))
           .toList();
     }
@@ -278,8 +297,8 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
-      return modifiers(element);
+    public Set<Modifier> modifiers() {
+      return Compile.modifiers(element);
     }
 
     @Override
@@ -289,12 +308,12 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
 
     @Override
     public Use returns() {
-      return new OfUse(element.getReturnType(), elements);
+      return Compile.use(element.getReturnType(), elements);
     }
 
     @Override
     public List<Use> arguments() {
-      return element.getParameters().stream().<Use>map(each -> new OfUse(each.asType(), elements)).toList();
+      return element.getParameters().stream().map(each -> Compile.use(each.asType(), elements)).toList();
     }
   }
 
@@ -318,8 +337,8 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
-      return modifiers(element);
+    public Set<Modifier> modifiers() {
+      return Compile.modifiers(element);
     }
 
     @Override
@@ -329,7 +348,7 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
 
     @Override
     public List<Use> arguments() {
-      return element.getParameters().stream().<Use>map(each -> new OfUse(each.asType(), elements)).toList();
+      return element.getParameters().stream().map(each -> Compile.use(each.asType(), elements)).toList();
     }
   }
 
@@ -352,8 +371,8 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
-      return modifiers(element);
+    public Set<Modifier> modifiers() {
+      return Compile.modifiers(element);
     }
 
     @Override
@@ -363,7 +382,7 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
 
     @Override
     public Use type() {
-      return new OfUse(element.asType(), elements);
+      return Compile.use(element.asType(), elements);
     }
   }
 
@@ -392,7 +411,7 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
+    public Set<Modifier> modifiers() {
       return Set.of();
     }
 
@@ -403,7 +422,7 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
 
     @Override
     public Use type() {
-      return new OfUse(element.asType(), elements);
+      return Compile.use(element.asType(), elements);
     }
   }
 
@@ -426,7 +445,7 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
+    public Set<Modifier> modifiers() {
       return Set.of();
     }
 
@@ -455,7 +474,7 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     }
 
     @Override
-    public Set<AccessFlag> flags() {
+    public Set<Modifier> modifiers() {
       return Set.of();
     }
 
@@ -467,44 +486,121 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
 
   /**
    * A type where it is used, as the compiler reads it.
+   */
+  sealed interface OfUse extends Compile, Use permits OfDeclared, OfVariableUse, OfPrimitive, OfArray, OfWildcard {
+
+    /**
+     * Returns the type as written.
+     *
+     * @return the type
+     */
+    TypeMirror use();
+
+    /**
+     * Returns the compiler's utilities for elements.
+     *
+     * @return the utilities
+     */
+    Elements elements();
+
+    @Override
+    default List<Values> annotations() {
+      return Compile.annotations(use(), elements());
+    }
+  }
+
+  /**
+   * A declared type where it is used, as the compiler reads it.
    *
    * @param use      the type as written
    * @param elements the compiler's utilities for elements
    */
-  record OfUse(@NonNull TypeMirror use, @NonNull Elements elements) implements Compile, Use {
+  record OfDeclared(@NonNull DeclaredType use, @NonNull Elements elements) implements OfUse, Use.Declared {
 
     @Override
     public String qualified() {
-      return use instanceof DeclaredType declared
-          ? ((TypeElement) declared.asElement()).getQualifiedName().toString()
-          : use.toString();
+      return ((TypeElement) use.asElement()).getQualifiedName().toString();
     }
 
     @Override
-    public Optional<Type> type() {
-      return use instanceof DeclaredType declared
-          ? Optional.of(Compile.type((TypeElement) declared.asElement(), elements))
-          : Optional.empty();
-    }
-
-    @Override
-    public List<Values> annotations() {
-      return Compile.annotations(use, elements);
+    public Type type() {
+      return Compile.type((TypeElement) use.asElement(), elements);
     }
 
     @Override
     public List<Use> arguments() {
-      return use instanceof DeclaredType declared
-          ? declared.getTypeArguments().stream().<Use>map(each -> new OfUse(each, elements)).toList()
-          : List.of();
+      return use.getTypeArguments().stream().map(each -> Compile.use(each, elements)).toList();
+    }
+  }
+
+  /**
+   * A type variable where it is used, as the compiler reads it.
+   *
+   * @param use      the variable as written
+   * @param elements the compiler's utilities for elements
+   */
+  record OfVariableUse(@NonNull TypeVariable use, @NonNull Elements elements) implements OfUse, Use.Variable {
+
+    @Override
+    public String qualified() {
+      return use.asElement().getSimpleName().toString();
     }
 
     @Override
-    public Optional<Variable> variable() {
-      return use instanceof TypeVariable variable && variable.asElement() instanceof TypeParameterElement parameter
-          && parameter.getGenericElement() instanceof TypeElement
-              ? Optional.of(new OfVariable(parameter, elements))
-              : Optional.empty();
+    public cat.tabbie.sdk.code.Variable variable() {
+      return new OfVariable((TypeParameterElement) use.asElement(), elements);
+    }
+  }
+
+  /**
+   * A primitive, or {@code void}, where it is used, as the compiler reads it.
+   *
+   * @param use      the type as written
+   * @param elements the compiler's utilities for elements
+   */
+  record OfPrimitive(@NonNull TypeMirror use, @NonNull Elements elements) implements OfUse, Use.Primitive {
+
+    @Override
+    public String qualified() {
+      return use.getKind().name().toLowerCase(Locale.ROOT);
+    }
+  }
+
+  /**
+   * An array where it is used, as the compiler reads it.
+   *
+   * @param use      the array as written
+   * @param elements the compiler's utilities for elements
+   */
+  record OfArray(@NonNull ArrayType use, @NonNull Elements elements) implements OfUse, Use.Array {
+
+    @Override
+    public String qualified() {
+      return String.format("%s[]", component().qualified());
+    }
+
+    @Override
+    public Use component() {
+      return Compile.use(use.getComponentType(), elements);
+    }
+  }
+
+  /**
+   * A wildcard type argument, as the compiler reads it.
+   *
+   * @param use      the wildcard as written
+   * @param elements the compiler's utilities for elements
+   */
+  record OfWildcard(@NonNull WildcardType use, @NonNull Elements elements) implements OfUse, Use.Wildcard {
+
+    @Override
+    public String qualified() {
+      if (use.getExtendsBound() != null) {
+        return String.format("? extends %s", Compile.use(use.getExtendsBound(), elements).qualified());
+      }
+      return use.getSuperBound() != null
+          ? String.format("? super %s", Compile.use(use.getSuperBound(), elements).qualified())
+          : "?";
     }
   }
 
@@ -522,8 +618,15 @@ sealed interface Compile permits Compile.OfType, Compile.OfMethod, Compile.OfCon
     }
 
     @Override
-    public Type declaring() {
-      return Compile.type((TypeElement) element.getGenericElement(), elements);
+    public Element declaring() {
+      return switch (element.getGenericElement()) {
+        case TypeElement type -> Compile.type(type, elements);
+        case ExecutableElement executable when executable.getKind() == ElementKind.CONSTRUCTOR ->
+            new OfConstructor(executable, elements);
+        case ExecutableElement executable -> new OfMethod(executable, elements);
+        default -> throw new IllegalStateException(String.format("%s is declared by %s, which declares no variables.",
+            element.getSimpleName(), element.getGenericElement()));
+      };
     }
 
     @Override
