@@ -53,7 +53,7 @@ public sealed interface Reason {
   }
 
   /**
-   * A moment said no: a hook or a guard refusing what was asked, or dialogue
+   * A moment said no: its {@code before} refusing what was asked, or dialogue
    * nobody could answer. Its message is the sentence the user sees.
    *
    * @param message the reason, as a sentence

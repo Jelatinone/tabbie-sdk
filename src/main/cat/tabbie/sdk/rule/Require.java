@@ -26,15 +26,17 @@ import lombok.NonNull;
  * On a record's component, it names the one type giving what the component
  * takes. What that is, is for the kind of type it is written on to say, by
  * rules of its own: a {@link Rule rule} takes a {@link Relation} of every
- * fact the rule named gave, and narrows it itself. A component asking for a
- * {@link Moment} names nothing, since nothing gives it.
+ * fact the rule named gave, and narrows it itself. A component asking for an
+ * {@link Event} names nothing, since nothing gives it.
  *
  * <p>
- * On a type, it says where the type applies, and hands nothing over: only
- * where each one named ran and didn't refuse, so one mistake is refused once,
- * by what it breaks first, and also where an element inherits a fact from one
- * of them. So a rule with nothing to judge without another's fact names that
- * one on itself too.
+ * On a type, it names what the type comes after, of its own kind, as
+ * {@link Requirable} says, and hands nothing over. A rule runs only where each
+ * one named ran and didn't refuse, so one mistake is refused once, by what it
+ * breaks first, and also where an element inherits a fact from one of them;
+ * so a rule with nothing to judge without another's fact names that one on
+ * itself too. A moment happens after each one named, which happens when it
+ * does.
  *
  * <p>
  * It means the same wherever it is written, and nothing needs itself through
@@ -43,15 +45,15 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.TYPE, ElementType.RECORD_COMPONENT})
-@Ruled({Require.NamesOneSource.class, Require.WithoutCycle.class})
+@Ruled({Require.SameKind.class, Require.NamesOneSource.class, Require.WithoutCycle.class})
 public @interface Require {
 
   /**
    * Returns what is needed: on a component, the one giving what it takes.
    *
-   * @return the rules
+   * @return the types, each a rule, a moment or a document
    */
-  Class<? extends Rule<?>>[] value();
+  Class<? extends Requirable>[] value();
 
   /**
    * What one component takes, and from which type.
@@ -126,6 +128,34 @@ public @interface Require {
      */
     public List<Type> all() {
       return Stream.concat(first.stream(), taken.stream().map(Taken::from)).distinct().toList();
+    }
+  }
+
+  /**
+   * On a type, it names types of the type's own kind, as
+   * {@link Requirable#kinds(Type)} says: a rule names rules, and a moment
+   * moments.
+   */
+  record SameKind() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      if (!(element instanceof Type type) || !type.has(Require.class)) {
+        return Optional.empty();
+      }
+      List<Class<? extends Requirable>> kinds = Requirable.kinds(type);
+      if (kinds.isEmpty()) {
+        return Optional.of(Reason.Declaration.of(SameKind.class, type.display(),
+            "%s carries @Require, but isn't a %s, so nothing comes after what it names.",
+            Requirable.shown(Requirable.KINDS))
+            .withFix(new Fix.Help("Remove @Require, or name what it takes on its components.")));
+      }
+      return Required.named(type)
+          .filter(named -> Requirable.kinds(named).stream().noneMatch(kinds::contains))
+          .findFirst()
+          .map(named -> Reason.Declaration.of(SameKind.class, type.display(),
+              "%s is a %s, but requires %s, which isn't.", Requirable.shown(kinds), named.display())
+              .withFix(new Fix.Help(String.format("Require only a %s.", Requirable.shown(kinds)))));
     }
   }
 

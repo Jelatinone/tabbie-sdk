@@ -11,10 +11,12 @@ import cat.tabbie.sdk.code.Method;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
+import cat.tabbie.sdk.moment.Moment;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
 import cat.tabbie.sdk.rule.Relation;
+import cat.tabbie.sdk.rule.Requirable;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -46,18 +48,26 @@ import lombok.NonNull;
  * the outermost registered type around it. A place says where it is kept:
  * {@link Home @Home}, {@link Coat @Coat} or {@link Bed @Bed}. Without one it is
  * kept where it is declared: in a distribution, on the Coat; in a
- * {@link Patch patch}, on each one the Cat holds.
+ * {@link Patch patch}, on each one the Cat holds. One with no registered type
+ * around it, such as {@link Agreement}, is only for extending, and isn't kept.
  *
  * <p>
- * A moment takes the document itself as an argument, and core gives it: what it
- * reads includes what the moment has put, and what it puts is kept only when
- * the whole moment succeeds. In a patch, it is that of the patch in use.
+ * Marked {@link Parameter @Parameter}, it is a value users set: it is kept with
+ * the parameters of the type around it, under the parameter's key, and says
+ * no place. Extending {@link cat.tabbie.sdk.moment.Moment Moment} too, it acts
+ * when users change it.
+ *
+ * <p>
+ * A moment asks for the document with a method without a body, and core gives
+ * it: what it reads includes what the moment has put, and what it puts is kept
+ * only when the whole moment succeeds. In a patch, it is that of the patch in
+ * use.
  *
  * @param <Value> what it holds
  */
 @Ruled({Document.IsInterface.class, Document.NamesItsValue.class, Document.HasDefault.class,
-    Document.Retains.class, Document.HasKey.class, Document.KeptOnce.class})
-public interface Document<Value> {
+    Document.Retains.class, Document.KeptOnce.class, Require.SameKind.class, Document.OrdersAsMoment.class})
+public interface Document<Value> extends Requirable {
 
   /**
    * Returns what is kept. The body a document gives it is what it holds until
@@ -133,17 +143,23 @@ public interface Document<Value> {
     }
 
     /**
-     * Works out what a type keeps, and where. A document is kept where its
-     * place says. Otherwise what a type keeps is kept on each one a Cat holds
+     * Works out what a type keeps, and where. A parameter's document is kept
+     * with the type around it, and one with no registered type around it is
+     * only for extending, so it isn't kept. A document is kept where its place
+     * says. Otherwise what a type keeps is kept on each one a Cat holds
      * of a patch when it, or the type whose parameters a redefinition shares,
      * is that patch, is declared in it, or is a shape one per patch; and on
      * the Cat's own Coat when not.
      *
      * @param type the type
-     * @return what it keeps, or empty when it keeps nothing
+     * @return what it keeps, or empty when it keeps nothing, or is only for
+     *         extending
      */
     public static Optional<Retained> of(@NonNull Type type) {
-      if (!declared(type) && Parameter.Declared.declaredOn(type).isEmpty()) {
+      if (declared(type) && type.has(Parameter.class)) {
+        return type.outer().flatMap(Retained::of);
+      }
+      if (!declared(type) && Parameter.Declared.declaredOn(type).isEmpty() || declared(type) && key(type).isEmpty()) {
         return Optional.empty();
       }
       if (type.has(Home.class) || type.has(Bed.class) || type.has(Coat.class)) {
@@ -290,23 +306,6 @@ public interface Document<Value> {
   }
 
   /**
-   * A document has a key: a registered type is around it, or is it. A
-   * parameter is judged so by {@link Parameter.HasRegisteredOwner}.
-   *
-   * @param retained what each type keeps
-   */
-  @Require(Retains.class)
-  record HasKey(@Require(Retains.class) @NonNull Relation<Retained> retained) implements Rule.Compile.Check {
-
-    @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return retained.about(element)
-          .filter(each -> each.key().isEmpty())
-          .map(each -> Reason.Declaration.ownerless(HasKey.class, element.display()));
-    }
-  }
-
-  /**
    * No two types keep what they keep under one key, but a redefinition, which
    * shares that of the type it redefines: while a module compiles, no two of
    * its own, and once loaded, no two of any module's.
@@ -327,6 +326,23 @@ public interface Document<Value> {
               .map(other -> Reason.Declaration.of(KeptOnce.class, mine.about().display(),
                   "%1$s is kept under %2$s, and so is %3$s.", mine.key().orElseThrow(), other.about().display())
                   .withFix(new Fix.Help("Rename one, or register it by another identifier."))));
+    }
+  }
+
+  /**
+   * A document carrying {@link Require @Require} on itself is a moment too,
+   * since a document alone happens at no time to come after anything.
+   */
+  @Require(Require.SameKind.class)
+  record OrdersAsMoment() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element instanceof Type type && declared(type) && type.has(Require.class) && !type.is(Moment.class)
+          ? Optional.of(Reason.Declaration.of(OrdersAsMoment.class, type.display(),
+              "%s is a document carrying @Require, but no moment, so it happens at no time to come after anything.")
+              .withFix(new Fix.Help("Extend Moment too, or remove @Require.")))
+          : Optional.empty();
     }
   }
 

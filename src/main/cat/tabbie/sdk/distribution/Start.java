@@ -87,8 +87,8 @@ public @interface Start {
      *
      * @param execution what core runs
      * @param ready     a regular expression an output line contains a match of
-     *                  once the game is up, when the start's {@link After}
-     *                  hooks run
+     *                  once the game is up, when the {@code after} of
+     *                  each moment at the start runs
      * @param grace     how long core waits, once it asks the game to stop,
      *                  before it ends the process
      */

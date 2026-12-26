@@ -37,7 +37,7 @@ import lombok.NonNull;
  * refuse.
  *
  * <p>
- * A runtime rule may ask for a {@link Moment} too, such as a parameter about to
+ * A runtime rule may ask for an {@link Event} too, such as a parameter about to
  * change. It then runs not as the code is read, but each time that happens, and
  * refuses it or lets it.
  *
@@ -59,9 +59,9 @@ import lombok.NonNull;
  * @param <Follows> the kind of fact it gives, {@link Refused} for a check
  */
 @Ruled({Rule.IsRecord.class, Rule.OneKind.class, Rule.InheritingTakesNothing.class,
-    Rule.MomentOnlyJudged.class, Rule.CompileFirst.class, Rule.TakesWhatIsGiven.class,
+    Rule.EventOnlyJudged.class, Rule.CompileFirst.class, Rule.TakesWhatIsGiven.class,
     Require.WithoutCycle.class})
-public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Runtime {
+public sealed interface Rule<Follows extends Fact> extends Requirable permits Rule.Compile, Rule.Runtime {
 
   /**
    * Processes an element this rule runs at.
@@ -209,10 +209,10 @@ public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Ru
   }
 
   /**
-   * A rule asking for a {@link Moment} is a runtime check asking for that one:
-   * it runs each time the moment happens, so nothing could take a fact it gave.
+   * A rule asking for an {@link Event} is a runtime check asking for that one:
+   * it runs each time the event happens, so nothing could take a fact it gave.
    */
-  record MomentOnlyJudged() implements Compile.Check {
+  record EventOnlyJudged() implements Compile.Check {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
@@ -220,13 +220,13 @@ public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Ru
         return Optional.empty();
       }
       long asked = type.components().stream()
-          .filter(component -> component.type().type().filter(each -> each.is(Moment.class)).isPresent())
+          .filter(component -> component.type().type().filter(each -> each.is(Event.class)).isPresent())
           .count();
       return asked == 0 || asked == 1 && type.is(Runtime.Check.class)
           ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(MomentOnlyJudged.class, type.display(),
-              "%s asks for a moment, so it only judges that one, each time it happens.")
-              .withFix(new Fix.Help("Make it a Rule.Runtime.Check asking for one moment.")));
+          : Optional.of(Reason.Declaration.of(EventOnlyJudged.class, type.display(),
+              "%s asks for an event, so it only judges that one, each time it happens.")
+              .withFix(new Fix.Help("Make it a Rule.Runtime.Check asking for one event.")));
     }
   }
 
@@ -250,7 +250,7 @@ public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Ru
   }
 
   /**
-   * Each component of a rule, but a {@link Moment}, names the rule giving what
+   * Each component of a rule, but an {@link Event}, names the rule giving what
    * it takes, and takes a {@link Relation} of the fact that rule gives.
    */
   record TakesWhatIsGiven() implements Compile.Check {
@@ -259,7 +259,7 @@ public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Ru
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
       return element instanceof Type.Record type
           ? type.components().stream()
-              .filter(component -> component.type().type().filter(asked -> asked.is(Moment.class)).isEmpty())
+              .filter(component -> component.type().type().filter(asked -> asked.is(Event.class)).isEmpty())
               .flatMap(component -> judged(component).stream())
               .findFirst()
           : Optional.empty();
@@ -289,7 +289,7 @@ public sealed interface Rule<Follows extends Fact> permits Rule.Compile, Rule.Ru
       Optional<Type> given = source.argument(Compile.class)
           .or(() -> source.argument(Runtime.class))
           .flatMap(Use::type)
-          .filter(fact -> !fact.isExactly(Refused.class) && !fact.is(Moment.class));
+          .filter(fact -> !fact.isExactly(Refused.class) && !fact.is(Event.class));
       return given.isPresent() && given.equals(what.arguments().stream().findFirst().flatMap(Use::type))
           ? Optional.empty()
           : Optional.of(taken.get().mistaken(TakesWhatIsGiven.class, given.map(Type::display).orElse("no fact"))

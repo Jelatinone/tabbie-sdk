@@ -10,11 +10,14 @@ import java.lang.reflect.AccessFlag;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
@@ -47,9 +50,13 @@ import lombok.NonNull;
  * once the Cat is set, the method answers its value instead, from the patch,
  * then the Coat, then the default. In a file, the parameter is written under
  * its key before each run and read back on import; elsewhere it is kept on
- * the Coat, or on each one for a {@link Patch patch}'s. A
- * {@link cat.tabbie.sdk.moment.Change.After change method} names the parameter
- * it watches itself.
+ * the Coat, or on each one for a {@link Patch patch}'s.
+ *
+ * <p>
+ * On a {@link Document document} nested in such a type, the document is the
+ * parameter: it holds the value, its {@code get()}'s body gives the default,
+ * and it is kept with the type around it, under the key given, or else its
+ * simple name in kebab case.
  *
  * <p>
  * A parameter is a string, a number, a boolean or an enum, a record, or a
@@ -75,8 +82,9 @@ import lombok.NonNull;
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
-@Target({ ElementType.METHOD, ElementType.RECORD_COMPONENT })
-@Ruled({ Parameter.OnKeyedShapeOrRegistered.class, Parameter.FileKeepsKeys.class,
+@Target({ ElementType.METHOD, ElementType.RECORD_COMPONENT, ElementType.TYPE })
+@Ruled({ Parameter.OnDocument.class, Parameter.Unplaced.class,
+    Parameter.OnKeyedShapeOrRegistered.class, Parameter.FileKeepsKeys.class,
     Parameter.HasRegisteredOwner.class, Parameter.OverrideNotRestated.class, Parameter.HasDefault.class,
     Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.RecordMarksFields.class,
     Parameter.LoneFieldNamesNoKey.class, Parameter.KeysUnique.class, Command.RecordsUnique.class,
@@ -94,20 +102,22 @@ public @interface Parameter {
   /**
    * Returns the parameter's key: in a file, the key it is written under;
    * elsewhere, the name it is kept under. Left out, it is the method's name,
-   * or the record field's. A record's lone field is kept under the
-   * parameter's key, so it names none.
+   * the record field's, or a document's simple name in kebab case. A
+   * record's lone field is kept under the parameter's key, so it names none.
    *
    * @return the key, such as {@code max-players}, or empty for the name
    */
   String value() default "";
 
   /**
-   * A parameter as declared: the method or record field carrying
+   * A parameter as declared: the method, record field or document carrying
    * {@code @Parameter}, with its key and type.
    *
-   * @param about the method or field
-   * @param key   the key it names, its name when it names none
-   * @param type  its type, as written
+   * @param about the method, field or document
+   * @param key   the key it names, or else its name, a document's in kebab
+   *              case
+   * @param type  its type, as written: what a method returns, or what a
+   *              document holds
    */
   record Declared(@NonNull Element about, @NonNull String key, @NonNull Use type) implements Fact {
 
@@ -193,25 +203,57 @@ public @interface Parameter {
      * @return the parameter
      */
     public static Declared of(@NonNull Element about, @NonNull Use type, @NonNull Values written) {
-      return new Declared(about, written.string("value").orElse(about.name()), type);
+      return new Declared(about, written.string("value").filter(key -> !key.isEmpty()).orElse(about instanceof Type
+          ? about.name().replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase(Locale.ROOT)
+          : about.name()), type);
+    }
+
+    /**
+     * Reads the parameter a method or a document declares, in a type that
+     * isn't a record, whose fields are a record's own.
+     *
+     * @param element the method or document
+     * @return the parameter, or empty when it declares none
+     */
+    public static Optional<Declared> site(@NonNull Element element) {
+      if (element.parent().filter(Type.Record.class::isInstance).isPresent()) {
+        return Optional.empty();
+      }
+      return element.annotation(Parameter.class).flatMap(written -> switch (element) {
+        case Method method -> Optional.of(of(method, method.returns(), written));
+        case Type type when Document.declared(type) -> type.argument(Document.class)
+            .map(value -> of(type, value, written));
+        default -> Optional.empty();
+      });
+    }
+
+    /**
+     * Returns the type it is declared in: a method's, or the type a document
+     * is nested in.
+     *
+     * @return the type, or empty for a document nested in none
+     */
+    public Optional<Type> holder() {
+      return about.parent().filter(Type.class::isInstance).map(Type.class::cast);
     }
 
     /**
      * Reads the parameters a type declares itself: each of its methods
-     * carrying {@code @Parameter}. A record declares none, since a record's
-     * fields are its components.
+     * carrying {@code @Parameter}, then each document nested in it that does,
+     * by name, since a compiled class doesn't keep the order types are
+     * written in.
+     * A record declares none, since a record's fields are its components.
      *
      * @param type the type, as a reader sees it
-     * @return the parameters, by method name, empty when it declares none
+     * @return the parameters, by name, empty when it declares none
      */
     public static List<Declared> declaredOn(@NonNull Type type) {
       if (type instanceof Type.Record) {
         return List.of();
       }
-      return type.methods().stream()
-          .flatMap(method -> method.annotation(Parameter.class)
-              .map(written -> of(method, method.returns(), written))
-              .stream())
+      return Stream.concat(type.methods().stream(), type.nested().stream()
+          .sorted(Comparator.comparing(Type::name)))
+          .flatMap(each -> site(each).stream())
           .toList();
     }
 
@@ -237,16 +279,17 @@ public @interface Parameter {
      * field users set, when it returns a record. Core hands each to
      * {@link cat.tabbie.sdk.rule.Ordinance#judge} before it keeps the value.
      *
-     * @param method the method declaring it, or one overriding that
-     * @param before the old value
-     * @param after  the new value
+     * @param element the method or document declaring it, or a method
+     *                overriding that
+     * @param before  the old value
+     * @param after   the new value
      * @return the changes, its own first
      * @throws Violation with {@link Reason.Registry.Unreachable} when a field
      *                   can't be read
      */
-    public List<Change.Before<Object>> changes(@NonNull Method method, @NonNull Object before,
+    public List<Change.Before<Object>> changes(@NonNull Element element, @NonNull Object before,
         @NonNull Object after) {
-      List<Change.Before<Object>> changes = new ArrayList<>(List.of(new Change.Before<>(method, before, after)));
+      List<Change.Before<Object>> changes = new ArrayList<>(List.of(new Change.Before<>(element, before, after)));
       for (Component field : type.type().map(Declared::fields).orElse(List.of())) {
         try {
           java.lang.reflect.Method accessor = field.reflected().orElseThrow().getAccessor();
@@ -293,6 +336,38 @@ public @interface Parameter {
   }
 
   /**
+   * On a type, it sits on a document, which then is the parameter.
+   */
+  record OnDocument() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element instanceof Type type && type.has(Parameter.class) && !Document.declared(type)
+          ? Optional.of(Reason.Declaration.displaced(OnDocument.class, type.display(), "Parameter",
+              "a document, a default method, or a record's field"))
+          : Optional.empty();
+    }
+  }
+
+  /**
+   * A parameter's document says no place, since it is kept with the type
+   * around it.
+   */
+  @Require(OnDocument.class)
+  record Unplaced() implements Rule.Compile.Check {
+
+    @Override
+    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+      return element instanceof Type type && Document.declared(type)
+          ? Document.Placed.written(type).findFirst().map(place -> Reason.Declaration.of(Unplaced.class,
+              type.display(), "%s is a parameter, kept with the type around it, so it says no place, but has @%s.",
+              place.getSimpleName())
+              .withFix(new Fix.Help(String.format("Remove @%s.", place.getSimpleName()))))
+          : Optional.empty();
+    }
+  }
+
+  /**
    * A parameter sits on a shape whose file keeps keys, or on a registered
    * type.
    */
@@ -300,14 +375,11 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)
-          || type instanceof Type.Record) {
-        return Optional.empty();
-      }
-      return type.is(Shaped.File.class) || type.has(Registered.class)
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.displaced(OnKeyedShapeOrRegistered.class, method.display(), "Parameter",
-              "a shape whose file keeps keys, or a registered type"));
+      return Declared.site(element)
+          .filter(parameter -> parameter.holder().filter(type -> type.is(Shaped.File.class)
+              || type.has(Registered.class)).isEmpty())
+          .map(parameter -> Reason.Declaration.displaced(OnKeyedShapeOrRegistered.class, element.display(),
+              "Parameter", "a shape whose file keeps keys, or a registered type"));
     }
   }
 
@@ -320,29 +392,29 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)
-          || type instanceof Type.Record) {
+      Optional<Type> holder = Declared.site(element).flatMap(Declared::holder);
+      if (holder.isEmpty()) {
         return Optional.empty();
       }
+      Type type = holder.get();
       Optional<Type> form = Interpreted.of(type).map(Interpreted::as);
       if (!type.is(Shaped.File.class)
           || form.filter(each -> each.is(Properties.class)).isPresent()) {
         return Optional.empty();
       }
       return Optional.of(form
-          .map(reads -> Reason.Declaration.of(FileKeepsKeys.class, method.display(),
+          .map(reads -> Reason.Declaration.of(FileKeepsKeys.class, element.display(),
               "%s is a parameter, but its file's form, %s, keeps no keys.", reads.name())
               .withFix(new Fix.Help("Read the file as Properties.")))
-          .orElseGet(() -> Reason.Declaration.of(FileKeepsKeys.class, method.display(),
+          .orElseGet(() -> Reason.Declaration.of(FileKeepsKeys.class, element.display(),
               "%s is a parameter, but its file reads no form.")
               .withFix(new Fix.Help("Make its type a Shaped.File.Of<Properties>."))));
     }
   }
 
   /**
-   * A parameter is kept under a registered owner, as a document is by
-   * {@link Document.HasKey}. It is judged only where a parameter may sit, so
-   * one out of place is refused for that alone.
+   * A parameter is kept under a registered owner. It is judged only where a
+   * parameter may sit, so one out of place is refused for that alone.
    *
    * @param retained what each type declaring one keeps
    */
@@ -434,16 +506,12 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+      Optional<Declared> parameter = Declared.site(element);
+      if (parameter.isEmpty()) {
         return Optional.empty();
       }
-      if (type instanceof Type.Record) {
-        return Optional.empty();
-      }
-      boolean file = type.is(Shaped.File.class);
-      List<Map.Entry<String, Declared>> parts = List.copyOf(Declared.of(method, method.returns(),
-          method.annotation(Parameter.class).orElseThrow())
-          .parts(type.display(method)).entrySet());
+      boolean file = parameter.get().holder().filter(type -> type.is(Shaped.File.class)).isPresent();
+      List<Map.Entry<String, Declared>> parts = List.copyOf(parameter.get().parts(element.display()).entrySet());
       for (int index = 0; index < parts.size(); index++) {
         Use use = parts.get(index).getValue().type();
         if (!Declared.worded(use, file, index > 0)) {
@@ -465,15 +533,10 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
-      }
-      if (type instanceof Type.Record) {
-        return Optional.empty();
-      }
-      return method.returns().type()
+      return Declared.site(element)
+          .flatMap(parameter -> parameter.type().type())
           .filter(record -> record instanceof Type.Record && Declared.fields(record).isEmpty())
-          .map(record -> Reason.Declaration.of(RecordMarksFields.class, type.display(method),
+          .map(record -> Reason.Declaration.of(RecordMarksFields.class, element.display(),
               "%1$s is a %2$s, but none of %2$s's fields carries @Parameter, so users set nothing in it.",
               record.name())
               .withFix(new Fix.Help("Mark the fields users set with @Parameter.")));
@@ -489,13 +552,8 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
-      }
-      if (type instanceof Type.Record) {
-        return Optional.empty();
-      }
-      return method.returns().type()
+      return Declared.site(element)
+          .flatMap(parameter -> parameter.type().type())
           .filter(record -> record instanceof Type.Record && Declared.fields(record).size() == 1)
           .flatMap(record -> {
             Component lone = Declared.fields(record).getFirst();
@@ -521,13 +579,15 @@ public @interface Parameter {
 
     @Override
     public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)
-          || type instanceof Type.Record) {
+      Optional<Declared> site = Declared.site(element);
+      if (site.isEmpty() || site.get().holder().isEmpty()) {
         return Optional.empty();
       }
+      Type type = site.get().holder().get();
+      String name = site.get().name();
       Map<String, Declared> inherited = new LinkedHashMap<>();
       Declared.inheritedBy(type).forEach(parameter -> inherited.put(parameter.name(), parameter));
-      if (inherited.containsKey(method.name())) {
+      if (inherited.containsKey(name)) {
         return Optional.empty();
       }
       boolean file = type.is(Shaped.File.class);
@@ -548,14 +608,14 @@ public @interface Parameter {
         Map<String, List<String>> owning = file ? owners : new LinkedHashMap<>();
         Declared.fields(bundle.get()).forEach(field -> held(fields, owning, Declared.of(field, field.type(),
             field.annotation(Parameter.class).orElseThrow()).key(), field.name(), parameter.name()));
-        Optional<Reason.Declaration> shared = file || !parameter.name().equals(method.name())
+        Optional<Reason.Declaration> shared = file || !parameter.name().equals(name)
             ? Optional.empty()
-            : shared(bundle.get().display(), fields, owning, method.name());
+            : shared(bundle.get().display(), fields, owning, name);
         if (shared.isPresent()) {
           return shared;
         }
       }
-      return shared(type.display(), keys, owners, method.name());
+      return shared(type.display(), keys, owners, name);
     }
 
     /**
@@ -604,12 +664,7 @@ public @interface Parameter {
 
     @Override
     public Outcome<Declared> process(@NonNull Element element) {
-      if (!(element instanceof Method method) || method.parent().filter(Type.Record.class::isInstance).isPresent()) {
-        return Outcome.holds();
-      }
-      return method.annotation(Parameter.class)
-          .<Outcome<Declared>>map(written -> Outcome.of(Declared.of(method, method.returns(), written)))
-          .orElseGet(Outcome::holds);
+      return Declared.site(element).<Outcome<Declared>>map(Outcome::of).orElseGet(Outcome::holds);
     }
 
     @Override
@@ -634,12 +689,16 @@ public @interface Parameter {
     @Override
     public Outcome<Change.Before<Object>> process(@NonNull Element element) {
       Optional<Declared> found = declared.about(element);
-      if (found.isEmpty() || !(element instanceof Method method)
-          || !(method.declaring() instanceof Type.Interface type) || Patch.references(found.get().type())) {
+      Optional<Type> around = switch (element) {
+        case Method method when method.declaring() instanceof Type.Interface type -> Optional.of(type);
+        case Type.Interface document -> Optional.of(document);
+        default -> Optional.empty();
+      };
+      if (found.isEmpty() || around.isEmpty() || Patch.references(found.get().type())) {
         return Outcome.holds();
       }
       Declared parameter = found.get();
-      Class<?> loaded = type.reflected().orElseThrow();
+      Class<?> loaded = around.get().reflected().orElseThrow();
       Object defaults = Proxy.newProxyInstance(loaded.getClassLoader(), new Class<?>[] { loaded },
           (proxy, called, arguments) -> {
             if (called.isDefault()) {
@@ -650,11 +709,12 @@ public @interface Parameter {
           });
       Object value;
       try {
-        value = method.reflected().orElseThrow().invoke(defaults);
+        value = (element instanceof Method method ? method.reflected().orElseThrow() : loaded.getMethod("get"))
+            .invoke(defaults);
       } catch (ReflectiveOperationException | RuntimeException exception) {
-        throw new Violation(new Reason.Registry.Unreachable(method.display()), exception);
+        throw new Violation(new Reason.Registry.Unreachable(element.display()), exception);
       }
-      return value == null ? Outcome.holds() : Outcome.happens(parameter.changes(method, value, value));
+      return value == null ? Outcome.holds() : Outcome.happens(parameter.changes(element, value, value));
     }
   }
 

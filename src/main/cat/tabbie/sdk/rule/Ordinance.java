@@ -39,7 +39,7 @@ import lombok.experimental.FieldDefaults;
  * <p>
  * No rule asks another for anything. What a rule needs is complete before it
  * is interpreted, so nothing is worked out twice, and all there is to keep is
- * what the rules gave and refused. A rule asking for a {@link Moment} waits for
+ * what the rules gave and refused. A rule asking for an {@link Event} waits for
  * it to happen.
  */
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
@@ -147,22 +147,22 @@ public final class Ordinance {
    * An element outside what was read, such as a field of a record the SDK
    * declares, is judged by its own type's compile rules, interpreted for it.
    *
-   * @param moment what is happening
+   * @param event what is happening
    * @return the refusals, in the order the rules are interpreted, empty when
    *         none refuses
    */
-  public List<Refused> judge(@NonNull Moment moment) {
-    Element about = moment.about();
+  public List<Refused> judge(@NonNull Event event) {
+    Element about = event.about();
     if (!code.contains(about)) {
-      return compile(List.of(about.around().getFirst())).judge(moment);
+      return compile(List.of(about.around().getFirst())).judge(event);
     }
     List<Refused> judged = new ArrayList<>();
     for (Class<?> rule : named.keySet()) {
       boolean asks = Stream.of(rule.getRecordComponents())
-          .anyMatch(component -> moment(component) && component.getType().isInstance(moment));
+          .anyMatch(component -> event(component) && component.getType().isInstance(event));
       List<Refused> sofar = Stream.concat(refused.stream(), judged.stream()).toList();
       if (asks && interpretableAt(rule, about, sofar)
-          && processed((Rule<?>) build(rule, taken(rule, about, Optional.of(moment))), about)
+          && processed((Rule<?>) build(rule, taken(rule, about, Optional.of(event))), about)
               instanceof Outcome.Refuses<?>(Reason reason)) {
         judged.add(new Refused(about, rule, reason));
       }
@@ -172,16 +172,16 @@ public final class Ordinance {
 
   /**
    * Interprets the rules of one kind, each once, at every element it is
-   * {@link #interpretableAt interpretable at}, then judges each {@link Moment}
-   * they made happen. A rule asking for a moment is left for
-   * {@link #judge(Moment)}.
+   * {@link #interpretableAt interpretable at}, then judges each {@link Event}
+   * they made happen. A rule asking for an event is left for
+   * {@link #judge(Event)}.
    *
    * @param kind the kind, {@link Rule.Compile} or {@link Rule.Runtime}
    */
   private void interpret(Class<?> kind) {
-    List<Map.Entry<Element, Moment>> happening = new ArrayList<>();
+    List<Map.Entry<Element, Event>> happening = new ArrayList<>();
     named.forEach((rule, elements) -> {
-      if (!kind.isAssignableFrom(rule) || Stream.of(rule.getRecordComponents()).anyMatch(Ordinance::moment)) {
+      if (!kind.isAssignableFrom(rule) || Stream.of(rule.getRecordComponents()).anyMatch(Ordinance::event)) {
         return;
       }
       Map<Element, Fact> given = new LinkedHashMap<>();
@@ -193,8 +193,8 @@ public final class Ordinance {
           case Outcome.Holds<?> _ -> {
           }
           case Outcome.Gives<?>(Fact fact) -> given.put(element, fact);
-          case Outcome.Happens<?>(List<Moment> moments) -> moments.forEach(moment -> happening.add(
-              Map.entry(element, moment)));
+          case Outcome.Happens<?>(List<Event> events) -> events.forEach(event -> happening.add(
+              Map.entry(element, event)));
           case Outcome.Refuses<?>(Reason reason) -> refused.add(new Refused(element, rule, reason));
         }
       }
@@ -278,19 +278,19 @@ public final class Ordinance {
    *
    * @param type    the rule
    * @param element the element
-   * @param moment  what is happening, or empty as the code is read
+   * @param event   what is happening, or empty as the code is read
    * @return what each component takes, in order
    * @throws IllegalStateException when a component names no rule and nothing
    *                               is happening, which
    *                               {@link Rule.TakesWhatIsGiven} refuses while
    *                               the SDK compiles
    */
-  private List<Object> taken(Class<?> type, Element element, Optional<Moment> moment) {
+  private List<Object> taken(Class<?> type, Element element, Optional<Event> event) {
     List<Object> values = new ArrayList<>();
     for (Component component : ((Type.Record) requires(type).about()).components()) {
       values.add(Require.Taken.by(component)
           .<Object>map(taken -> relation(load(taken.from())))
-          .or(() -> moment)
+          .or(() -> event)
           .orElseThrow(() -> new IllegalStateException(String.format(
               "%s names no rule giving it, with @Require.", component.display()))));
     }
@@ -308,13 +308,13 @@ public final class Ordinance {
   }
 
   /**
-   * Whether a component asks for a {@link Moment}, which no rule gives.
+   * Whether a component asks for an {@link Event}, which no rule gives.
    *
    * @param component the component
    * @return true when it does
    */
-  private static boolean moment(RecordComponent component) {
-    return Moment.class.isAssignableFrom(component.getType());
+  private static boolean event(RecordComponent component) {
+    return Event.class.isAssignableFrom(component.getType());
   }
 
   /**

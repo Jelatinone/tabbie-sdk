@@ -41,11 +41,11 @@ public sealed interface Outcome<Follows extends Fact>
    * Makes things happen as the code is read, each judged where it happens.
    *
    * @param <Follows> the kind of fact the rule gives
-   * @param moments   what happens, in the order it is judged
+   * @param events    what happens, in the order it is judged
    * @return the outcome
    */
-  static <Follows extends Fact> Outcome<Follows> happens(@NonNull List<? extends Moment> moments) {
-    return new Happens<>(List.copyOf(moments));
+  static <Follows extends Fact> Outcome<Follows> happens(@NonNull List<? extends Event> events) {
+    return new Happens<>(List.copyOf(events));
   }
 
   /**
@@ -84,15 +84,15 @@ public sealed interface Outcome<Follows extends Fact>
    * no rule takes them.
    *
    * @param <Follows> the kind of fact the rule gives
-   * @param moments   what happens, in the order it is judged
+   * @param events    what happens, in the order it is judged
    */
-  record Happens<Follows extends Fact>(@NonNull List<Moment> moments) implements Outcome<Follows> {
+  record Happens<Follows extends Fact>(@NonNull List<Event> events) implements Outcome<Follows> {
 
     /**
      * Copies what happens.
      */
     public Happens {
-      moments = List.copyOf(moments);
+      events = List.copyOf(events);
     }
   }
 

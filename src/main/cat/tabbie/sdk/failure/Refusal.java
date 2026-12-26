@@ -49,14 +49,16 @@ public final class Refusal extends IOException {
   }
 
   /**
-   * Refuses work from a moment, with the sentence the user sees, as a hook
-   * or a guard says no.
+   * Refuses work from a moment, with the sentence the user sees, as a moment's
+   * {@code before} says no.
    *
-   * @param message the reason, as a sentence
+   * @param message   the reason, as a sentence, or a template
+   *                  {@link String#format} fills
+   * @param arguments what fills the template, in order
    * @return the refusal, with {@link Reason.Declined}
    */
-  public static Refusal of(@NonNull String message) {
-    return new Refusal(new Reason.Declined(message));
+  public static Refusal of(@NonNull String message, @NonNull Object... arguments) {
+    return new Refusal(new Reason.Declined(String.format(message, arguments)));
   }
 
   /**
