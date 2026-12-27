@@ -175,25 +175,25 @@ public @interface Require {
   record SameKind() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type) || !type.has(Require.class)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       List<Class<? extends Requirable>> kinds = Requirable.kinds(type).stream()
           .filter(Requirable.ORDERED::contains)
           .toList();
       if (kinds.isEmpty()) {
-        return Optional.of(Reason.Declaration.of(SameKind.class, type.display(),
+        return Outcome.refused(Reason.Declaration.of(SameKind.class, type.display(),
             "%s carries @Require, but isn't a %s, so nothing comes after what it names.",
             Requirable.shown(Requirable.ORDERED))
             .withFix(new Fix.Help("Remove @Require, or name what it takes on its components or needs.")));
       }
-      return Required.named(type)
+      return Outcome.Verdict.of(Required.named(type)
           .filter(named -> Requirable.kinds(named).stream().noneMatch(kinds::contains))
           .findFirst()
           .map(named -> Reason.Declaration.of(SameKind.class, type.display(),
               "%s is a %s, but requires %s, which isn't.", Requirable.shown(kinds), named.display())
-              .withFix(new Fix.Help(String.format("Require only a %s.", Requirable.shown(kinds)))));
+              .withFix(new Fix.Help(String.format("Require only a %s.", Requirable.shown(kinds))))));
     }
   }
 
@@ -203,13 +203,13 @@ public @interface Require {
   record NamesOneSource() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return (element instanceof Component || element instanceof Method)
           && Required.named(element).count() > 1
-          ? Optional.of(Reason.Declaration.of(NamesOneSource.class, element.display(),
+          ? Outcome.refused(Reason.Declaration.of(NamesOneSource.class, element.display(),
               "%s takes what one type gives, but names several.")
               .withFix(new Fix.Help("Name the one giving it.")))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 
@@ -222,15 +222,15 @@ public @interface Require {
   record OnNeed() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Method method) || !method.has(Require.class)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Type type = method.declaring();
       boolean acting = type.is(Moment.class) || type.is(At.class);
       return acting && method.modifiers().contains(Modifier.ABSTRACT) && method.arguments().isEmpty()
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.displaced(OnNeed.class, type.display(method), "Require",
+          ? Outcome.holds()
+          : Outcome.refused(Reason.Declaration.displaced(OnNeed.class, type.display(method), "Require",
               "a moment's or an At's method without a body, taking nothing"));
     }
   }
@@ -248,22 +248,22 @@ public @interface Require {
   record HandedOver() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Method method)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Optional<Type> named = Required.named(method).findFirst();
       if (named.isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Type source = named.get();
       Optional<String> gives = gives(source, method.returns());
       if (gives.isPresent()) {
-        return Optional.of(Reason.Declaration.of(HandedOver.class, method.declaring().display(method),
+        return Outcome.refused(Reason.Declaration.of(HandedOver.class, method.declaring().display(method),
             "%s returns %s, but %s gives %s.", method.returns().display(), source.display(), gives.get())
             .withFix(new Fix.Help(String.format("Return %s.", gives.get()))));
       }
-      return source.is(Rule.class) ? Optional.empty() : reached(method, source);
+      return source.is(Rule.class) ? Outcome.holds() : Outcome.Verdict.of(reached(method, source));
     }
 
     /**
@@ -338,13 +338,13 @@ public @interface Require {
   record WithoutCycle() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type
-          ? cycle(type, type, List.of(type.display()), new HashSet<>())
+          ? Outcome.Verdict.of(cycle(type, type, List.of(type.display()), new HashSet<>())
               .map(path -> Reason.Declaration.of(WithoutCycle.class, type.display(),
                   "%s requires itself through @Require: %s.", path)
-                  .withFix(new Fix.Help("Remove one of the requirements.")))
-          : Optional.empty();
+                  .withFix(new Fix.Help("Remove one of the requirements."))))
+          : Outcome.holds();
     }
 
     /**

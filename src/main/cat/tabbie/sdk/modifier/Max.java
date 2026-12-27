@@ -6,7 +6,6 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.List;
-import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Method;
@@ -16,6 +15,7 @@ import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.moment.Change;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -81,12 +81,12 @@ public @interface Max {
       implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return bounds.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(bounds.about(element)
           .filter(bound -> change.after() instanceof Number number && number.doubleValue() > bound.most())
           .map(bound -> Reason.Declaration.of(AtMost.class, element.display(), "%s is at most %s, not %s.",
               bound.most(), change.after())
-              .withFix(new Fix.Help(String.format("Give it %d or less.", bound.most()))));
+              .withFix(new Fix.Help(String.format("Give it %d or less.", bound.most())))));
     }
   }
 }

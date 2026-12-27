@@ -67,12 +67,12 @@ public @interface Ruled {
   record NamesSomething() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return element.annotation(Ruled.class)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(element.annotation(Ruled.class)
           .filter(ruled -> ruled.types("value").isEmpty())
           .map(ruled -> Reason.Declaration.of(NamesSomething.class, element.display(),
               "%s carries @Ruled, but names no rule.")
-              .withFix(new Fix.Help("Name its rules, or remove @Ruled.")));
+              .withFix(new Fix.Help("Name its rules, or remove @Ruled."))));
     }
   }
 
@@ -84,17 +84,17 @@ public @interface Ruled {
   record VariableNamesNothing() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type
-          ? type.variables().stream()
+          ? Outcome.Verdict.of(type.variables().stream()
               .filter(variable -> variable.annotation(Ruled.class)
                   .filter(ruled -> !ruled.types("value").isEmpty())
                   .isPresent())
               .findFirst()
               .map(variable -> Reason.Declaration.of(VariableNamesNothing.class, variable.display(),
                   "%s names rules with @Ruled, but a type variable names none: what is given brings its own.")
-                  .withFix(new Fix.Help(String.format("Name them on %s instead.", type.display()))))
-          : Optional.empty();
+                  .withFix(new Fix.Help(String.format("Name them on %s instead.", type.display())))))
+          : Outcome.holds();
     }
   }
 
@@ -107,9 +107,9 @@ public @interface Ruled {
   record NamesRequired() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Set<Type> rules = new LinkedHashSet<>();
       named(type, rules, new LinkedHashSet<>());
@@ -118,12 +118,12 @@ public @interface Ruled {
             .filter(required -> !rules.contains(required))
             .findFirst();
         if (missing.isPresent()) {
-          return Optional.of(Reason.Declaration.of(NamesRequired.class, type.display(),
+          return Outcome.refused(Reason.Declaration.of(NamesRequired.class, type.display(),
               "%s names %s, which requires %s, but doesn't name it.", rule.display(), missing.get().display())
               .withFix(new Fix.Help(String.format("Name %s too.", missing.get().display()))));
         }
       }
-      return Optional.empty();
+      return Outcome.holds();
     }
 
     /**

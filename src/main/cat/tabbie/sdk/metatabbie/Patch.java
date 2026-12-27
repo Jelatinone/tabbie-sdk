@@ -1,13 +1,14 @@
 package cat.tabbie.sdk.metatabbie;
 
 import java.util.List;
-import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
 import lombok.NonNull;
@@ -94,13 +95,13 @@ public interface Patch {
   record IsInterface() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       return (type instanceof Type.Interface || type instanceof Type.Annotation)
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(IsInterface.class, type.display(),
+          ? Outcome.holds()
+          : Outcome.refused(Reason.Declaration.of(IsInterface.class, type.display(),
               "%s is a patch, so it is an interface, never instantiated.")
               .withFix(new Fix.Help("Make it an interface.")));
     }

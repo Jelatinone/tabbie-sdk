@@ -20,6 +20,8 @@ import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Parameter;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -58,13 +60,13 @@ public @interface Command {
   record OnBundle() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       return type instanceof Type.Record
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.displaced(OnBundle.class, type.display(method), "Command",
+          ? Outcome.holds()
+          : Outcome.refused(Reason.Declaration.displaced(OnBundle.class, type.display(method), "Command",
               "a bundle, the record a parameter returns"));
     }
   }
@@ -76,13 +78,13 @@ public @interface Command {
   record PublicReturningBundle() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       return method.modifiers().contains(Modifier.PUBLIC) && method.returns().qualified().equals(type.qualified())
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.unfit(PublicReturningBundle.class, type.display(method),
+          ? Outcome.holds()
+          : Outcome.refused(Reason.Declaration.unfit(PublicReturningBundle.class, type.display(method),
               "Command", String.format("is public and returns the %s it replaces", type.name())));
     }
   }
@@ -96,9 +98,9 @@ public @interface Command {
   record ArgumentsAreWords() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       List<Use> arguments = method.arguments();
       for (int index = 0; index < arguments.size(); index++) {
@@ -110,11 +112,11 @@ public @interface Command {
         if (word.filter(each -> Parameter.Declared.worded(each, true, true)
             && !(each instanceof Use.Declared declared && declared.type() instanceof Type.Record))
             .isEmpty()) {
-          return Optional.of(Reason.Declaration.unkeepable(ArgumentsAreWords.class, String.format(
+          return Outcome.refused(Reason.Declaration.unkeepable(ArgumentsAreWords.class, String.format(
               "%s.%s's argument %d", type.display(), method.name(), index + 1), argument.named()));
         }
       }
-      return Optional.empty();
+      return Outcome.holds();
     }
   }
 
@@ -128,15 +130,15 @@ public @interface Command {
   record RecordsUnique() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)
           || type instanceof Type.Record) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Map<String, Parameter.Declared> inherited = new LinkedHashMap<>();
       Parameter.Declared.inheritedBy(type).forEach(parameter -> inherited.put(parameter.name(), parameter));
       if (inherited.containsKey(method.name())) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Map<String, List<String>> bundles = new LinkedHashMap<>();
       Stream.concat(inherited.values().stream(), Parameter.Declared.declaredOn(type).stream()
@@ -146,14 +148,14 @@ public @interface Command {
               .isPresent())
           .forEach(parameter -> bundles.computeIfAbsent(parameter.type().qualified(), _ -> new ArrayList<>())
               .add(parameter.name()));
-      return bundles.entrySet().stream()
+      return Outcome.Verdict.of(bundles.entrySet().stream()
           .filter(entry -> entry.getValue().size() > 1 && entry.getValue().get(1).equals(method.name()))
           .findFirst()
           .map(entry -> Reason.Declaration.of(RecordsUnique.class, type.display(), """
               %1$s declares two parameters of %2$s, %3$s and %4$s, so a command on %2$s couldn't tell which it \
               changes.""", entry.getKey().substring(entry.getKey().lastIndexOf('.') + 1), entry.getValue().get(0),
               entry.getValue().get(1))
-              .withFix(new Fix.Help("Give each its own record type.")));
+              .withFix(new Fix.Help("Give each its own record type."))));
     }
   }
 }

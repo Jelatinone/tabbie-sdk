@@ -3,7 +3,6 @@ package cat.tabbie.sdk.distribution;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -16,6 +15,7 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -129,13 +129,13 @@ public interface Distribution {
   record IsInterface() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       return (type instanceof Type.Interface || type instanceof Type.Annotation)
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(IsInterface.class, type.display(),
+          ? Outcome.holds()
+          : Outcome.refused(Reason.Declaration.of(IsInterface.class, type.display(),
               "%s is a distribution, so it is an interface, never instantiated.")
               .withFix(new Fix.Help("Make it an interface.")));
     }

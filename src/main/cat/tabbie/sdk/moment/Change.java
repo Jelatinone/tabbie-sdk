@@ -13,6 +13,8 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Document;
 import cat.tabbie.sdk.rule.Event;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -154,18 +156,18 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
       implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Moment.Taking> taking = moments.about(element).filter(each -> each.takes(Change.class));
       if (taking.isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Type type = taking.get().about();
       Optional<Use> changed = taking.get().call().arguments().stream().findFirst();
       Optional<Use> value = type.argument(Document.class);
       if (value.isPresent()) {
         return changed.filter(each -> each.sameAs(value.get())).isPresent()
-            ? Optional.empty()
-            : Optional.of(Reason.Declaration.of(OfItself.class, type.display(),
+            ? Outcome.holds()
+            : Outcome.refused(Reason.Declaration.of(OfItself.class, type.display(),
                 "%s is a document of %s, but is at a change of %s.", value.get().display(),
                 changed.map(Use::display).orElse("nothing"))
                 .withFix(new Fix.Help(String.format("Extend Moment<Change<%s>>.", value.get().display()))));
@@ -175,8 +177,8 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
           .map(Use.Declared::type)
           .filter(each -> type.is(each) && (each.is(Shaped.Kind.class) || each.is(Distribution.class)))
           .isPresent()
-              ? Optional.empty()
-              : Optional.of(Reason.Declaration.of(OfItself.class, type.display(),
+              ? Outcome.holds()
+              : Outcome.refused(Reason.Declaration.of(OfItself.class, type.display(),
                   "%s is at a change of %s, but isn't that document, shape or distribution.",
                   changed.map(Use::display).orElse("nothing"))
                   .withFix(new Fix.Help("Extend what changes, and take its change.")));
@@ -192,11 +194,11 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
   record NothingAt(@Require(At.Takes.class) @NonNull Relation<Moment.Taking> ats) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return ats.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(ats.about(element)
           .map(taking -> Reason.Declaration.of(NothingAt.class, taking.about().display(),
               "%s is at a change, but core puts the new value, so nothing is at a change.")
-              .withFix(new Fix.Help("Make it a Moment, acting before or after the change.")));
+              .withFix(new Fix.Help("Make it a Moment, acting before or after the change."))));
     }
   }
 }

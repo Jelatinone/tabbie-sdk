@@ -1,6 +1,7 @@
 package cat.tabbie.sdk.rule;
 
 import java.util.List;
+import java.util.Optional;
 
 import cat.tabbie.sdk.failure.Reason;
 import lombok.NonNull;
@@ -9,20 +10,20 @@ import lombok.NonNull;
  * What follows from an element a rule processed: nothing, a fact other rules
  * may take, something happening, or a refusal saying what is wrong and how to
  * put it right. A rule gives one fact at an element at most, so a
- * {@link Relation} holds one at each.
+ * {@link Relation} holds one at each. Nothing and a refusal are the two
+ * {@link Verdict verdicts}, all a check gives.
  *
  * @param <Follows> the kind of fact the rule gives
  */
-public sealed interface Outcome<Follows extends Fact>
-    permits Outcome.Holds, Outcome.Gives, Outcome.Happens, Outcome.Refuses {
+public sealed interface Outcome<Follows extends Fact> permits Outcome.Verdict, Outcome.Gives, Outcome.Happens {
 
   /**
    * Holds, giving nothing.
    *
    * @param <Follows> the kind of fact the rule gives
-   * @return the outcome
+   * @return the verdict
    */
-  static <Follows extends Fact> Outcome<Follows> holds() {
+  static <Follows extends Fact> Verdict<Follows> holds() {
     return new Holds<>();
   }
 
@@ -53,10 +54,30 @@ public sealed interface Outcome<Follows extends Fact>
    *
    * @param <Follows> the kind of fact the rule gives
    * @param reason    why
-   * @return the outcome
+   * @return the verdict
    */
-  static <Follows extends Fact> Outcome<Follows> refused(@NonNull Reason reason) {
+  static <Follows extends Fact> Verdict<Follows> refused(@NonNull Reason reason) {
     return new Refuses<>(reason);
+  }
+
+  /**
+   * A judgement of an element: it holds, or it is refused. A check gives
+   * nothing else.
+   *
+   * @param <Follows> the kind of fact the rule gives
+   */
+  sealed interface Verdict<Follows extends Fact> extends Outcome<Follows> permits Holds, Refuses {
+
+    /**
+     * Refuses for a reason when there is one, and holds otherwise.
+     *
+     * @param <Follows> the kind of fact the rule gives
+     * @param refusal   why it is refused, or empty when it holds
+     * @return the verdict
+     */
+    static <Follows extends Fact> Verdict<Follows> of(@NonNull Optional<? extends Reason> refusal) {
+      return refusal.<Verdict<Follows>>map(Refuses::new).orElseGet(Holds::new);
+    }
   }
 
   /**
@@ -64,7 +85,7 @@ public sealed interface Outcome<Follows extends Fact>
    *
    * @param <Follows> the kind of fact the rule gives
    */
-  record Holds<Follows extends Fact>() implements Outcome<Follows> {
+  record Holds<Follows extends Fact>() implements Verdict<Follows> {
   }
 
   /**
@@ -102,6 +123,6 @@ public sealed interface Outcome<Follows extends Fact>
    * @param <Follows> the kind of fact the rule gives
    * @param reason    why, with how to put it right
    */
-  record Refuses<Follows extends Fact>(@NonNull Reason reason) implements Outcome<Follows> {
+  record Refuses<Follows extends Fact>(@NonNull Reason reason) implements Verdict<Follows> {
   }
 }

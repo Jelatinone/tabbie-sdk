@@ -1,7 +1,6 @@
 package cat.tabbie.sdk.moment;
 
 import java.io.IOException;
-import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Method;
@@ -11,6 +10,7 @@ import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Requirable;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -80,13 +80,13 @@ public interface At<@Ruled Called extends Call> extends Requirable {
   record Acts() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && Moment.kept(type)
           && type.lineage().stream().flatMap(each -> each.methods().stream()).noneMatch(Acts::acts)
-              ? Optional.of(Reason.Declaration.of(Acts.class, type.display(),
+              ? Outcome.refused(Reason.Declaration.of(Acts.class, type.display(),
                   "%s is at a call, but doesn't say what it does there: it has no at.")
                   .withFix(new Fix.Help("Override at.")))
-              : Optional.empty();
+              : Outcome.holds();
     }
 
     /**

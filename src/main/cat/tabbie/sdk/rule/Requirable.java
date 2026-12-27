@@ -1,7 +1,6 @@
 package cat.tabbie.sdk.rule;
 
 import java.util.List;
-import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
@@ -89,12 +88,12 @@ public interface Requirable {
   record OneOfItsKinds() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && !type.isExactly(Requirable.class) && kinds(type).isEmpty()
-          ? Optional.of(Reason.Declaration.of(OneOfItsKinds.class, type.display(),
+          ? Outcome.refused(Reason.Declaration.of(OneOfItsKinds.class, type.display(),
               "%s extends Requirable, but isn't a %s.", shown(KINDS))
               .withFix(new Fix.Help(String.format("Extend a %s instead.", shown(KINDS)))))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 }

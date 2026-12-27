@@ -34,6 +34,7 @@ import cat.tabbie.sdk.moment.Command;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -360,11 +361,11 @@ public @interface Parameter {
   record OnDocument() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && type.has(Parameter.class) && !Document.declared(type)
-          ? Optional.of(Reason.Declaration.displaced(OnDocument.class, type.display(), "Parameter",
+          ? Outcome.refused(Reason.Declaration.displaced(OnDocument.class, type.display(), "Parameter",
               "a document, a default method, or a record's field"))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 
@@ -376,13 +377,15 @@ public @interface Parameter {
   record Unplaced() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && Document.declared(type)
-          ? Document.Placed.written(type).findFirst().map(place -> Reason.Declaration.of(Unplaced.class,
-              type.display(), "%s is a parameter, kept with the type around it, so it says no place, but has @%s.",
-              place.getSimpleName())
-              .withFix(new Fix.Help(String.format("Remove @%s.", place.getSimpleName()))))
-          : Optional.empty();
+          ? Outcome.Verdict.of(Document.Placed.written(type)
+              .findFirst()
+              .map(place -> Reason.Declaration.of(Unplaced.class, type.display(),
+                  "%s is a parameter, kept with the type around it, so it says no place, but has @%s.",
+                  place.getSimpleName())
+                  .withFix(new Fix.Help(String.format("Remove @%s.", place.getSimpleName())))))
+          : Outcome.holds();
     }
   }
 
@@ -393,12 +396,12 @@ public @interface Parameter {
   record OnKeyedShapeOrRegistered() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return Declared.site(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(Declared.site(element)
           .filter(parameter -> parameter.holder().filter(type -> type.is(Shaped.File.class)
               || type.has(Registered.class)).isEmpty())
           .map(parameter -> Reason.Declaration.displaced(OnKeyedShapeOrRegistered.class, element.display(),
-              "Parameter", "a shape whose file keeps keys, or a registered type"));
+              "Parameter", "a shape whose file keeps keys, or a registered type")));
     }
   }
 
@@ -410,18 +413,18 @@ public @interface Parameter {
   record FileKeepsKeys() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Type> holder = Declared.site(element).flatMap(Declared::holder);
       if (holder.isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Type type = holder.get();
       Optional<Type> form = Interpreted.of(type).map(Interpreted::as);
       if (!type.is(Shaped.File.class)
           || form.filter(each -> each.is(Properties.class)).isPresent()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return Optional.of(form
+      return Outcome.refused(form
           .map(reads -> Reason.Declaration.of(FileKeepsKeys.class, element.display(),
               "%s is a parameter, but its file's form, %s, keeps no keys.", reads.name())
               .withFix(new Fix.Help("Read the file as Properties.")))
@@ -442,10 +445,10 @@ public @interface Parameter {
       implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return retained.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(retained.about(element)
           .filter(each -> each.key().isEmpty())
-          .map(each -> Reason.Declaration.ownerless(HasRegisteredOwner.class, element.display()));
+          .map(each -> Reason.Declaration.ownerless(HasRegisteredOwner.class, element.display())));
     }
   }
 
@@ -457,20 +460,20 @@ public @interface Parameter {
   record OverrideNotRestated() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       if (type instanceof Type.Record) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return Declared.inheritedBy(type).stream()
+      return Outcome.Verdict.of(Declared.inheritedBy(type).stream()
           .filter(inherited -> inherited.name().equals(method.name()))
           .findFirst()
           .map(inherited -> Reason.Declaration.of(OverrideNotRestated.class, type.display(method),
               "%s overrides the parameter %s, so it takes its key and modifiers from there.",
               inherited.key())
-              .withFix(new Fix.Help("Remove @Parameter, and change only the default.")));
+              .withFix(new Fix.Help("Remove @Parameter, and change only the default."))));
     }
   }
 
@@ -482,16 +485,16 @@ public @interface Parameter {
   record HasDefault() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       return !(type instanceof Type.Record) && method.modifiers().contains(Modifier.ABSTRACT)
           && !Patch.references(method.returns())
-              ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(method),
+              ? Outcome.refused(Reason.Declaration.of(HasDefault.class, type.display(method),
                   "%s is a parameter with no default.")
                   .withFix(new Fix.Help("Make it a default method whose body returns the default.")))
-              : Optional.empty();
+              : Outcome.holds();
     }
   }
 
@@ -502,16 +505,16 @@ public @interface Parameter {
   record DefaultMethodTakingNothing() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       return !(type instanceof Type.Record) && !method.modifiers().contains(Modifier.ABSTRACT)
           && (!method.modifiers().contains(Modifier.DEFAULT) || !method.arguments().isEmpty())
-              ? Optional.of(Reason.Declaration.unfit(DefaultMethodTakingNothing.class, type.display(method),
+              ? Outcome.refused(Reason.Declaration.unfit(DefaultMethodTakingNothing.class, type.display(method),
                   "Parameter",
                   "is a default method of an interface that takes nothing, whose body gives the default"))
-              : Optional.empty();
+              : Outcome.holds();
     }
   }
 
@@ -524,10 +527,10 @@ public @interface Parameter {
       implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Declared> parameter = Declared.site(element);
       if (parameter.isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       boolean file = parameter.get().holder().filter(type -> type.is(Shaped.File.class)).isPresent();
       List<Map.Entry<String, Declared>> parts = List.copyOf(parameter.get().parts(element.display()).entrySet());
@@ -535,12 +538,12 @@ public @interface Parameter {
         Use use = parts.get(index).getValue().type();
         if (!Declared.worded(use, file, index > 0)) {
           String shown = use.named();
-          return Optional.of(file
+          return Outcome.refused(file
               ? Reason.Declaration.unkeepableInFile(TypeAllowed.class, parts.get(index).getKey(), shown)
               : Reason.Declaration.unkeepable(TypeAllowed.class, parts.get(index).getKey(), shown));
         }
       }
-      return Optional.empty();
+      return Outcome.holds();
     }
   }
 
@@ -551,14 +554,14 @@ public @interface Parameter {
   record RecordMarksFields() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return Declared.site(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(Declared.site(element)
           .flatMap(Declared::record)
           .filter(record -> Declared.fields(record).isEmpty())
           .map(record -> Reason.Declaration.of(RecordMarksFields.class, element.display(),
               "%1$s is a %2$s, but none of %2$s's fields carries @Parameter, so users set nothing in it.",
               record.name())
-              .withFix(new Fix.Help("Mark the fields users set with @Parameter.")));
+              .withFix(new Fix.Help("Mark the fields users set with @Parameter."))));
     }
   }
 
@@ -570,8 +573,8 @@ public @interface Parameter {
   record LoneFieldNamesNoKey() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return Declared.site(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(Declared.site(element)
           .flatMap(Declared::record)
           .filter(record -> Declared.fields(record).size() == 1)
           .flatMap(record -> {
@@ -584,7 +587,7 @@ public @interface Parameter {
                         %1$s names the key %2$s, but it's its record's only field users set, so it's kept under its \
                         parameter's key and %2$s is never used.""", key)
                     .withFix(new Fix.Help("Write @Parameter without a key.")));
-          });
+          }));
     }
   }
 
@@ -597,17 +600,17 @@ public @interface Parameter {
   record KeysUnique() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Declared> site = Declared.site(element);
       if (site.isEmpty() || site.get().holder().isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Type type = site.get().holder().get();
       String name = site.get().name();
       Map<String, Declared> inherited = new LinkedHashMap<>();
       Declared.inheritedBy(type).forEach(parameter -> inherited.put(parameter.name(), parameter));
       if (inherited.containsKey(name)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       boolean file = type.is(Shaped.File.class);
       Map<String, List<String>> keys = new LinkedHashMap<>();
@@ -630,10 +633,10 @@ public @interface Parameter {
             ? Optional.empty()
             : shared(bundle.get().display(), fields, owning, name);
         if (shared.isPresent()) {
-          return shared;
+          return Outcome.Verdict.of(shared);
         }
       }
-      return shared(type.display(), keys, owners, name);
+      return Outcome.Verdict.of(shared(type.display(), keys, owners, name));
     }
 
     /**

@@ -30,6 +30,7 @@ import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registry;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -466,12 +467,12 @@ public @interface Applies {
   record SaysSomething() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && !Applies.Region.written(type).isEmpty()
           && !type.has(Registered.class) && !placed(type)
-              ? Optional.of(Reason.Declaration.redundant(SaysSomething.class, type.display(), "Applies",
+              ? Outcome.refused(Reason.Declaration.redundant(SaysSomething.class, type.display(), "Applies",
                   "nothing within it is a shape, a moment or an At"))
-              : Optional.empty();
+              : Outcome.holds();
     }
 
     /**
@@ -495,16 +496,16 @@ public @interface Applies {
   record BoundsHaveCatalog() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Type> declaring = element instanceof Type type
           ? Optional.of(type)
           : element.parent().filter(Type.class::isInstance).map(Type.class::cast);
       return Applies.Region.written(element).stream().anyMatch(BoundsHaveCatalog::bounded)
           && declaring.filter(BoundsHaveCatalog::cataloguedAround).isEmpty()
-              ? Optional.of(Reason.Declaration.of(BoundsHaveCatalog.class, element.display(),
+              ? Outcome.refused(Reason.Declaration.of(BoundsHaveCatalog.class, element.display(),
                   "%s's @Applies bounds versions, but nothing names the line they're read in.")
                   .withFix(new Fix.Add("@Catalog", "with the line's version type to it, or to a type around it")))
-              : Optional.empty();
+              : Outcome.holds();
     }
 
     /**
@@ -590,14 +591,14 @@ public @interface Applies {
       implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return Region.written(element).stream()
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(Region.written(element).stream()
           .flatMap(applies -> applies.strings("to").stream())
           .filter(id -> !id.equals(ANY) && distribution(id, named).isEmpty())
           .findFirst()
           .map(id -> Reason.Declaration.of(NamesRegisteredDistributions.class, element.display(),
               "%s applies to %s, which no loaded module registers.", id)
-              .withFix(new Fix.Help("Name a registered distribution, or register one by that identifier.")));
+              .withFix(new Fix.Help("Name a registered distribution, or register one by that identifier."))));
     }
 
     /**
@@ -631,10 +632,10 @@ public @interface Applies {
       @Require(Catalog.OneNearest.class) @NonNull Relation<Catalog.Reads> reads) implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Bounded> found = bounded.about(element);
       if (found.isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Type line = found.get().line().version();
       java.util.List<String> strangers = found.get().regions().stream()
@@ -647,8 +648,8 @@ public @interface Applies {
           .sorted()
           .toList();
       return strangers.isEmpty()
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(DistributionsReadBoundsLine.class, element.display(),
+          ? Outcome.holds()
+          : Outcome.refused(Reason.Declaration.of(DistributionsReadBoundsLine.class, element.display(),
               "%s bounds versions in %s, but %s read theirs in another line.", line.name(),
               String.join(", ", strangers))
               .withFix(new Fix.Help("Give each line its own declaration.")));
@@ -665,13 +666,13 @@ public @interface Applies {
       implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return bounded.about(element).flatMap(each -> each.regions().stream()
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(bounded.about(element).flatMap(each -> each.regions().stream()
           .map(Region::bounds)
           .flatMap(bounds -> Stream.concat(
               bounds.since().flatMap(since -> unread(each, "since", since)).stream(),
               bounds.before().flatMap(before -> unread(each, "before", before)).stream()))
-          .findFirst());
+          .findFirst()));
     }
 
     /**
@@ -704,8 +705,8 @@ public @interface Applies {
   record RangeNotEmpty(@Require(ReadsBounds.class) @NonNull Relation<Bounded> bounded) implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return bounded.about(element).flatMap(each -> each.regions().stream()
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(bounded.about(element).flatMap(each -> each.regions().stream()
           .map(Region::bounds)
           .filter(bounds -> bounds.since().isPresent() && bounds.before().isPresent())
           .filter(bounds -> Version.read(each.line().loaded(), bounds.since().get())
@@ -714,7 +715,7 @@ public @interface Applies {
           .map(bounds -> Reason.Declaration.of(RangeNotEmpty.class, element.display(), """
               %1$s's @Applies(since = "%2$s", before = "%3$s") applies to no version, since %2$s doesn't come \
               before %3$s.""", bounds.since().get(), bounds.before().get())
-              .withFix(new Fix.Help("Swap them, or widen the range."))));
+              .withFix(new Fix.Help("Swap them, or widen the range.")))));
     }
   }
 

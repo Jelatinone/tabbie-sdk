@@ -5,7 +5,6 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.Optional;
 import java.util.Set;
 
 import cat.tabbie.sdk.code.Element;
@@ -14,6 +13,7 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -46,14 +46,14 @@ public @interface Install {
   record OnShapeOrRoot() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       return type.has(Install.class) && !type.is(Shaped.Kind.class) && !type.has(Registered.class)
-          ? Optional.of(Reason.Declaration.displaced(OnShapeOrRoot.class, type.display(), "Install",
+          ? Outcome.refused(Reason.Declaration.displaced(OnShapeOrRoot.class, type.display(), "Install",
               "a shape or a registered type"))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 

@@ -15,6 +15,7 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Requirable;
 import cat.tabbie.sdk.rule.Require;
@@ -256,10 +257,10 @@ public interface Document<Value> extends Requirable {
   record IsInterface() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type.Interface
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(IsInterface.class, element.display(),
+          ? Outcome.holds()
+          : Outcome.refused(Reason.Declaration.of(IsInterface.class, element.display(),
               "%s is a document, so it is an interface, which Tabbie implements.")
               .withFix(new Fix.Help("Make it an interface, holding a record as its value if it needs one.")));
     }
@@ -272,14 +273,14 @@ public interface Document<Value> extends Requirable {
   record NamesItsValue() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && declared(type) && type.lineage().stream()
           .flatMap(each -> each.extended().stream())
           .anyMatch(use -> use.is(Document.class) && use.arguments().isEmpty())
-              ? Optional.of(Reason.Declaration.of(NamesItsValue.class, type.display(),
+              ? Outcome.refused(Reason.Declaration.of(NamesItsValue.class, type.display(),
                   "%s is a document, but doesn't say what it holds.")
                   .withFix(new Fix.Help("Extend Document of its value, such as Document<Optional<Instant>>.")))
-              : Optional.empty();
+              : Outcome.holds();
     }
   }
 
@@ -291,17 +292,17 @@ public interface Document<Value> extends Requirable {
   record HasDefault() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && declared(type) && type.lineage().stream()
           .flatMap(each -> each.methods().stream())
           .filter(HasDefault::gets)
           .findFirst()
           .filter(method -> method.modifiers().contains(Modifier.DEFAULT))
           .isEmpty()
-              ? Optional.of(Reason.Declaration.of(HasDefault.class, type.display(),
+              ? Outcome.refused(Reason.Declaration.of(HasDefault.class, type.display(),
                   "%s is a document that doesn't say what it holds until something is kept.")
                   .withFix(new Fix.Help("Give get() a default body, such as one returning Optional.empty().")))
-              : Optional.empty();
+              : Outcome.holds();
     }
 
     /**
@@ -344,8 +345,8 @@ public interface Document<Value> extends Requirable {
   record KeptOnce(@Require(Retains.class) @NonNull Relation<Retained> retained) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return retained.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(retained.about(element)
           .filter(mine -> !mine.shared())
           .flatMap(mine -> retained
               .filter(other -> !other.about().equals(mine.about()) && !other.shared() && other.key().isPresent()
@@ -353,7 +354,7 @@ public interface Document<Value> extends Requirable {
               .findFirst()
               .map(other -> Reason.Declaration.of(KeptOnce.class, mine.about().display(),
                   "%1$s is kept under %2$s, and so is %3$s.", mine.key().orElseThrow(), other.about().display())
-                  .withFix(new Fix.Help("Rename one, or register it by another identifier."))));
+                  .withFix(new Fix.Help("Rename one, or register it by another identifier.")))));
     }
   }
 
@@ -364,12 +365,12 @@ public interface Document<Value> extends Requirable {
   record DefaultNotOverridden() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type) || !declared(type) || type.has(Parameter.class)
           || type.methods().stream().noneMatch(method -> method.name().equals("get") && method.arguments().isEmpty())) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return type.lineage().stream()
+      return Outcome.Verdict.of(type.lineage().stream()
           .skip(1)
           .filter(each -> declared(each) && each.has(Parameter.class))
           .findFirst()
@@ -377,7 +378,7 @@ public interface Document<Value> extends Requirable {
               "%s overrides the default of %s, a parameter, whose default is changed nowhere but its own get().",
               extended.display())
               .withFix(new Fix.Help(String.format("Change the default in %s, or declare a parameter of its own.",
-                  extended.display()))));
+                  extended.display())))));
     }
   }
 
@@ -392,11 +393,13 @@ public interface Document<Value> extends Requirable {
     private static final List<Class<? extends Annotation>> PLACES = List.of(Home.class, Coat.class, Bed.class);
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && !declared(type)
-          ? written(type).findFirst().map(place -> Reason.Declaration.displaced(Placed.class, type.display(),
-              place.getSimpleName(), "a document"))
-          : Optional.empty();
+          ? Outcome.Verdict.of(written(type)
+              .findFirst()
+              .map(place -> Reason.Declaration.displaced(Placed.class, type.display(), place.getSimpleName(),
+                  "a document")))
+          : Outcome.holds();
     }
 
     /**
@@ -417,14 +420,14 @@ public interface Document<Value> extends Requirable {
   record OnePlace() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       List<String> places = element instanceof Type type
           ? Placed.written(type).<String>map(Class::getSimpleName).toList()
           : List.of();
       return places.size() > 1
-          ? Optional.of(Reason.Declaration.contradicting(OnePlace.class, element.display(), places.get(0),
+          ? Outcome.refused(Reason.Declaration.contradicting(OnePlace.class, element.display(), places.get(0),
               places.get(1)))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 }

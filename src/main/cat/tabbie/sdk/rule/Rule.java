@@ -105,20 +105,11 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
        * Judges an element this rule runs at.
        *
        * @param element the element
-       * @return the refusal, or empty when the element passes
+       * @return the refusal, or that the element holds
        */
       @NonNull
-      Optional<Reason.Declaration> refusal(@NonNull Element element);
-
-      /**
-       * {@inheritDoc}
-       *
-       * @apiNote derived from {@link #refusal(Element)}
-       */
       @Override
-      default Outcome<Refused> process(@NonNull Element element) {
-        return refusal(element).<Outcome<Refused>>map(Outcome::refused).orElseGet(Outcome::holds);
-      }
+      Outcome.Verdict<Refused> process(@NonNull Element element);
     }
   }
 
@@ -139,20 +130,11 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
        * Judges an element this rule runs at.
        *
        * @param element the element
-       * @return the refusal, or empty when the element passes
+       * @return the refusal, or that the element holds
        */
       @NonNull
-      Optional<? extends Reason> refusal(@NonNull Element element);
-
-      /**
-       * {@inheritDoc}
-       *
-       * @apiNote derived from {@link #refusal(Element)}
-       */
       @Override
-      default Outcome<Refused> process(@NonNull Element element) {
-        return refusal(element).<Outcome<Refused>>map(Outcome::refused).orElseGet(Outcome::holds);
-      }
+      Outcome.Verdict<Refused> process(@NonNull Element element);
     }
   }
 
@@ -163,13 +145,13 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
   record IsRecord() implements Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type.Class || element instanceof Type.Enum
           || element instanceof Type.Record record && !record.modifiers().contains(Modifier.PUBLIC)
-              ? Optional.of(Reason.Declaration.of(IsRecord.class, element.display(),
+              ? Outcome.refused(Reason.Declaration.of(IsRecord.class, element.display(),
                   "%s is a rule, but isn't a public record.")
                   .withFix(new Fix.Help("Make it a public record of the facts it takes.")))
-              : Optional.empty();
+              : Outcome.holds();
     }
   }
 
@@ -179,12 +161,12 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
   record OneKind() implements Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type.Record type && type.is(Compile.class) && type.is(Runtime.class)
-          ? Optional.of(Reason.Declaration.of(OneKind.class, type.display(),
+          ? Outcome.refused(Reason.Declaration.of(OneKind.class, type.display(),
               "%s is a compile rule and a runtime rule.")
               .withFix(new Fix.Help("Keep the kind it is: compile, from what is there, or runtime.")))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 
@@ -195,16 +177,16 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
   record InheritingTakesNothing() implements Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type.Record type)
           || type.methods().stream().noneMatch(method -> method.name().equals("inheritsFrom"))) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return type.components().stream()
+      return Outcome.Verdict.of(type.components().stream()
           .findFirst()
           .map(component -> Reason.Declaration.of(InheritingTakesNothing.class, component.display(),
               "%s is taken by a rule that inherits, which may run where no rule gives it.")
-              .withFix(new Fix.Help("Read what it needs from the element.")));
+              .withFix(new Fix.Help("Read what it needs from the element."))));
     }
   }
 
@@ -215,16 +197,16 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
   record EventOnlyJudged() implements Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type.Record type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       long asked = type.components().stream()
           .filter(component -> component.type() instanceof Use.Declared event && event.type().is(Event.class))
           .count();
       return asked == 0 || asked == 1 && type.is(Runtime.Check.class)
-          ? Optional.empty()
-          : Optional.of(Reason.Declaration.of(EventOnlyJudged.class, type.display(),
+          ? Outcome.holds()
+          : Outcome.refused(Reason.Declaration.of(EventOnlyJudged.class, type.display(),
               "%s asks for an event, so it only judges that one, each time it happens.")
               .withFix(new Fix.Help("Make it a Rule.Runtime.Check asking for one event.")));
     }
@@ -237,15 +219,15 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
   record CompileFirst() implements Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && type.is(Compile.class)
-          ? Require.Required.by(type).all().stream()
+          ? Outcome.Verdict.of(Require.Required.by(type).all().stream()
               .filter(required -> required.is(Runtime.class))
               .findFirst()
               .map(required -> Reason.Declaration.of(CompileFirst.class, type.display(),
                   "%s is a compile rule, but requires %s, a runtime rule.", required.display())
-                  .withFix(new Fix.Help("Make it a runtime rule, or require only compile rules.")))
-          : Optional.empty();
+                  .withFix(new Fix.Help("Make it a runtime rule, or require only compile rules."))))
+          : Outcome.holds();
     }
   }
 
@@ -256,13 +238,13 @@ public sealed interface Rule<Follows extends Fact> extends Requirable permits Ru
   record TakesWhatIsGiven() implements Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type.Record type
-          ? type.components().stream()
+          ? Outcome.Verdict.of(type.components().stream()
               .filter(component -> !(component.type() instanceof Use.Declared asked && asked.type().is(Event.class)))
               .flatMap(component -> judged(component).stream())
-              .findFirst()
-          : Optional.empty();
+              .findFirst())
+          : Outcome.holds();
     }
 
     /**

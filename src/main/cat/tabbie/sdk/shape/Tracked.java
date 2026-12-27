@@ -5,11 +5,12 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -38,11 +39,11 @@ public @interface Tracked {
   record AboutFiles() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && !Shaped.Kind.within(type)
-          ? Optional.of(Reason.Declaration.redundant(AboutFiles.class, type.display(),
+          ? Outcome.refused(Reason.Declaration.redundant(AboutFiles.class, type.display(),
               type.has(Tracked.class) ? "Tracked" : "Untracked", "nothing within it is a shape"))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 
@@ -53,14 +54,14 @@ public @interface Tracked {
   record NotAlsoUntracked() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       return type.has(Tracked.class) && type.has(Untracked.class)
-          ? Optional.of(Reason.Declaration.contradicting(NotAlsoUntracked.class, type.display(), "Tracked",
+          ? Outcome.refused(Reason.Declaration.contradicting(NotAlsoUntracked.class, type.display(), "Tracked",
               "Untracked"))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 
@@ -74,12 +75,12 @@ public @interface Tracked {
   record ChangesSomething(@Require(Kept.Finds.class) @NonNull Relation<Kept> unsaid) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       boolean tracked = element.has(Tracked.class);
-      return unsaid.about(element)
+      return Outcome.Verdict.of(unsaid.about(element)
           .filter(kept -> kept.kept() == tracked)
           .map(kept -> Reason.Declaration.redundant(ChangesSomething.class, element.display(),
-              tracked ? "Tracked" : "Untracked", kept.why()));
+              tracked ? "Tracked" : "Untracked", kept.why())));
     }
   }
 

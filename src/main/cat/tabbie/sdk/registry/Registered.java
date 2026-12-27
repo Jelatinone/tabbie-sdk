@@ -5,7 +5,6 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.Optional;
 
 import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.code.Element;
@@ -14,6 +13,7 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -110,14 +110,14 @@ public @interface Registered {
   record NamedOnce(@Require(NamesIdentifier.class) @NonNull Relation<Named> named) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return named.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(named.about(element)
           .flatMap(mine -> named.except(element)
               .filter(other -> other.identity().equals(mine.identity()))
               .findFirst()
               .map(other -> Reason.Declaration.of(NamedOnce.class, element.display(),
                   "%s is registered as %s, and so is %s.", mine.identity(), other.about().display())
-                  .withFix(new Fix.Help("Give each an identifier of its own."))));
+                  .withFix(new Fix.Help("Give each an identifier of its own.")))));
     }
   }
 }

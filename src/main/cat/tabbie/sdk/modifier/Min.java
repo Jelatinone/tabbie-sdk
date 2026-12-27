@@ -19,6 +19,7 @@ import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.moment.Change;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -53,26 +54,26 @@ public @interface Min {
   record OnNumberParameter() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Use> value = switch (element) {
         case Method method when !(method.declaring() instanceof Type.Record) -> Optional.of(method.returns());
         case Component component -> Optional.of(component.type());
         default -> Optional.empty();
       };
       if (value.isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       if (!element.has(Parameter.class)) {
-        return Optional.of(Reason.Declaration.of(OnNumberParameter.class, element.display(),
+        return Outcome.refused(Reason.Declaration.of(OnNumberParameter.class, element.display(),
             "%s is bounded, but isn't a parameter.")
             .withFix(new Fix.Help("Mark it @Parameter, or remove the bound.")));
       }
-      return value
+      return Outcome.Verdict.of(value
           .filter(use -> !Parameter.Declared.numeric(use))
           .map(use -> Reason.Declaration.of(OnNumberParameter.class, element.display(),
               "%s is bounded, but its type, %s, isn't a number.",
               use.named())
-              .withFix(new Fix.Help("Bound only numbers, or remove the bound.")));
+              .withFix(new Fix.Help("Bound only numbers, or remove the bound."))));
     }
   }
 
@@ -115,12 +116,12 @@ public @interface Min {
       implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return bounds.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(bounds.about(element)
           .filter(bound -> change.after() instanceof Number number && number.doubleValue() < bound.least())
           .map(bound -> Reason.Declaration.of(AtLeast.class, element.display(), "%s is at least %s, not %s.",
               bound.least(), change.after())
-              .withFix(new Fix.Help(String.format("Give it %d or more.", bound.least()))));
+              .withFix(new Fix.Help(String.format("Give it %d or more.", bound.least())))));
     }
   }
 }

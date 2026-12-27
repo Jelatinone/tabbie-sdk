@@ -5,7 +5,6 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.Optional;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.code.Element;
@@ -18,6 +17,7 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -70,14 +70,14 @@ public @interface Catalog {
   record OnRegisteredOrBound() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       return type.has(Catalog.class) && !type.has(Registered.class) && !boundedWithin(type)
-          ? Optional.of(Reason.Declaration.redundant(OnRegisteredOrBound.class, type.display(), "Catalog",
+          ? Outcome.refused(Reason.Declaration.redundant(OnRegisteredOrBound.class, type.display(), "Catalog",
               "it isn't registered, and nothing within it bounds versions"))
-          : Optional.empty();
+          : Outcome.holds();
     }
 
     /**

@@ -18,6 +18,7 @@ import cat.tabbie.sdk.metatabbie.Parameter;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Requirable;
 import cat.tabbie.sdk.rule.Require;
@@ -266,12 +267,12 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
   record IsInterface() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && !(type instanceof Type.Interface || type instanceof Type.Record)
-          ? Optional.of(Reason.Declaration.of(IsInterface.class, type.display(),
+          ? Outcome.refused(Reason.Declaration.of(IsInterface.class, type.display(),
               "%s acts at a call, so it is an interface Tabbie implements, or a record a Cat holds.")
               .withFix(new Fix.Help("Make it an interface.")))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 
@@ -283,13 +284,13 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
   record DoesSomething() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && declared(type)
           && type.lineage().stream().flatMap(each -> each.methods().stream()).noneMatch(Moment::acts)
-              ? Optional.of(Reason.Declaration.of(DoesSomething.class, type.display(),
+              ? Outcome.refused(Reason.Declaration.of(DoesSomething.class, type.display(),
                   "%s is a moment that does nothing: it has no before or after.")
                   .withFix(new Fix.Help("Override before or after.")))
-              : Optional.empty();
+              : Outcome.holds();
     }
   }
 
@@ -303,18 +304,18 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
   record NotOverridden() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type) || !declared(type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return type.methods().stream()
+      return Outcome.Verdict.of(type.methods().stream()
           .filter(Moment::acts)
           .flatMap(method -> method.overridden().stream().filter(Moment::acts).findFirst()
               .map(overridden -> Reason.Declaration.of(NotOverridden.class, method.display(),
                   "%s overrides %s, which already acts.", overridden.display())
                   .withFix(new Fix.Help("Leave it as it is, and change what it calls, or nest a moment of its own.")))
               .stream())
-          .findFirst();
+          .findFirst());
     }
   }
 
@@ -326,23 +327,23 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
   record RequiresItsOwn() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       for (Type required : Require.Required.by(type).first()) {
         for (java.lang.Class<?> generic : List.of(Moment.class, At.class)) {
           Optional<Use> mine = type.argument(generic).filter(Use.Declared.class::isInstance);
           Optional<Use> theirs = required.argument(generic).filter(Use.Declared.class::isInstance);
           if (mine.isPresent() && theirs.isPresent() && !mine.get().sameAs(theirs.get())) {
-            return Optional.of(Reason.Declaration.of(RequiresItsOwn.class, type.display(),
+            return Outcome.refused(Reason.Declaration.of(RequiresItsOwn.class, type.display(),
                 "%s is at %s, but requires %s, which is at %s.", mine.get().display(), required.display(),
                 theirs.get().display())
                 .withFix(new Fix.Help("Require only what is at the same call.")));
           }
         }
       }
-      return Optional.empty();
+      return Outcome.holds();
     }
   }
 
@@ -354,16 +355,16 @@ public interface Moment<@Ruled Called extends Call> extends Requirable {
   record NeedsNamed() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type) || !kept(type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return needs(type).stream()
+      return Outcome.Verdict.of(needs(type).stream()
           .filter(need -> !need.has(Require.class))
           .findFirst()
           .map(need -> Reason.Declaration.of(NeedsNamed.class, type.display(need),
               "%s has no body, so Tabbie answers it, but nothing names what it hands over.")
-              .withFix(new Fix.Help("Name its source with @Require, such as a document, a shape or a rule.")));
+              .withFix(new Fix.Help("Name its source with @Require, such as a document, a shape or a rule."))));
     }
   }
 }

@@ -13,6 +13,8 @@ import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.registry.Registered;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
@@ -83,17 +85,17 @@ public record Hold(@NonNull Optional<Held> held) implements Call {
       implements Rule.Runtime.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Moment.Taking> hold = ats.about(element).filter(taking -> taking.takes(Hold.class));
       if (hold.isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Type holding = hold.get().about();
       return ats.stream()
           .filter(taking -> taking.takes(Resume.class))
           .anyMatch(resuming -> covers(resuming.about(), holding))
-              ? Optional.empty()
-              : Optional.of(Reason.Declaration.of(Resumed.class, holding.display(),
+              ? Outcome.holds()
+              : Outcome.refused(Reason.Declaration.of(Resumed.class, holding.display(),
                   "%s holds the Cat's saving, but no At<Resume> resumes it wherever it applies.")
                   .withFix(new Fix.Help("""
                       Add an At<Resume> extending the same distribution, or one it extends, and applying at least \

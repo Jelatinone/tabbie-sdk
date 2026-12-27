@@ -5,11 +5,12 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
@@ -34,11 +35,11 @@ public @interface Coat {
   record ChangesSomething() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && Document.Retained.patch(type).isEmpty()
-          ? Optional.of(Reason.Declaration.redundant(ChangesSomething.class, type.display(), "Coat",
+          ? Outcome.refused(Reason.Declaration.redundant(ChangesSomething.class, type.display(), "Coat",
               "it's kept on the Coat already"))
-          : Optional.empty();
+          : Outcome.holds();
     }
   }
 }

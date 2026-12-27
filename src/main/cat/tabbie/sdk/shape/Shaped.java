@@ -18,6 +18,8 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.form.Form;
 import cat.tabbie.sdk.metatabbie.Patch;
+import cat.tabbie.sdk.rule.Outcome;
+import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Requirable;
 import cat.tabbie.sdk.rule.Require;
@@ -307,13 +309,13 @@ public @interface Shaped {
       @Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && type.is(Kind.class) && type.has(Shaped.class)
           && paths.about(type).isEmpty() && redefinitions.about(type).isEmpty()
-              ? Optional.of(Reason.Declaration.of(BareOnlyOnRedefinition.class, type.display(),
+              ? Outcome.refused(Reason.Declaration.of(BareOnlyOnRedefinition.class, type.display(),
                   "%s has @Shaped without a path, which marks a redefinition, but it redefines no shape.")
                   .withFix(new Fix.Help("Give it a path.")))
-              : Optional.empty();
+              : Outcome.holds();
     }
   }
 
@@ -333,14 +335,14 @@ public @interface Shaped {
       @Require(Added.Finds.class) @NonNull Relation<Added> additions) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && type.is(Kind.class) && !type.outermost().isExactly(Shaped.class)
           && paths.about(type).isEmpty() && redefinitions.about(type).isEmpty() && additions.about(type).isEmpty()
-              ? Optional.of(Reason.Declaration.of(DefinitionHasPath.class, type.display(),
+              ? Outcome.refused(Reason.Declaration.of(DefinitionHasPath.class, type.display(),
                   "%s is a %s shape that redefines none, so it needs a path of its own.",
                   type.is(Folder.class) || type.is(Folders.class) ? "folder" : "file")
                   .withFix(new Fix.Add("@Shaped", "with its path")))
-              : Optional.empty();
+              : Outcome.holds();
     }
   }
 
@@ -356,15 +358,15 @@ public @interface Shaped {
       @Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return redefinitions.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(redefinitions.about(element)
           .filter(redefined -> element instanceof Type type && type.has(Shaped.class) && paths.about(type).isEmpty()
               && type.annotations().size() == 1 && type.methods().isEmpty() && type.fields().isEmpty()
               && type.nested().isEmpty())
           .map(redefined -> Reason.Declaration.of(RedefinitionChangesSomething.class, element.display(),
               "%s redefines %s but changes nothing about it, so it says nothing.",
               redefined.shapes().getFirst().display())
-              .withFix(new Fix.Help("Give it a path, tracking or an install, or remove it.")));
+              .withFix(new Fix.Help("Give it a path, tracking or an install, or remove it."))));
     }
   }
 
@@ -378,12 +380,12 @@ public @interface Shaped {
   record PathNamesEachFolder(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return paths.about(element).flatMap(path -> odd(path)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(paths.about(element).flatMap(path -> odd(path)
           .filter("..."::equals)
           .map(odd -> Reason.Declaration.of(PathNamesEachFolder.class, element.display(),
               "%s's path \"%s\" has \"...\" for folders in between, which 1.0 doesn't support.", path.shown())
-              .withFix(new Fix.Help("Declare each folder as a shape and nest them."))));
+              .withFix(new Fix.Help("Declare each folder as a shape and nest them.")))));
     }
 
     /**
@@ -409,12 +411,12 @@ public @interface Shaped {
   record PathStaysInside(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return paths.about(element).flatMap(path -> PathNamesEachFolder.odd(path)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(paths.about(element).flatMap(path -> PathNamesEachFolder.odd(path)
           .filter(odd -> !odd.equals("..."))
           .map(odd -> Reason.Declaration.of(PathStaysInside.class, element.display(), "%s's path \"%s\" has \"%s\".",
               path.shown(), odd)
-              .withFix(new Fix.Help("A path stays inside where it's declared, so each part must be a plain name."))));
+              .withFix(new Fix.Help("A path stays inside where it's declared, so each part must be a plain name.")))));
     }
   }
 
@@ -430,14 +432,14 @@ public @interface Shaped {
     private static final Pattern PLACEHOLDER = Pattern.compile("%.?|\\{[^}/]*}?|}");
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Path> found = paths.about(element);
       if (!(element instanceof Type type) || found.isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Path path = found.get();
       List<String> known = Perpatch.held(type).stream().map(Perpatch::placeholder).toList();
-      return PLACEHOLDER.matcher(path.shown()).results()
+      return Outcome.Verdict.of(PLACEHOLDER.matcher(path.shown()).results()
           .map(MatchResult::group)
           .filter(each -> !each.equals(NAME) && !known.contains(each))
           .findFirst()
@@ -446,7 +448,7 @@ public @interface Shaped {
               .withFix(new Fix.Help(known.isEmpty()
                   ? "Write {name} for the node's own name."
                   : String.format("Write {name} for the node's own name, or %s for each patch's.",
-                      String.join(" or ", known)))));
+                      String.join(" or ", known))))));
     }
   }
 
@@ -463,18 +465,18 @@ public @interface Shaped {
       @Require(Redefined.Finds.class) @NonNull Relation<Redefined> redefinitions) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type) || paths.about(type).isEmpty() || Perpatch.named(type).isPresent()
           || !Perpatch.redefined(type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return redefinitions.about(type)
+      return Outcome.Verdict.of(redefinitions.about(type)
           .map(each -> each.shapes().getFirst())
           .map(moved -> Reason.Declaration.of(MovedPartNamesPatch.class, type.display(),
               "%1$s gives %2$s a path of its own, and %2$s is part of each patch.", moved.display())
               .withFix(new Fix.Help(Perpatch.of(moved)
                   .map(each -> String.format("Name the patch in its path with %s.", Perpatch.placeholder(each.patch())))
-                  .orElse("Name the patch in its path with its placeholder."))));
+                  .orElse("Name the patch in its path with its placeholder.")))));
     }
   }
 
@@ -484,15 +486,15 @@ public @interface Shaped {
   record ReadsFormOrPatch() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return Interpreted.own(type)
+      return Outcome.Verdict.of(Interpreted.own(type)
           .filter(read -> !read.is(Form.class) && !read.is(Patch.class))
           .map(read -> Reason.Declaration.of(ReadsFormOrPatch.class, type.display(),
               "%s reads %s, which is neither a form nor a patch.", read.display())
-              .withFix(new Fix.Help("Read a type extending Form, or one extending Patch.")));
+              .withFix(new Fix.Help("Read a type extending Form, or one extending Patch."))));
     }
   }
 
@@ -503,16 +505,16 @@ public @interface Shaped {
   record PatchReadByFolder() implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       if (!(element instanceof Type type) || !type.is(File.class) && !type.is(Files.class)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
-      return Interpreted.own(type)
+      return Outcome.Verdict.of(Interpreted.own(type)
           .filter(read -> read.is(Patch.class))
           .map(read -> Reason.Declaration.of(PatchReadByFolder.class, type.display(),
               "%s reads %s, a patch, but it's a file, and each patch is a folder.", read.name())
               .withFix(new Fix.Help(String.format("Extend Shaped.Folder.Of<%1$s>, or Shaped.Folders.Of<%1$s>.",
-                  read.name()))));
+                  read.name())))));
     }
   }
 
@@ -528,10 +530,10 @@ public @interface Shaped {
       @Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Perpatch> found = perpatches.about(element);
       if (!(element instanceof Type type) || found.isEmpty()) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       Perpatch each = found.get();
       boolean named = switch (each.how()) {
@@ -539,7 +541,7 @@ public @interface Shaped {
         case EACH, PART -> false;
       };
       boolean listed = Perpatch.each(type) && (type.is(Files.class) || type.is(Folders.class));
-      return each.inside()
+      return Outcome.Verdict.of(each.inside()
           .filter(around -> named || listed)
           .filter(around -> Perpatch.holding(around).filter(same -> same.is(each.patch())).isPresent())
           .map(around -> Reason.Declaration.of(PatchNotNested.class, type.display(),
@@ -547,7 +549,7 @@ public @interface Shaped {
               Perpatch.patch(around) && !around.is(Kind.class) ? "a patch" : "one per patch", each.patch().name())
               .withFix(named
                   ? new Fix.Help(String.format("Remove %s from its path.", Perpatch.placeholder(each.patch())))
-                  : new Fix.Help(String.format("Declare it outside %s.", around.display()))));
+                  : new Fix.Help(String.format("Declare it outside %s.", around.display())))));
     }
   }
 
@@ -562,19 +564,19 @@ public @interface Shaped {
       implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       Optional<Path> found = paths.about(element);
       Optional<String> patch = found.flatMap(path -> Path.patch(path.shown()));
       if (!(element instanceof Type type) || patch.isEmpty() || !type.is(Files.class) && !type.is(Folders.class)) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       List<String> parts = found.get().parts();
       if (parts.getLast().contains(NAME)
           && parts.subList(0, parts.size() - 1).stream().anyMatch(part -> Path.patch(part).isPresent())) {
-        return Optional.empty();
+        return Outcome.holds();
       }
       String base = parts.getFirst().replace(NAME, "").replace(patch.get(), "").replaceAll("^_+|_+$", "");
-      return Optional.of(Reason.Declaration.of(ListPerPatchNamesPatchAndEach.class, type.display(), """
+      return Outcome.refused(Reason.Declaration.of(ListPerPatchNamesPatchAndEach.class, type.display(), """
           %s is one list per patch, so its path names the patch with %s in a folder before the last part, and \
           each %s with {name} in the last, such as {%s}.""", patch.get(), type.is(Folders.class) ? "folder" : "file",
           String.format("\"%s_%s\", \"%s\"", patch.get(), base.isEmpty() ? "list" : base, NAME)));
@@ -591,14 +593,14 @@ public @interface Shaped {
   record OnePlaceholderAtMost(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return paths.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(paths.about(element)
           .filter(path -> Path.placeholders(path.shown()).stream().distinct().count()
               < Path.placeholders(path.shown()).size()
               || path.parts().stream().anyMatch(part -> Path.placeholders(part).size() > 1))
           .map(path -> Reason.Declaration.of(OnePlaceholderAtMost.class, element.display(),
               "%s's path \"%s\" has more than one placeholder where one goes.", path.shown())
-              .withFix(new Fix.Help("Name each part with one placeholder at most, and each once.")));
+              .withFix(new Fix.Help("Name each part with one placeholder at most, and each once."))));
     }
   }
 
@@ -611,14 +613,14 @@ public @interface Shaped {
   record PlaceholderInLastPart(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return paths.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(paths.about(element)
           .filter(path -> path.parts().subList(0, path.parts().size() - 1).stream()
               .anyMatch(part -> part.contains(NAME)))
           .map(path -> Reason.Declaration.of(PlaceholderInLastPart.class, element.display(),
               "%s has {name} before the last part of \"%s\".", path.shown())
               .withFix(new Fix.Help(
-                  "Only the last part takes {name}, so declare that folder as a shape and nest this one in it.")));
+                  "Only the last part takes {name}, so declare that folder as a shape and nest this one in it."))));
     }
   }
 
@@ -631,14 +633,14 @@ public @interface Shaped {
   record ManyNamesEach(@Require(Path.Finds.class) @NonNull Relation<Path> paths) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
       return element instanceof Type type && (type.is(Files.class) || type.is(Folders.class))
-          ? paths.about(type)
+          ? Outcome.Verdict.of(paths.about(type)
               .filter(path -> Path.patch(path.shown()).isEmpty() && !path.parts().getLast().contains(NAME))
               .map(path -> Reason.Declaration.of(ManyNamesEach.class, type.display(),
                   "%s extends Shaped.%s, so its path needs %s in the last part, such as \"%s/%s\".",
-                  type.is(Files.class) ? "Files" : "Folders", NAME, path.shown(), NAME))
-          : Optional.empty();
+                  type.is(Files.class) ? "Files" : "Folders", NAME, path.shown(), NAME)))
+          : Outcome.holds();
     }
   }
 
@@ -654,9 +656,9 @@ public @interface Shaped {
       @Require(Interpreted.Finds.class) @NonNull Relation<Interpreted> interpreted) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return paths.about(element)
-          .flatMap(path -> interpreted.about(element).flatMap(read -> named(element, path, read)));
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(paths.about(element)
+          .flatMap(path -> interpreted.about(element).flatMap(read -> named(element, path, read))));
     }
 
     /**
@@ -695,8 +697,8 @@ public @interface Shaped {
       @Require(Interpreted.Finds.class) @NonNull Relation<Interpreted> interpreted) implements Rule.Compile.Check {
 
     @Override
-    public Optional<Reason.Declaration> refusal(@NonNull Element element) {
-      return interpreted.about(element)
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      return Outcome.Verdict.of(interpreted.about(element)
           .filter(read -> paths.about(element).isPresent())
           .flatMap(read -> element.annotation(Shaped.class)
               .flatMap(shaped -> shaped.string("extension"))
@@ -704,7 +706,7 @@ public @interface Shaped {
               .map(strict -> Reason.Declaration.of(ExtensionReadByForm.class, element.display(),
                   "%1$s asks for .%2$s, but its form, %3$s, reads %4$s.", strict, read.as().name(),
                   listed(read.extensions()))
-                  .withFix(new Fix.Help(String.format("Use one of those, or a form that reads .%s.", strict)))));
+                  .withFix(new Fix.Help(String.format("Use one of those, or a form that reads .%s.", strict))))));
     }
 
     /**
