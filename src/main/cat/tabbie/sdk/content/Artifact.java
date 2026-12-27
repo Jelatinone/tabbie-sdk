@@ -9,8 +9,8 @@ import cat.tabbie.sdk.catalog.Identity;
 import cat.tabbie.sdk.catalog.Release;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.distribution.Distribution;
-import cat.tabbie.sdk.moment.Install;
 import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.shape.Install;
 import cat.tabbie.sdk.target.Compatibility;
 import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Parity;
@@ -21,7 +21,7 @@ import lombok.NonNull;
 /**
  * Provider-described content of a family: a type of it a module registers.
  * Where a family's content goes is said by its shapes: an
- * {@link cat.tabbie.sdk.moment.Install @Install} shape nested in the family
+ * {@link cat.tabbie.sdk.shape.Install @Install} shape nested in the family
  * takes each artifact's file, and the
  * {@link cat.tabbie.sdk.registry.Registry registry} reads them to say
  * where a family is supported. File coordinates identify the exact
@@ -37,7 +37,7 @@ public interface Artifact extends Release.Payload {
 
   /**
    * Whether a family's content installs on a distribution in an environment:
-   * whether one of its {@link cat.tabbie.sdk.moment.Install @Install} shapes,
+   * whether one of its {@link cat.tabbie.sdk.shape.Install @Install} shapes,
    * or the family itself, applies there, by the {@code @Applies} written on
    * it and on each type it is nested in.
    *

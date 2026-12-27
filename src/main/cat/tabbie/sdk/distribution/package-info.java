@@ -5,7 +5,7 @@
  * instantiated, related to others by what it extends, such as the base every
  * distribution of a game extends, which gives them the shapes they share. A
  * {@link Component} is one file of a distribution's release, installed
- * where its distribution's {@link cat.tabbie.sdk.moment.Install @Install}
+ * where its distribution's {@link cat.tabbie.sdk.shape.Install @Install}
  * shape says.
  *
  * <p>

@@ -16,13 +16,14 @@ import lombok.NonNull;
 /**
  * Where a shape is, from its root: the Cat's folder, or its patch's. Its path
  * continues that of the shape it is laid out inside; a redefinition writing
- * none stays where the shape it redefines is. It is no place in a Cat yet,
- * since its placeholders stand for names only a Cat fills in.
+ * none stays where the shape it redefines is, and an {@link Added addition}
+ * is where what it adds to is. It is no place in a Cat yet, since its
+ * placeholders stand for names only a Cat fills in.
  *
  * @param about     the shape
  * @param parts     its whole path, empty when nothing gives it one
  * @param extension the extension its file has: the one it names itself, a
- *                  redefined shape's, or its form's first
+ *                  redefined or added-to shape's, or its form's first
  */
 public record Located(@NonNull Type about, @NonNull List<String> parts, @NonNull Optional<String> extension)
     implements Fact {
@@ -41,32 +42,34 @@ public record Located(@NonNull Type about, @NonNull List<String> parts, @NonNull
    * @return where it is
    */
   public static Located of(@NonNull Type type) {
-    Optional<Located> redefined = Redefined.of(type).map(each -> of(each.shapes().getFirst()));
+    Optional<Located> extended = Redefined.of(type)
+        .map(each -> of(each.shapes().getFirst()))
+        .or(() -> Added.of(type).map(each -> of(each.target())));
     List<String> parts = Path.of(type)
         .map(own -> Stream.concat(inside(type)
             .filter(around -> !around.has(Registered.class) && around.is(Shaped.Kind.class))
             .map(around -> of(around).parts().stream())
             .orElse(Stream.of()), own.parts().stream()).toList())
-        .or(() -> redefined.map(Located::parts))
+        .or(() -> extended.map(Located::parts))
         .orElse(List.of());
     return new Located(type, parts, type.annotation(Shaped.class)
         .flatMap(shaped -> shaped.string("extension"))
-        .or(() -> redefined.flatMap(Located::extension))
+        .or(() -> extended.flatMap(Located::extension))
         .or(() -> Interpreted.of(type).flatMap(each -> each.extensions().stream().findFirst())));
   }
 
   /**
-   * Returns the type a type is laid out inside: the one {@code @Shaped(in)}
-   * names, or else the one it is written in.
+   * Returns the type a type is laid out inside: the one it is written in, or,
+   * when that one is an {@link Added addition}, what it adds to. So what a
+   * family writes in its {@code interface Worlds extends World} is laid out
+   * inside each World, and what is written in an addition to a folder inside
+   * that folder.
    *
    * @param type the type
    * @return the type it is inside, or empty for a top-level type
    */
   public static Optional<Type> inside(@NonNull Type type) {
-    return type.annotation(Shaped.class)
-        .flatMap(shaped -> shaped.types("in").stream().findFirst())
-        .filter(each -> !each.isExactly(Shaped.class))
-        .or(type::outer);
+    return type.outer().map(around -> Added.of(around).map(Added::target).orElse(around));
   }
 
   /**

@@ -24,7 +24,6 @@ import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.failure.Violation;
 import cat.tabbie.sdk.moment.At;
-import cat.tabbie.sdk.moment.Install;
 import cat.tabbie.sdk.moment.Moment;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.registry.Registry;
@@ -35,6 +34,7 @@ import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
+import cat.tabbie.sdk.shape.Install;
 import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.target.Platform.Architecture;
 import cat.tabbie.sdk.target.Platform.Kernel;
@@ -293,7 +293,7 @@ public @interface Applies {
 
     /**
      * Checks a release has somewhere to go: an
-     * {@link cat.tabbie.sdk.moment.Install @Install} shape of its
+     * {@link cat.tabbie.sdk.shape.Install @Install} shape of its
      * distribution, or of a distribution it extends, applying to the
      * release's environment and to the version of one of its targets.
      *

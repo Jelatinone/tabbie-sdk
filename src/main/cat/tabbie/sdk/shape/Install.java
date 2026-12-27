@@ -1,4 +1,4 @@
-package cat.tabbie.sdk.moment;
+package cat.tabbie.sdk.shape;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
@@ -18,7 +18,6 @@ import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
-import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.target.Applies;
 import lombok.NonNull;
 

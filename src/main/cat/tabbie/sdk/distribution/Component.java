@@ -12,7 +12,7 @@ import lombok.NonNull;
 /**
  * One file of an exact distribution release, such as a server's executable or a
  * loader's profile. Its distribution's
- * {@link cat.tabbie.sdk.moment.Install @Install} shape says where it goes.
+ * {@link cat.tabbie.sdk.shape.Install @Install} shape says where it goes.
  * Installing a component takes only its own content: it never downloads
  * runtimes, runs other installers, or starts processes. How a Cat running the
  * release starts, stops and holds its saving is its distribution's to say, and

@@ -60,19 +60,18 @@ public record Perpatch(@NonNull Type about, @NonNull Type patch, @NonNull How ho
    *
    * @param type the shape
    * @return the patch and how, or empty when it is the Cat's, or its
-   *         placeholder names no patch its owner holds
+   *         placeholder names no one patch its owner holds
    */
   public static Optional<Perpatch> of(@NonNull Type type) {
     Optional<Type> inside = Located.inside(type, Perpatch::patch)
         .or(() -> Located.inside(type, each -> named(each).isPresent() || each(each)));
     Optional<String> named = named(type);
     if (named.isPresent()) {
-      return held(type).stream()
+      List<Type> patches = held(type).stream()
           .filter(each -> placeholder(each).equals(named.get()))
-          .findFirst()
-          .map(patch -> new Perpatch(type, patch, type.is(Shaped.Files.class) || type.is(Shaped.Folders.class)
-              ? How.LIST
-              : How.NODE, inside));
+          .toList();
+      How how = type.is(Shaped.Files.class) || type.is(Shaped.Folders.class) ? How.LIST : How.NODE;
+      return patches.size() == 1 ? Optional.of(new Perpatch(type, patches.getFirst(), how, inside)) : Optional.empty();
     }
     if (each(type)) {
       return Interpreted.of(type).map(read -> new Perpatch(type, read.as(), How.EACH, inside));

@@ -1,8 +1,9 @@
 /**
  * Shapes: the files and folders a registered type says something about,
  * declared as nested interfaces. {@link cat.tabbie.sdk.shape.Shaped} names a
- * shape's path and its kind, and {@link cat.tabbie.sdk.shape.Tracked} and
- * {@link cat.tabbie.sdk.shape.Untracked} say how it is kept.
+ * shape's path and its kind, {@link cat.tabbie.sdk.shape.Tracked} and
+ * {@link cat.tabbie.sdk.shape.Untracked} say how it is kept, and
+ * {@link cat.tabbie.sdk.shape.Install} says the lock's files go there.
  *
  * <p>
  * What a shape says itself is read from its {@link cat.tabbie.sdk.code.Type}.

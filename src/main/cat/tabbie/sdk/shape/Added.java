@@ -5,49 +5,68 @@ import java.util.Optional;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
+import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
 import cat.tabbie.sdk.rule.Rule;
 import lombok.NonNull;
 
 /**
- * The shapes a type without {@link Shaped @Shaped} adds to: those it extends
- * directly that have a path, their own or one they keep in turn. It is the
- * same file or folder with more behaviour, such as a moment acting on it at a
- * {@link cat.tabbie.sdk.moment.Call call}, so it is no shape of its own; one
- * carrying {@code @Shaped} {@link Redefined redefines} them instead.
+ * What an interface that is neither registered nor carries
+ * {@link Shaped @Shaped} adds to: the types it extends directly that are
+ * registered or shapes, or extend one. It is what it extends, with more:
+ * whatever is written in it, such as shapes, documents or a moment acting at
+ * a {@link cat.tabbie.sdk.moment.Call call}, belongs to each of it, and is
+ * laid out inside it. So a family's {@code interface Worlds extends World} is
+ * each World with what the family puts in it, and
+ * {@code interface SettingsStarting extends ServerProperties, Moment<Start>}
+ * is that file, with what happens at a start. It is so wherever it is
+ * written. One registered is a new kind of what it extends instead, one
+ * carrying {@code @Shaped} {@link Redefined redefines} it, and a record is a
+ * value of it.
  *
- * @param about  the type
- * @param shapes the shapes, in the order it extends them, at least one
+ * @param about the type
+ * @param to    what it adds to, in the order it extends them, at least one
  */
-public record Added(@NonNull Type about, @NonNull List<Type> shapes) implements Fact {
+public record Added(@NonNull Type about, @NonNull List<Type> to) implements Fact {
 
   /**
-   * Copies the shapes.
+   * Copies what it adds to.
    */
   public Added {
-    shapes = List.copyOf(shapes);
+    to = List.copyOf(to);
   }
 
   /**
-   * Finds the shapes a type adds to.
+   * Finds what a type adds to.
    *
    * @param type the type
-   * @return the shapes, or empty when it adds to none
+   * @return what it adds to, or empty when it adds to nothing
    */
   public static Optional<Added> of(@NonNull Type type) {
-    if (type.has(Shaped.class)) {
+    if (!(type instanceof Type.Interface) || type.has(Shaped.class) || type.has(Registered.class)) {
       return Optional.empty();
     }
     return Optional.of(type.supertypes().stream()
-        .filter(each -> each.lineage().stream().anyMatch(shape -> Path.of(shape).isPresent()))
+        .filter(each -> each.lineage().stream()
+            .anyMatch(defined -> defined.has(Registered.class) || Path.of(defined).isPresent()))
         .toList())
-        .filter(shapes -> !shapes.isEmpty())
-        .map(shapes -> new Added(type, shapes));
+        .filter(to -> !to.isEmpty())
+        .map(to -> new Added(type, to));
   }
 
   /**
-   * Gives the shapes each type adds to.
+   * Returns what it is in the end: the first type it adds to, or what that
+   * one adds to in turn.
+   *
+   * @return the registered type or shape it adds to
+   */
+  public Type target() {
+    return of(to.getFirst()).map(Added::target).orElse(to.getFirst());
+  }
+
+  /**
+   * Gives what each type adds to.
    */
   public record Finds() implements Rule.Compile<Added> {
 

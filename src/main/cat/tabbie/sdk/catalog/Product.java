@@ -112,7 +112,7 @@ public interface Product {
    * environment, so a client build and a server build of a distribution are
    * separate releases, on channels of their own. Where its content goes is
    * not the release's to say: its distribution's
-   * {@link cat.tabbie.sdk.moment.Install @Install} shapes applying to its
+   * {@link cat.tabbie.sdk.shape.Install @Install} shapes applying to its
    * targets say it, by version, and the
    * {@link cat.tabbie.sdk.target.Applies.Region#check
    * regions check} one does.

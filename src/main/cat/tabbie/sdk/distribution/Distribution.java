@@ -28,7 +28,7 @@ import lombok.NonNull;
  * declared as an interface that is never instantiated. It is the root of a
  * Cat: the {@link cat.tabbie.sdk.shape.Shaped shapes} nested in it are paths
  * from the Cat's folder, and its build goes where its
- * {@link cat.tabbie.sdk.moment.Install @Install} shape says. What content it
+ * {@link cat.tabbie.sdk.shape.Install @Install} shape says. What content it
  * supports follows from each content family's install shapes, which the
  * {@link cat.tabbie.sdk.registry.Registry registry} reads. Version resolution,
  * installation conflicts, filesystem observations and deployment belong to

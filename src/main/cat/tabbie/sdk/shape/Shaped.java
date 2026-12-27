@@ -33,7 +33,7 @@ import lombok.NonNull;
  * Declares a shape: a file or folder a type says something about, as a nested
  * interface extending one of the four kinds here. A shape is declared only to
  * say something about its place: that the lock's files go there
- * ({@link cat.tabbie.sdk.moment.Install @Install}), that it is kept
+ * ({@link Install @Install}), that it is kept
  * ({@link Tracked @Tracked}), or that it is one per patch, by naming the
  * patch in its path. Anything no shape mentions is scratch.
  *
@@ -41,13 +41,17 @@ import lombok.NonNull;
  * A shape's path continues the path of the shape it is nested in. A shape
  * nested directly in a registered type, or in a plain interface grouping
  * declarations, starts at its root: a Cat's folder for a distribution or a
- * family, or each one's folder for a {@link Patch patch}.
- * A shape extending another with {@code @Shaped} redefines it, by identity:
- * where it is, how it is kept, when it applies; with a path where it moves,
- * and bare where it stays. A type extending a shape without it adds to the
- * shape, as one acting on the file at a {@link cat.tabbie.sdk.moment.Call call}
- * does, such as {@code interface EulaStarting extends Eula, Moment<Start>},
- * and is no shape of its own.
+ * family, or each one's folder for a {@link Patch patch}. An interface
+ * extending a registered type or a shape, neither registered nor carrying
+ * {@code @Shaped} itself, {@link Added adds to} it: it is that type with
+ * more, wherever it is written, and a shape nested in it is laid out inside
+ * what it adds to. So a family's {@code interface Worlds extends World} lays
+ * out what it holds in each World, and
+ * {@code interface EulaStarting extends Eula, Moment<Start>} is the file, with
+ * what happens at a {@link cat.tabbie.sdk.moment.Call call}, and no shape of
+ * its own. A shape extending another with {@code @Shaped} redefines it, by
+ * identity: where it is, how it is kept, when it applies; with a path where it
+ * moves, and bare where it stays.
  *
  * <p>
  * The SDK's {@link cat.tabbie.sdk.rule.Rule rules} check every shape, when
@@ -60,10 +64,10 @@ import lombok.NonNull;
 @Ruled({Path.Finds.class, Redefined.Finds.class, Added.Finds.class, Interpreted.Finds.class, Perpatch.Finds.class,
     Kept.Finds.class, Located.Finds.class, Shaped.BareOnlyOnRedefinition.class, Shaped.DefinitionHasPath.class,
     Shaped.RedefinitionChangesSomething.class, Shaped.PathNamesEachFolder.class, Shaped.PathStaysInside.class,
-    Shaped.PlaceholdersKnown.class, Shaped.MovedPartNamesPatch.class, Shaped.ReadsFormOrPatch.class,
-    Shaped.PatchReadByFolder.class, Shaped.PatchNotNested.class, Shaped.ListPerPatchNamesPatchAndEach.class,
-    Shaped.OnePlaceholderAtMost.class, Shaped.PlaceholderInLastPart.class, Shaped.ManyNamesEach.class,
-    Shaped.NameLeavesOutExtension.class, Shaped.ExtensionReadByForm.class})
+    Shaped.PlaceholdersKnown.class, Shaped.PlaceholderNamesOnePatch.class, Shaped.MovedPartNamesPatch.class,
+    Shaped.ReadsFormOrPatch.class, Shaped.PatchReadByFolder.class, Shaped.PatchNotNested.class,
+    Shaped.ListPerPatchNamesPatchAndEach.class, Shaped.OnePlaceholderAtMost.class, Shaped.PlaceholderInLastPart.class,
+    Shaped.ManyNamesEach.class, Shaped.NameLeavesOutExtension.class, Shaped.ExtensionReadByForm.class})
 public @interface Shaped {
 
   /**
@@ -96,15 +100,6 @@ public @interface Shaped {
    * @return the strict extension, or empty for the form's first
    */
   String extension() default "";
-
-  /**
-   * Returns the type the shape is laid out as if declared inside, for
-   * another module's type: a family's folder inside each save, written
-   * {@code in = World.class}.
-   *
-   * @return the type, or {@code Shaped.class} for where it is declared
-   */
-  Class<?> in() default Shaped.class;
 
   /**
    * The placeholder for a node's own name.
@@ -438,7 +433,7 @@ public @interface Shaped {
         return Outcome.holds();
       }
       Path path = found.get();
-      List<String> known = Perpatch.held(type).stream().map(Perpatch::placeholder).toList();
+      List<String> known = Perpatch.held(type).stream().map(Perpatch::placeholder).distinct().sorted().toList();
       return Outcome.Verdict.of(PLACEHOLDER.matcher(path.shown()).results()
           .map(MatchResult::group)
           .filter(each -> !each.equals(NAME) && !known.contains(each))
@@ -449,6 +444,43 @@ public @interface Shaped {
                   ? "Write {name} for the node's own name."
                   : String.format("Write {name} for the node's own name, or %s for each patch's.",
                       String.join(" or ", known))))));
+    }
+  }
+
+  /**
+   * A placeholder in a path stands for one patch. Two patches the shape's
+   * owner holds may share a simple name, and so a placeholder, and then it
+   * could stand for either, so the shape is one per neither.
+   *
+   * @param paths the path each shape writes
+   */
+  @Require({PlaceholdersKnown.class, Path.Finds.class})
+  record PlaceholderNamesOnePatch(@Require(Path.Finds.class) @NonNull Relation<Path> paths)
+      implements Rule.Compile.Check {
+
+    @Override
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      Optional<Path> found = paths.about(element);
+      if (!(element instanceof Type type) || found.isEmpty()) {
+        return Outcome.holds();
+      }
+      Path path = found.get();
+      Optional<String> placeholder = Path.patch(path.shown());
+      List<String> patches = placeholder.stream()
+          .flatMap(named -> Perpatch.held(type).stream().filter(each -> Perpatch.placeholder(each).equals(named)))
+          .map(Type::display)
+          .sorted()
+          .toList();
+      if (patches.size() < 2) {
+        return Outcome.holds();
+      }
+      return Outcome.refused(Reason.Declaration.of(PlaceholderNamesOnePatch.class, type.display(),
+          "%s's path \"%s\" has %s, which %s share, so it could be one per %s.", path.shown(), placeholder.get(),
+          String.format("%s and %s", String.join(", ", patches.subList(0, patches.size() - 1)), patches.getLast()),
+          patches.size() == 2 ? "either" : "any of them")
+          .withFix(new Fix.Help(String.format(
+              "Write it inside an interface extending the patch it's for, or let %s hold only one of them.",
+              type.outermost().display()))));
     }
   }
 

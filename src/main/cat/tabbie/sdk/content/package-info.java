@@ -2,7 +2,7 @@
  * Content. An {@link Artifact} is one piece of provider-described content of
  * a family: a type of it a module registers, such as those a game's module
  * registers. Where a family's content goes is said by the
- * {@link cat.tabbie.sdk.moment.Install @Install} shapes nested in it, and
+ * {@link cat.tabbie.sdk.shape.Install @Install} shapes nested in it, and
  * the {@link cat.tabbie.sdk.registry.Registry registry} reads them to
  * say where a family installs.
  *
