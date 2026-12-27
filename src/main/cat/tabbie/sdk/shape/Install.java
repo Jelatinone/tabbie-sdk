@@ -5,7 +5,6 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.Set;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
@@ -30,12 +29,13 @@ import lombok.NonNull;
  * in, so content the form refuses fails the install before anything is
  * placed. On a distribution or family itself, which is the Cat's root, each
  * file unpacks over the root. Anywhere else it would install nothing, so it
- * is refused there, by its own rule beside it here.
+ * is refused there, by its own rule beside it here. Its files are for
+ * wherever it applies, as {@link Applies.Under} reads.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Install.OnShapeOrRoot.class, Install.Installs.class})
+@Ruled({Install.OnShapeOrRoot.class, Install.Installs.class, Applies.ReadsUnder.class})
 public @interface Install {
 
   /**
@@ -64,15 +64,6 @@ public @interface Install {
    * @param owner the registered type it is, or is written in, nearest first
    */
   record Installed(@NonNull Type about, @NonNull Registered.Named owner) implements Fact {
-
-    /**
-     * Returns the regions its files are for.
-     *
-     * @return the regions its {@code @Applies}, and those around it, name
-     */
-    public Set<Applies.Region> regions() {
-      return Applies.Region.read(about);
-    }
   }
 
   /**

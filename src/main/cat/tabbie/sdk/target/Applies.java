@@ -9,6 +9,7 @@ import java.lang.annotation.Target;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -23,6 +24,7 @@ import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.failure.Violation;
+import cat.tabbie.sdk.metatabbie.Patch;
 import cat.tabbie.sdk.moment.At;
 import cat.tabbie.sdk.moment.Moment;
 import cat.tabbie.sdk.registry.Registered;
@@ -34,7 +36,9 @@ import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
+import cat.tabbie.sdk.shape.Added;
 import cat.tabbie.sdk.shape.Install;
+import cat.tabbie.sdk.shape.Perpatch;
 import cat.tabbie.sdk.shape.Shaped;
 import cat.tabbie.sdk.target.Platform.Architecture;
 import cat.tabbie.sdk.target.Platform.Kernel;
@@ -54,12 +58,15 @@ import lombok.NonNull;
  * leaves out, it takes from the declaration enclosing it, so a family's
  * interface can say once which distributions its shapes serve, and each shape
  * only the versions it holds for. Each region of a nearer declaration takes
- * what it leaves out from each region enclosing it. Outside every
- * declaration, each element is every value. An empty array or text leaves an
- * element out, and {@link #ANY} names every value explicitly, since an
- * annotation cannot tell an element left out from one written as its default.
- * A distribution's own declaration says the environments it runs in. One that
- * nothing within it reads is refused.
+ * what it leaves out from each region enclosing it, and only narrows it: a
+ * distribution it names outside those around it is refused. Where a type is
+ * laid out narrows it first, as {@link Under} reads: written in a
+ * distribution, it applies to that distribution, and as an addition, only
+ * where what it adds to is. Outside every declaration, each element is every
+ * value. An empty array or text leaves an element out, and {@link #ANY} names
+ * every value explicitly, since an annotation cannot tell an element left out
+ * from one written as its default. A distribution's own declaration says the
+ * environments it runs in. One that nothing within it reads is refused.
  *
  * <p>
  * Bounds are read in the line the nearest
@@ -220,10 +227,11 @@ public @interface Applies {
     }
 
     /**
-     * Reads the regions a type or method is under: its own {@code @Applies}
-     * within those of each type it is written in, outwards. Each region takes
-     * what it leaves out from each region enclosing it, and a type declaring
-     * none keeps the enclosing regions as they are.
+     * Reads the regions declared around a type or method, as written: its own
+     * {@code @Applies} within those of each type it is written in, outwards.
+     * Each region takes what it leaves out from each region enclosing it, and
+     * a type declaring none keeps the enclosing regions as they are. Where it
+     * applies, counting where it is laid out, is what {@link Under} says.
      *
      * @param element the type or method
      * @return the regions it applies to, {@link #EVERY} alone when none is
@@ -294,8 +302,9 @@ public @interface Applies {
     /**
      * Checks a release has somewhere to go: an
      * {@link cat.tabbie.sdk.shape.Install @Install} shape of its
-     * distribution, or of a distribution it extends, applying to the
-     * release's environment and to the version of one of its targets.
+     * distribution, or of a distribution it extends, applying, as
+     * {@link Under} reads it, to the release's environment and to the version
+     * of one of its targets.
      *
      * @param registry the registry
      * @param build    release to check
@@ -306,8 +315,10 @@ public @interface Applies {
       Set<String> names = registry.about(build.distribution(), Distribution.GoesBy.class)
           .map(Distribution.Names::names)
           .orElse(Set.of());
+      Relation<Under> unders = registry.ordinance().facts(ReadsUnder.class);
       boolean installed = registry.ordinance().facts(Install.Installs.class).stream()
           .filter(each -> names.contains(each.owner().identity().canonical()))
+          .flatMap(each -> unders.about(each.about()).stream())
           .flatMap(each -> each.regions().stream())
           .anyMatch(region -> region.appliesTo(names) && region.appliesTo(build.environment())
               && build.targets().stream().anyMatch(candidate -> region.bounds().appliesTo(candidate.version())));
@@ -348,6 +359,57 @@ public @interface Applies {
       return distributed && bounded
           && (environments.isEmpty() || !other.environments.isEmpty() && environments.containsAll(other.environments))
           && (platforms.isEmpty() || !other.platforms.isEmpty() && platforms.containsAll(other.platforms));
+    }
+
+    /**
+     * Reads this region within one enclosing it, so a nearer declaration only
+     * narrows: the distributions where one goes by the other's, the
+     * environments and platforms both name, and each bound this region has,
+     * else the enclosing region's.
+     *
+     * @param enclosing the region enclosing it
+     * @param names     every name the distribution an identifier names goes
+     *                  by, itself included
+     * @return the targets both share, or empty when they share none
+     */
+    public Optional<Region> within(@NonNull Region enclosing, @NonNull Function<String, Set<String>> names) {
+      Optional<Set<String>> distributed = shared(distributions, enclosing.distributions,
+          (id, others) -> names.apply(id).stream().anyMatch(others::contains));
+      Optional<Set<Environment>> environed = shared(environments, enclosing.environments,
+          (each, others) -> others.contains(each));
+      Optional<Set<cat.tabbie.sdk.target.Platform>> platformed = shared(platforms, enclosing.platforms,
+          (each, others) -> others.contains(each));
+      if (distributed.isEmpty() || environed.isEmpty() || platformed.isEmpty()) {
+        return Optional.empty();
+      }
+      return Optional.of(new Region(distributed.get(),
+          new Bounds(bounds.since().or(enclosing.bounds::since), bounds.before().or(enclosing.bounds::before)),
+          environed.get(), platformed.get()));
+    }
+
+    /**
+     * Gives the values two regions share of one element, where no value is
+     * every value.
+     *
+     * @param <Value>   the kind of value
+     * @param nearer    the nearer region's values
+     * @param enclosing the enclosing region's values
+     * @param within    whether a value of one lies within the other's values
+     * @return the values both share, the other's when one is every value, or
+     *         empty when they share none
+     */
+    private static <Value> Optional<Set<Value>> shared(
+        Set<Value> nearer,
+        Set<Value> enclosing,
+        BiPredicate<Value, Set<Value>> within) {
+      if (nearer.isEmpty() || enclosing.isEmpty()) {
+        return Optional.of(nearer.isEmpty() ? enclosing : nearer);
+      }
+      Set<Value> shared = Stream.concat(
+          nearer.stream().filter(each -> within.test(each, enclosing)),
+          enclosing.stream().filter(each -> within.test(each, nearer)))
+          .collect(Collectors.toSet());
+      return Optional.of(shared).filter(each -> !each.isEmpty());
     }
 
     /**
@@ -615,6 +677,24 @@ public @interface Applies {
           .map(Registered.Named::about)
           .findFirst();
     }
+
+    /**
+     * Returns every name the distribution an {@code @Applies} names goes by.
+     *
+     * @param id    the identifier, as written
+     * @param named every registered type
+     * @param names every name each distribution goes by
+     * @return its names and the identifier, or the identifier alone when no
+     *         loaded module registers it
+     */
+    public static Set<String> goesBy(
+        @NonNull String id,
+        @NonNull Relation<Registered.Named> named,
+        @NonNull Relation<Distribution.Names> names) {
+      return Stream.concat(distribution(id, named).flatMap(names::about).stream()
+          .flatMap(each -> each.names().stream()), Stream.of(id))
+          .collect(Collectors.toSet());
+    }
   }
 
   /**
@@ -772,6 +852,206 @@ public @interface Applies {
           .flatMap(written -> written.strings("environments").stream())
           .map(Environment::valueOf)
           .collect(Collectors.toSet());
+    }
+  }
+
+  /**
+   * Where a type applies: where it is laid out, narrowed by every
+   * {@code @Applies} around it.
+   *
+   * @param about   the type
+   * @param regions the regions it applies to, at least one
+   */
+  record Under(@NonNull Type about, @NonNull Set<Region> regions) implements Fact {
+
+    /**
+     * Copies the regions.
+     */
+    public Under {
+      regions = Set.copyOf(regions);
+    }
+  }
+
+  /**
+   * A type applies only where it is laid out, and each {@code @Applies}
+   * around it, outermost first, only narrows that. It is laid out in what it
+   * adds to, wherever it is written, and otherwise in what it is written in:
+   * <ul>
+   * <li>a registered distribution is itself and every distribution extending
+   * it;</li>
+   * <li>a patch is where each shape holding it is, or where it is written
+   * when none does;</li>
+   * <li>an addition is where each type it adds to applies.</li>
+   * </ul>
+   * A declaration naming a distribution outside where the type already
+   * applies is refused, and so is one sharing no environment or platform with
+   * it. A patch's holders and a distribution's names may be another module's,
+   * so this waits until every module is loaded.
+   *
+   * @param perpatches how each shape is one per patch
+   * @param named      every registered type
+   * @param names      every name each distribution goes by
+   */
+  record ReadsUnder(
+      @Require(Perpatch.Finds.class) @NonNull Relation<Perpatch> perpatches,
+      @Require(Registered.NamesIdentifier.class) @NonNull Relation<Registered.Named> named,
+      @Require(Distribution.GoesBy.class) @NonNull Relation<Distribution.Names> names)
+      implements Rule.Runtime<Under> {
+
+    @Override
+    public Outcome<Under> process(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Outcome.holds();
+      }
+      try {
+        Set<Region> regions = laidOut(type, Set.of(type));
+        if (regions.isEmpty()) {
+          return Outcome.refused(Reason.Declaration.of(ReadsUnder.class, type.display(),
+              "%s applies nowhere, since what it is laid out in applies nowhere."));
+        }
+        for (Type level : type.around().reversed()) {
+          java.util.List<Values> written = Region.written(level);
+          Set<Region> enclosing = regions;
+          Optional<String> outside = written.stream()
+              .flatMap(each -> each.strings("to").stream())
+              .filter(id -> !id.equals(ANY) && enclosing.stream().noneMatch(region -> shares(id, region)))
+              .findFirst();
+          if (outside.isPresent()) {
+            String applied = String.join(", ", enclosing.stream()
+                .flatMap(region -> region.distributions().stream())
+                .distinct()
+                .sorted()
+                .toList());
+            return Outcome.refused(Reason.Declaration.of(ReadsUnder.class, type.display(),
+                "%s applies only to %s, so the @Applies on %s can't name %s.", applied, level.display(), outside.get())
+                .withFix(new Fix.Help("Name one of those, or one extending them, or lay it out in what it names.")));
+          }
+          regions = narrowed(written, regions);
+          if (regions.isEmpty()) {
+            return Outcome.refused(Reason.Declaration.of(ReadsUnder.class, type.display(), """
+                %s applies nowhere, since the @Applies on %s shares no environment or platform with where it \
+                already applies.""", level.display())
+                .withFix(new Fix.Help("Name an environment or platform it already applies in.")));
+          }
+        }
+        return Outcome.of(new Under(type, regions));
+      } catch (IllegalArgumentException exception) {
+        // A declaration that can't be read is refused where it is written, by ReadsBounds
+        return Outcome.holds();
+      }
+    }
+
+    /**
+     * Returns where a type is laid out: in what it adds to, in itself when it
+     * is a distribution or a patch something holds, and otherwise in what it
+     * is written in.
+     *
+     * @param type the type
+     * @param seen the types followed to reach it, itself included, so none is
+     *             followed twice
+     * @return the regions it is laid out in, {@link Region#EVERY} alone at the
+     *         Cat's root
+     */
+    private Set<Region> laidOut(Type type, Set<Type> seen) {
+      Optional<Added> added = Added.of(type);
+      if (added.isPresent()) {
+        return placed(added.get().to(), seen);
+      }
+      Optional<Registered.Named> distribution = named.about(type).filter(each -> type.is(Distribution.class));
+      if (distribution.isPresent()) {
+        return Set.of(new Region(Set.of(distribution.get().identity().canonical()), Region.Bounds.EVERY, Set.of(),
+            Set.of()));
+      }
+      java.util.List<Type> holders = type.is(Patch.class)
+          ? perpatches
+              .filter(each -> each.how() == Perpatch.How.EACH && each.patch().is(type))
+              .stream()
+              .map(Perpatch::about)
+              .toList()
+          : java.util.List.of();
+      if (!holders.isEmpty()) {
+        return placed(holders, seen);
+      }
+      return type.outer().map(outer -> laidOut(outer, seen)).orElse(Set.of(Region.EVERY));
+    }
+
+    /**
+     * Returns where each of some types applies, together, leaving out those
+     * already followed.
+     *
+     * @param types the types
+     * @param seen  the types followed so far
+     * @return the regions any of them applies to, {@link Region#EVERY} alone
+     *         when every one was followed already
+     */
+    private Set<Region> placed(java.util.List<Type> types, Set<Type> seen) {
+      java.util.List<Type> followed = types.stream().filter(each -> !seen.contains(each)).toList();
+      if (followed.isEmpty()) {
+        return Set.of(Region.EVERY);
+      }
+      Set<Type> next = Stream.concat(seen.stream(), followed.stream()).collect(Collectors.toSet());
+      return followed.stream()
+          .flatMap(each -> applied(each, next).stream())
+          .collect(Collectors.toSet());
+    }
+
+    /**
+     * Returns where a type applies: where it is laid out, narrowed by every
+     * {@code @Applies} around it, outermost first. Unlike
+     * {@link #process(Element)}, it refuses nothing, since what it reads is
+     * refused where it is processed.
+     *
+     * @param type the type
+     * @param seen the types followed to reach it, itself included
+     * @return the regions, empty when it applies nowhere
+     */
+    private Set<Region> applied(Type type, Set<Type> seen) {
+      Set<Region> regions = laidOut(type, seen);
+      for (Type level : type.around().reversed()) {
+        regions = narrowed(Region.written(level), regions);
+      }
+      return regions;
+    }
+
+    /**
+     * Narrows regions by the declarations on one type.
+     *
+     * @param written the declarations, empty for none
+     * @param regions the regions they are within
+     * @return the regions each declaration leaves within each region, the
+     *         regions as they are when there are no declarations
+     */
+    private Set<Region> narrowed(java.util.List<Values> written, Set<Region> regions) {
+      if (written.isEmpty()) {
+        return regions;
+      }
+      return regions.stream()
+          .flatMap(enclosing -> written.stream()
+              .flatMap(each -> Region.of(each, enclosing).within(enclosing, this::goesBy).stream()))
+          .collect(Collectors.toSet());
+    }
+
+    /**
+     * Whether a distribution an {@code @Applies} names shares a target with a
+     * region: whether it goes by one of the region's, or one of them goes by
+     * it.
+     *
+     * @param id     the identifier, as written
+     * @param region the region
+     * @return true when it does, or when the region is every distribution
+     */
+    private boolean shares(String id, Region region) {
+      return new Region(Set.of(id), Region.Bounds.EVERY, Set.of(), Set.of()).within(region, this::goesBy).isPresent();
+    }
+
+    /**
+     * Returns every name the distribution an identifier names goes by.
+     *
+     * @param id the identifier
+     * @return its names and the identifier
+     */
+    private Set<String> goesBy(String id) {
+      return NamesRegisteredDistributions.goesBy(id, named, names);
     }
   }
 }

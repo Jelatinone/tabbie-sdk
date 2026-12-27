@@ -21,9 +21,10 @@ import lombok.NonNull;
  * each World with what the family puts in it, and
  * {@code interface SettingsStarting extends ServerProperties, Moment<Start>}
  * is that file, with what happens at a start. It is so wherever it is
- * written. One registered is a new kind of what it extends instead, one
- * carrying {@code @Shaped} {@link Redefined redefines} it, and a record is a
- * value of it.
+ * written, and it applies only where what it adds to does, as
+ * {@link cat.tabbie.sdk.target.Applies.Under} reads. One registered is a new
+ * kind of what it extends instead, one carrying {@code @Shaped}
+ * {@link Redefined redefines} it, and a record is a value of it.
  *
  * @param about the type
  * @param to    what it adds to, in the order it extends them, at least one

@@ -11,11 +11,13 @@ import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.registry.Registry;
 import cat.tabbie.sdk.shape.Install;
+import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Compatibility;
 import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Parity;
 import cat.tabbie.sdk.target.Target;
 import cat.tabbie.sdk.tree.Shape;
+import cat.tabbie.sdk.rule.Relation;
 import lombok.NonNull;
 
 /**
@@ -38,8 +40,9 @@ public interface Artifact extends Release.Payload {
   /**
    * Whether a family's content installs on a distribution in an environment:
    * whether one of its {@link cat.tabbie.sdk.shape.Install @Install} shapes,
-   * or the family itself, applies there, by the {@code @Applies} written on
-   * it and on each type it is nested in.
+   * or the family itself, applies there, as
+   * {@link Applies.Under} reads it: where it is laid
+   * out, narrowed by the {@code @Applies} around it.
    *
    * @param registry     the registry
    * @param distribution the distribution's identifier
@@ -56,10 +59,12 @@ public interface Artifact extends Release.Payload {
         .map(Distribution.Names::names)
         .orElse(Set.of());
     Type kind = Type.of(family);
+    Relation<Applies.Under> underneathAllRelations = registry.ordinance().facts(Applies.ReadsUnder.class);
     return registry.ordinance().facts(Install.Installs.class).stream()
         .filter(installed -> installed.owner().about().is(Artifact.class))
         .filter(installed -> kind.is(installed.owner().about()) || installed.owner().about().is(kind))
-        .flatMap(installed -> installed.regions().stream())
+        .flatMap(installed -> underneathAllRelations.about(installed.about()).stream())
+        .flatMap(under -> under.regions().stream())
         .anyMatch(region -> region.appliesTo(names) && region.appliesTo(environment));
   }
 
@@ -155,7 +160,7 @@ public interface Artifact extends Release.Payload {
    * @return immutable relations
    */
   @NonNull
-  default Set<Relation> relations() {
+  default Set<Relationship> relations() {
     return details().relations();
   }
 
@@ -168,7 +173,7 @@ public interface Artifact extends Release.Payload {
    * @return immutable required coordinates
    */
   default Set<Coordinate> depends() {
-    return coordinates(Relation.Required.class);
+    return coordinates(Relationship.Required.class);
   }
 
   /**
@@ -178,7 +183,7 @@ public interface Artifact extends Release.Payload {
    * @return immutable conflicting coordinates
    */
   default Set<Coordinate> conflicts() {
-    return coordinates(Relation.Incompatible.class);
+    return coordinates(Relationship.Incompatible.class);
   }
 
   /**
@@ -188,10 +193,10 @@ public interface Artifact extends Release.Payload {
    * @param kind the kind of relation
    * @return the coordinates, empty when it has none of that kind
    */
-  private Set<Coordinate> coordinates(Class<? extends Relation> kind) {
+  private Set<Coordinate> coordinates(Class<? extends Relationship> kind) {
     return relations().stream()
         .filter(relation -> relation.getClass() == kind)
-        .map(Relation::coordinate)
+        .map(Relationship::coordinate)
         .collect(Collectors.toUnmodifiableSet());
   }
 
@@ -215,7 +220,7 @@ public interface Artifact extends Release.Payload {
       @NonNull Shape.File source,
       @NonNull Set<Target> targets,
       @NonNull Parity parity,
-      @NonNull Set<Relation> relations) {
+      @NonNull Set<Relationship> relations) {
 
     /**
      * Copies the sets and checks the declarations without reading content.
@@ -235,15 +240,15 @@ public interface Artifact extends Release.Payload {
       if (relations.stream().anyMatch(relation -> relation.coordinate().includes(coordinates))) {
         throw new IllegalArgumentException("Relations must not reference this artifact.");
       }
-      if (relations.stream().map(Relation::coordinate).distinct().count() != relations.size()) {
+      if (relations.stream().map(Relationship::coordinate).distinct().count() != relations.size()) {
         throw new IllegalArgumentException("A coordinate may have only one relation.");
       }
       List<Coordinate> compatible = relations.stream()
-          .filter(relation -> !(relation instanceof Relation.Incompatible))
-          .map(Relation::coordinate)
+          .filter(relation -> !(relation instanceof Relationship.Incompatible))
+          .map(Relationship::coordinate)
           .toList();
       if (relations.stream()
-          .filter(relation -> relation instanceof Relation.Incompatible)
+          .filter(relation -> relation instanceof Relationship.Incompatible)
           .anyMatch(conflict -> compatible.stream().anyMatch(other -> conflict.coordinate().includes(other)))) {
         throw new IllegalArgumentException("An incompatibility must not include another relation.");
       }
@@ -255,7 +260,8 @@ public interface Artifact extends Release.Payload {
    * {@link Coordinate#includes(Coordinate)}. The set of relation kinds is
    * closed so that every kind has a defined meaning during resolution.
    */
-  sealed interface Relation permits Relation.Required, Relation.Optional, Relation.Incompatible, Relation.Embedded {
+  sealed interface Relationship
+      permits Relationship.Required, Relationship.Optional, Relationship.Incompatible, Relationship.Embedded {
 
     /**
      * Returns the related catalog coordinate.
@@ -270,7 +276,7 @@ public interface Artifact extends Release.Payload {
      *
      * @param coordinate required coordinate
      */
-    record Required(@NonNull Coordinate coordinate) implements Relation {
+    record Required(@NonNull Coordinate coordinate) implements Relationship {
     }
 
     /**
@@ -278,7 +284,7 @@ public interface Artifact extends Release.Payload {
      *
      * @param coordinate optional coordinate
      */
-    record Optional(@NonNull Coordinate coordinate) implements Relation {
+    record Optional(@NonNull Coordinate coordinate) implements Relationship {
     }
 
     /**
@@ -286,7 +292,7 @@ public interface Artifact extends Release.Payload {
      *
      * @param coordinate incompatible coordinate
      */
-    record Incompatible(@NonNull Coordinate coordinate) implements Relation {
+    record Incompatible(@NonNull Coordinate coordinate) implements Relationship {
     }
 
     /**
@@ -294,7 +300,7 @@ public interface Artifact extends Release.Payload {
      *
      * @param coordinate embedded coordinate
      */
-    record Embedded(@NonNull Coordinate coordinate) implements Relation {
+    record Embedded(@NonNull Coordinate coordinate) implements Relationship {
     }
   }
 }

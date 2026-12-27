@@ -1,11 +1,7 @@
 package cat.tabbie.sdk.moment;
 
-import java.util.HashSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import cat.tabbie.sdk.code.Element;
 import cat.tabbie.sdk.code.Type;
@@ -70,16 +66,18 @@ public record Hold(@NonNull Optional<Held> held) implements Call {
 
   /**
    * Each {@link At} at a hold has an {@code At} at a {@link Resume} applying to
-   * every Cat it does: one extending only distributions it extends too, and
-   * applying, by {@link Applies @Applies}, at least as widely. The resume may
-   * come from any module, so this waits until every module is loaded.
+   * every Cat it does: applying at least as widely, as
+   * {@link Applies.Under} reads where each applies. The resume may come from
+   * any module, so this waits until every module is loaded.
    *
-   * @param ats   the call each {@code At} takes
-   * @param named every registered type
-   * @param names every name each distribution goes by
+   * @param ats    the call each {@code At} takes
+   * @param unders where each {@code At} applies
+   * @param named  every registered type
+   * @param names  every name each distribution goes by
    */
   public record Resumed(
       @Require(At.Takes.class) @NonNull Relation<Moment.Taking> ats,
+      @Require(Applies.ReadsUnder.class) @NonNull Relation<Applies.Under> unders,
       @Require(Registered.NamesIdentifier.class) @NonNull Relation<Registered.Named> named,
       @Require(Distribution.GoesBy.class) @NonNull Relation<Distribution.Names> names)
       implements Rule.Runtime.Check {
@@ -110,41 +108,20 @@ public record Hold(@NonNull Optional<Held> held) implements Call {
      * @return true when it does
      */
     private boolean covers(Type resuming, Type holding) {
-      Set<Type> held = new HashSet<>(holding.lineage());
-      if (!distributions(resuming).stream().allMatch(held::contains)) {
-        return false;
-      }
-      Set<Applies.Region> wide = Applies.Region.read(resuming);
-      return Applies.Region.read(holding).stream()
-          .allMatch(region -> wide.stream().anyMatch(each -> each.contains(region, this::goesBy)));
+      Set<Applies.Region> wide = regions(resuming);
+      return regions(holding).stream()
+          .allMatch(region -> wide.stream().anyMatch(each -> each.contains(region,
+              id -> Applies.NamesRegisteredDistributions.goesBy(id, named, names))));
     }
 
     /**
-     * Returns the distributions a type extends: the registered ones, which
-     * are what a Cat runs.
+     * Returns where an {@code At} applies.
      *
-     * @param type the type
-     * @return the distributions, itself among them when it is one
+     * @param at the {@code At}
+     * @return the regions, empty when it applies nowhere
      */
-    private static List<Type> distributions(Type type) {
-      return type.lineage().stream()
-          .filter(each -> each.is(Distribution.class) && each.has(Registered.class))
-          .toList();
-    }
-
-    /**
-     * Returns every name the distribution an identifier names goes by.
-     *
-     * @param id the identifier
-     * @return its names, or the identifier alone when no loaded module
-     *         registers it
-     */
-    private Set<String> goesBy(String id) {
-      return Applies.NamesRegisteredDistributions.distribution(id, named)
-          .flatMap(names::about)
-          .map(Distribution.Names::names)
-          .map(each -> Stream.concat(each.stream(), Stream.of(id)).collect(Collectors.toSet()))
-          .orElse(Set.of(id));
+    private Set<Applies.Region> regions(Type at) {
+      return unders.about(at).map(Applies.Under::regions).orElse(Set.of());
     }
   }
 }

@@ -15,6 +15,7 @@ import cat.tabbie.sdk.rule.Requirable;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
+import cat.tabbie.sdk.target.Applies;
 import lombok.NonNull;
 
 /**
@@ -23,7 +24,9 @@ import lombok.NonNull;
  * acts for, from anywhere: a distribution's own start, such as
  * {@code interface ServerStarting extends Java, At<Start>}, or content
  * changing a start it doesn't own, such as Java agents any Java server can
- * take.
+ * take. It applies where what it acts for does, wherever it is written,
+ * narrowed by the {@code @Applies} around it, as
+ * {@link Applies.Under} reads.
  *
  * <p>
  * Core hands each {@code At} at a call the call as it stands, starting empty,
@@ -41,7 +44,7 @@ import lombok.NonNull;
  * @param <Called> the call it acts at
  */
 @Ruled({Moment.IsInterface.class, At.Takes.class, At.Acts.class, Moment.RequiresItsOwn.class,
-    Moment.NeedsNamed.class})
+    Moment.NeedsNamed.class, Applies.ReadsUnder.class})
 public interface At<@Ruled Called extends Call> extends Requirable {
 
   /**
