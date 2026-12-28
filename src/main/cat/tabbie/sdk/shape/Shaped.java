@@ -107,12 +107,12 @@ public @interface Shaped {
   String NAME = "{name}";
 
   /**
-   * A kind of shape, which every shape extends through one of the four here:
-   * one file or folder, or a list of either. A moment's need takes a shape
-   * itself, naming it with {@link Require @Require}.
+   * A place in a Cat's tree, which every shape is, through one of the four
+   * here: one file or folder, or a list of either. A moment's need takes a
+   * shape itself, naming it with {@link Require @Require}.
    */
   @Ruled(Shaped.class)
-  interface Kind extends Requirable {
+  interface Place extends Requirable {
 
     /**
      * Whether a type is a shape, or has one nested in it.
@@ -121,14 +121,14 @@ public @interface Shaped {
      * @return true when it does
      */
     static boolean within(@NonNull Type type) {
-      return type.is(Kind.class) || type.nested().stream().anyMatch(Kind::within);
+      return type.is(Place.class) || type.nested().stream().anyMatch(Place::within);
     }
   }
 
   /**
    * One file.
    */
-  interface File extends Kind {
+  interface File extends Place {
 
     /**
      * Returns the file's node in the Cat. The runner implements it.
@@ -169,7 +169,7 @@ public @interface Shaped {
   /**
    * One folder.
    */
-  interface Folder extends Kind {
+  interface Folder extends Place {
 
     /**
      * Returns the folder's node in the Cat. The runner implements it.
@@ -211,7 +211,7 @@ public @interface Shaped {
   /**
    * Every file its {@value Shaped#NAME} matches, by the name it stands for.
    */
-  interface Files extends Kind {
+  interface Files extends Place {
 
     /**
      * Returns every file there, by the name its {@value Shaped#NAME} stands
@@ -252,7 +252,7 @@ public @interface Shaped {
   /**
    * Every folder its {@value Shaped#NAME} matches, by the name it stands for.
    */
-  interface Folders extends Kind {
+  interface Folders extends Place {
 
     /**
      * Returns every folder there, by the name its {@value Shaped#NAME}
@@ -305,7 +305,7 @@ public @interface Shaped {
 
     @Override
     public Outcome.Verdict<Refused> process(@NonNull Element element) {
-      return element instanceof Type type && type.is(Kind.class) && type.has(Shaped.class)
+      return element instanceof Type type && type.is(Place.class) && type.has(Shaped.class)
           && paths.about(type).isEmpty() && redefinitions.about(type).isEmpty()
               ? Outcome.refused(Reason.Declaration.of(BareOnlyOnRedefinition.class, type.display(),
                   "%s has @Shaped without a path, which marks a redefinition, but it redefines no shape.")
@@ -331,7 +331,7 @@ public @interface Shaped {
 
     @Override
     public Outcome.Verdict<Refused> process(@NonNull Element element) {
-      return element instanceof Type type && type.is(Kind.class) && !type.outermost().isExactly(Shaped.class)
+      return element instanceof Type type && type.is(Place.class) && !type.outermost().isExactly(Shaped.class)
           && paths.about(type).isEmpty() && redefinitions.about(type).isEmpty() && additions.about(type).isEmpty()
               ? Outcome.refused(Reason.Declaration.of(DefinitionHasPath.class, type.display(),
                   "%s is a %s shape that redefines none, so it needs a path of its own.",
@@ -578,7 +578,7 @@ public @interface Shaped {
           .filter(around -> Perpatch.holding(around).filter(same -> same.is(each.patch())).isPresent())
           .map(around -> Reason.Declaration.of(PatchNotNested.class, type.display(),
               "%s is inside %s, which is %s, so it's already part of each %s.", around.display(),
-              Perpatch.patch(around) && !around.is(Kind.class) ? "a patch" : "one per patch", each.patch().name())
+              Perpatch.patch(around) && !around.is(Place.class) ? "a patch" : "one per patch", each.patch().name())
               .withFix(named
                   ? new Fix.Help(String.format("Remove %s from its path.", Perpatch.placeholder(each.patch())))
                   : new Fix.Help(String.format("Declare it outside %s.", around.display())))));

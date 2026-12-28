@@ -18,6 +18,7 @@ import cat.tabbie.sdk.rule.Relation;
 import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
+import cat.tabbie.sdk.shape.Install;
 import lombok.NonNull;
 
 /**
@@ -31,13 +32,15 @@ import lombok.NonNull;
  *
  * <p>
  * It means the same on every type. What a type is beyond its name comes from
- * what it extends, whose own rules add to it. A
- * {@link cat.tabbie.sdk.distribution.Distribution distribution} goes by its
- * identifier and by that of every registered type it extends, so a type every
- * distribution of a kind extends, such as {@code acme:loader} for every mod
- * loader, names all of them at once. A {@link cat.tabbie.sdk.metatabbie.Patch
- * patch}'s identifier keys the parameters each one a Cat holds keeps, and a
- * content {@link cat.tabbie.sdk.content.Artifact family}'s keys what it keeps.
+ * what it extends, whose own rules add to it. An
+ * {@link cat.tabbie.sdk.target.Applies @Applies} naming a
+ * {@link cat.tabbie.sdk.distribution.Distribution distribution} names every
+ * registered distribution extending it too, so a type every distribution of a
+ * kind extends, such as {@code acme:loader} for every mod loader, names all of
+ * them at once. A {@link cat.tabbie.sdk.metatabbie.Patch patch}'s identifier
+ * keys the parameters each one a Cat holds keeps, and a content
+ * {@link cat.tabbie.sdk.content.Artifact family}'s keys what it keeps. Where
+ * any registered type's files can go is its {@link Install.Reach}.
  *
  * <p>
  * The names users see come from {@link #shown()}: the singular and the plural,
@@ -48,7 +51,7 @@ import lombok.NonNull;
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Ruled({Registered.NamesIdentifier.class, Registered.NamedOnce.class})
+@Ruled({Registered.NamesIdentifier.class, Registered.NamedOnce.class, Install.Reaches.class})
 public @interface Registered {
 
   /**

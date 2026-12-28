@@ -292,7 +292,7 @@ public @interface Require {
             ? Optional.empty()
             : Optional.of(String.format("its value, %s, or its change", value.map(Use::display).orElse("nothing")));
       }
-      if (source.is(Shaped.Kind.class)) {
+      if (source.is(Shaped.Place.class)) {
         return returns instanceof Use.Declared shape && shape.type().equals(source)
             ? Optional.empty()
             : Optional.of(String.format("the shape itself, %s", source.display()));

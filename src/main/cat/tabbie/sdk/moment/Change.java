@@ -175,7 +175,7 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
       return changed.filter(Use.Declared.class::isInstance)
           .map(Use.Declared.class::cast)
           .map(Use.Declared::type)
-          .filter(each -> type.is(each) && (each.is(Shaped.Kind.class) || each.is(Distribution.class)))
+          .filter(each -> type.is(each) && (each.is(Shaped.Place.class) || each.is(Distribution.class)))
           .isPresent()
               ? Outcome.holds()
               : Outcome.refused(Reason.Declaration.of(OfItself.class, type.display(),

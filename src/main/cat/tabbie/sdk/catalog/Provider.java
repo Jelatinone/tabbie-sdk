@@ -165,11 +165,12 @@ public interface Provider<Result, Published extends Release<?>> extends Queryabl
     }
 
     /**
-     * Returns artifact families of which a match must publish at least one.
+     * Returns registered families, by identity, of which a match must publish
+     * at least one.
      *
      * @return family filter, empty for any
      */
-    default Set<Class<? extends Artifact>> families() {
+    default Set<Identity<Artifact>> families() {
       return Set.of();
     }
 
@@ -199,14 +200,14 @@ public interface Provider<Result, Published extends Release<?>> extends Queryabl
      * @param identifier direct coordinates
      * @param text       search text
      * @param targets    target filter
-     * @param families   artifact family filter
+     * @param families   registered family filter, by identity
      * @param duration   provider-interpreted duration
      */
     record Default(
         @NonNull Optional<Coordinate> identifier,
         @NonNull Optional<String> text,
         @NonNull Set<Target> targets,
-        @NonNull Set<Class<? extends Artifact>> families,
+        @NonNull Set<Identity<Artifact>> families,
         @NonNull Optional<Duration> duration) implements Search {
 
       /**
@@ -236,7 +237,7 @@ public interface Provider<Result, Published extends Release<?>> extends Queryabl
        * @param families families of which a match must publish one
        * @return updated criteria
        */
-      public Default withFamilies(@NonNull Set<Class<? extends Artifact>> families) {
+      public Default withFamilies(@NonNull Set<Identity<Artifact>> families) {
         return new Default(identifier, text, targets, families, duration);
       }
 

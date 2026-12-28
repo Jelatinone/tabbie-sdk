@@ -4,8 +4,13 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 
+import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.distribution.Component;
 import cat.tabbie.sdk.distribution.Distribution;
+import cat.tabbie.sdk.failure.Reason;
+import cat.tabbie.sdk.failure.Violation;
+import cat.tabbie.sdk.registry.Registry;
+import cat.tabbie.sdk.shape.Install;
 import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Target;
 import lombok.NonNull;
@@ -113,9 +118,8 @@ public interface Product {
    * separate releases, on channels of their own. Where its content goes is
    * not the release's to say: its distribution's
    * {@link cat.tabbie.sdk.shape.Install @Install} shapes applying to its
-   * targets say it, by version, and the
-   * {@link cat.tabbie.sdk.target.Applies.Region#check
-   * regions check} one does.
+   * targets say it, by version, and {@link #check(Registry)} checks one
+   * does.
    *
    * @param coordinates   exact release coordinates
    * @param releaseName   non-blank display name
@@ -185,6 +189,30 @@ public interface Product {
      */
     public Environment environment() {
       return targets.iterator().next().environment();
+    }
+
+    /**
+     * Checks the release has somewhere to go: its distribution reaches, as
+     * its {@link Install.Reach} says, the version of one of its targets in
+     * its environment, through an {@code @Install} shape of its own or of a
+     * distribution it extends.
+     *
+     * @param registry the registry
+     * @return this release
+     * @throws Violation with {@link Reason.Registry.Incomplete} when no such
+     *                   shape takes what the release holds
+     */
+    public Build check(@NonNull Registry registry) {
+      Optional<Type> served = registry.named(distribution, Distribution.class);
+      boolean installed = served.isPresent() && registry.about(distribution, Install.Reaches.class)
+          .filter(reach -> targets.stream()
+              .anyMatch(target -> reach.appliesTo(served.get(), target.version(), target.environment())))
+          .isPresent();
+      if (!installed) {
+        throw new Violation(new Reason.Registry.Incomplete(coordinates.canonical(),
+            content.iterator().next().getClass().getName()));
+      }
+      return this;
     }
   }
 }

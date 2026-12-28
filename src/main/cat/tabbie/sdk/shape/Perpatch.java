@@ -93,7 +93,7 @@ public record Perpatch(@NonNull Type about, @NonNull Type patch, @NonNull How ho
    * @return the patch, or empty when it is neither
    */
   static Optional<Type> holding(@NonNull Type type) {
-    return patch(type) && !type.is(Shaped.Kind.class) ? Optional.of(type) : of(type).map(Perpatch::patch);
+    return patch(type) && !type.is(Shaped.Place.class) ? Optional.of(type) : of(type).map(Perpatch::patch);
   }
 
   /**

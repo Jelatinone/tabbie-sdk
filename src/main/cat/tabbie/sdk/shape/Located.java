@@ -47,7 +47,7 @@ public record Located(@NonNull Type about, @NonNull List<String> parts, @NonNull
         .or(() -> Added.of(type).map(each -> of(each.target())));
     List<String> parts = Path.of(type)
         .map(own -> Stream.concat(inside(type)
-            .filter(around -> !around.has(Registered.class) && around.is(Shaped.Kind.class))
+            .filter(around -> !around.has(Registered.class) && around.is(Shaped.Place.class))
             .map(around -> of(around).parts().stream())
             .orElse(Stream.of()), own.parts().stream()).toList())
         .or(() -> extended.map(Located::parts))

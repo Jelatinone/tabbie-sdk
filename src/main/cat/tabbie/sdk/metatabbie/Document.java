@@ -186,7 +186,7 @@ public interface Document<Value> extends Requirable {
      *         is the Cat's
      */
     static Optional<Type> patch(@NonNull Type type) {
-      return type.is(Patch.class) && !type.is(Shaped.Kind.class)
+      return type.is(Patch.class) && !type.is(Shaped.Place.class)
           ? Optional.of(type)
           : Perpatch.of(type).map(Perpatch::patch);
     }

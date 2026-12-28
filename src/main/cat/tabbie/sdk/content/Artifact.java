@@ -1,6 +1,7 @@
 package cat.tabbie.sdk.content;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -11,13 +12,10 @@ import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.registry.Registry;
 import cat.tabbie.sdk.shape.Install;
-import cat.tabbie.sdk.target.Applies;
 import cat.tabbie.sdk.target.Compatibility;
-import cat.tabbie.sdk.target.Environment;
 import cat.tabbie.sdk.target.Parity;
 import cat.tabbie.sdk.target.Target;
 import cat.tabbie.sdk.tree.Shape;
-import cat.tabbie.sdk.rule.Relation;
 import lombok.NonNull;
 
 /**
@@ -38,47 +36,22 @@ import lombok.NonNull;
 public interface Artifact extends Release.Payload {
 
   /**
-   * Whether a family's content installs on a distribution in an environment:
-   * whether one of its {@link cat.tabbie.sdk.shape.Install @Install} shapes,
-   * or the family itself, applies there, as
-   * {@link Applies.Under} reads it: where it is laid
-   * out, narrowed by the {@code @Applies} around it.
-   *
-   * @param registry     the registry
-   * @param distribution the distribution's identifier
-   * @param environment  the environment
-   * @param family       the family, a type of it, or a family it is a type of
-   * @return true when an install shape of the family applies there
-   */
-  static boolean supports(
-      @NonNull Registry registry,
-      @NonNull Identity<Distribution> distribution,
-      @NonNull Environment environment,
-      @NonNull Class<?> family) {
-    Set<String> names = registry.about(distribution, Distribution.GoesBy.class)
-        .map(Distribution.Names::names)
-        .orElse(Set.of());
-    Type kind = Type.of(family);
-    Relation<Applies.Under> underneathAllRelations = registry.ordinance().facts(Applies.ReadsUnder.class);
-    return registry.ordinance().facts(Install.Installs.class).stream()
-        .filter(installed -> installed.owner().about().is(Artifact.class))
-        .filter(installed -> kind.is(installed.owner().about()) || installed.owner().about().is(kind))
-        .flatMap(installed -> underneathAllRelations.about(installed.about()).stream())
-        .flatMap(under -> under.regions().stream())
-        .anyMatch(region -> region.appliesTo(names) && region.appliesTo(environment));
-  }
-
-  /**
-   * Assesses this artifact on a target: unsupported where its family installs
-   * nowhere on the target's distribution and environment, and otherwise
-   * supported where it names the target.
+   * Assesses this artifact on a target: unsupported where no family it is of
+   * reaches the target's distribution, version and environment, as its
+   * {@link Install.Reach} says, and otherwise supported where it names the
+   * target.
    *
    * @param registry the registry
    * @param target   the target
    * @return the assessment
    */
   default Compatibility compatibility(@NonNull Registry registry, @NonNull Target target) {
-    if (!supports(registry, target.distribution(), target.environment(), getClass())) {
+    Type kind = Type.of(getClass());
+    Optional<Type> distribution = registry.named(target.distribution(), Distribution.class);
+    boolean reached = distribution.isPresent() && registry.ordinance().facts(Install.Reaches.class).stream()
+        .filter(reach -> kind.is(reach.about()))
+        .anyMatch(reach -> reach.appliesTo(distribution.get(), target.version(), target.environment()));
+    if (!reached) {
       return Compatibility.UNSUPPORTED;
     }
     return targets().stream().anyMatch(candidate -> candidate.match(target))

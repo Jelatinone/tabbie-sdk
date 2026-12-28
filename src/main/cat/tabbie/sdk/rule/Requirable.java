@@ -16,7 +16,7 @@ import lombok.NonNull;
  * What {@link Require @Require} may name, each one of its {@link #KINDS
  * kinds}: a {@link Rule}, which gives facts; a {@link Moment} or an {@link At},
  * which acts at a call; a {@link Document}, whose value a need takes; and a
- * {@link Shaped.Kind shape}, which a need takes itself. On a type, it names
+ * {@link Shaped.Place shape}, which a need takes itself. On a type, it names
  * types of the type's own kind among those {@link #ORDERED ordered}, so a rule
  * comes after rules, and a moment after moments.
  *
@@ -46,7 +46,7 @@ public interface Requirable {
       Document.class,
 
       // Give itself
-      Shaped.Kind.class);
+      Shaped.Place.class);
 
   /**
    * The kinds that come after others, which {@code @Require} on a type orders:
@@ -71,7 +71,7 @@ public interface Requirable {
    *
    * @param kinds the kinds
    * @return such as {@code Moment}, or {@code Rule, Moment or At}, each named
-   *         within the types it is written in, as {@code Shaped.Kind}
+   *         within the types it is written in, as {@code Shaped.Place}
    */
   static String shown(@NonNull List<Class<? extends Requirable>> kinds) {
     List<String> names = kinds.stream()

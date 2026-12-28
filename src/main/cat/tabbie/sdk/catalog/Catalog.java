@@ -5,6 +5,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.List;
 import java.util.stream.Stream;
 
 import cat.tabbie.sdk.code.Element;
@@ -74,10 +75,15 @@ public @interface Catalog {
       if (!(element instanceof Type type)) {
         return Outcome.holds();
       }
-      return type.has(Catalog.class) && !type.has(Registered.class) && !boundedWithin(type)
-          ? Outcome.refused(Reason.Declaration.redundant(OnRegisteredOrBound.class, type.display(), "Catalog",
-              "it isn't registered, and nothing within it bounds versions"))
-          : Outcome.holds();
+      try {
+        return type.has(Catalog.class) && !type.has(Registered.class) && !boundedWithin(type)
+            ? Outcome.refused(Reason.Declaration.redundant(OnRegisteredOrBound.class, type.display(), "Catalog",
+                "it isn't registered, and nothing within it bounds versions"))
+            : Outcome.holds();
+      } catch (IllegalArgumentException exception) {
+        // Applies.Parses refuses a declaration that can't be parsed, where it is written
+        return Outcome.holds();
+      }
     }
 
     /**
@@ -86,13 +92,11 @@ public @interface Catalog {
      *
      * @param type the type
      * @return true when one does
+     * @throws IllegalArgumentException when a declaration can't be parsed
      */
     private static boolean boundedWithin(Type type) {
       return Stream.concat(Stream.<Element>of(type), type.methods().stream())
-          .anyMatch(element -> Applies.Region.written(element).stream()
-              .anyMatch(written -> Stream.of("since", "before")
-                  .flatMap(key -> written.string(key).stream())
-                  .anyMatch(bound -> !bound.equals(Applies.ANY))))
+          .anyMatch(element -> Applies.Written.of(element).stream().anyMatch(Applies.Written::bounded))
           || type.nested().stream().anyMatch(OnRegisteredOrBound::boundedWithin);
     }
   }
@@ -100,7 +104,9 @@ public @interface Catalog {
   /**
    * The type a {@code @Catalog} names reads and orders versions: it implements
    * {@code Version} of itself, and has a public constructor taking a
-   * version's id.
+   * version's id. Every element within the type it sits on inherits its line,
+   * the nearest's where several are around, so a declaration's bounds read
+   * in the line around it.
    */
   record NamesOrderedVersion() implements Rule.Compile<Line> {
 
@@ -113,6 +119,11 @@ public @interface Catalog {
       return ordered(version) && reads(version)
           ? Outcome.of(new Line(type, version))
           : Outcome.refused(refuse(type.display(), version.name()));
+    }
+
+    @Override
+    public List<Element> inheritsFrom(@NonNull Element element) {
+      return List.copyOf(element.around());
     }
 
     /**

@@ -40,7 +40,7 @@ public @interface Tracked {
 
     @Override
     public Outcome.Verdict<Refused> process(@NonNull Element element) {
-      return element instanceof Type type && !Shaped.Kind.within(type)
+      return element instanceof Type type && !Shaped.Place.within(type)
           ? Outcome.refused(Reason.Declaration.redundant(AboutFiles.class, type.display(),
               type.has(Tracked.class) ? "Tracked" : "Untracked", "nothing within it is a shape"))
           : Outcome.holds();

@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import cat.tabbie.sdk.catalog.Catalog;
 import cat.tabbie.sdk.catalog.Identity;
@@ -13,11 +12,8 @@ import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.registry.Registered;
-import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
 import cat.tabbie.sdk.rule.Refused;
-import cat.tabbie.sdk.rule.Relation;
-import cat.tabbie.sdk.rule.Require;
 import cat.tabbie.sdk.rule.Rule;
 import cat.tabbie.sdk.rule.Ruled;
 import cat.tabbie.sdk.target.Applies;
@@ -58,8 +54,7 @@ import lombok.NonNull;
  * never instantiated, a distribution is an interface. These rules are a
  * distribution's, beside it here.
  */
-@Ruled({ Distribution.IsInterface.class, Distribution.GoesBy.class, Catalog.OneNearest.class,
-    Applies.OneNearestEnvironments.class })
+@Ruled({ Distribution.IsInterface.class, Catalog.OneNearest.class, Applies.OneNearestEnvironments.class })
 public interface Distribution {
 
   /**
@@ -84,42 +79,6 @@ public interface Distribution {
           .toList();
     }
     return levels;
-  }
-
-  /**
-   * Every name a distribution goes by: its own identifier and that of every
-   * registered type it extends, as {@link Applies} names them.
-   *
-   * @param about the distribution
-   * @param names the identifiers
-   */
-  record Names(@NonNull Type about, @NonNull Set<String> names) implements Fact {
-
-    /**
-     * Copies the names.
-     */
-    public Names {
-      names = Set.copyOf(names);
-    }
-  }
-
-  /**
-   * Gives every name each distribution goes by. What it extends may be
-   * another module's, so this waits until every module is loaded.
-   *
-   * @param named every registered type
-   */
-  record GoesBy(@Require(Registered.NamesIdentifier.class) @NonNull Relation<Registered.Named> named)
-      implements Rule.Runtime<Names> {
-
-    @Override
-    public Outcome<Names> process(@NonNull Element element) {
-      return element instanceof Type type
-          ? Outcome.of(new Names(type, named.within(lineage(type).stream().flatMap(List::stream).toList()).stream()
-              .map(each -> each.identity().canonical())
-              .collect(Collectors.toSet())))
-          : Outcome.holds();
-    }
   }
 
   /**

@@ -1,7 +1,6 @@
 package cat.tabbie.sdk.moment;
 
 import java.time.Duration;
-import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -10,9 +9,10 @@ import cat.tabbie.sdk.rule.Ruled;
 import lombok.NonNull;
 
 /**
- * Starts a Cat. Core hands it, empty, to each {@link At} at the start, in
- * order, and runs what the last one returns says, as its {@link Running}. A
- * start that says nothing to run is refused.
+ * Starts a Cat. Core hands each {@link At} at the start, in order, what the
+ * one before returned, the first an {@link Unsaid}, and runs what the last
+ * one returns says, as its {@link Running}. A start that says nothing to run
+ * is refused.
  *
  * <p>
  * A {@link Moment moment}'s {@code before} runs before the game starts,
@@ -22,34 +22,21 @@ import lombok.NonNull;
  * <p>
  * Any number of Cats may run at once, so nothing at a start may assume it is
  * the only one running.
- *
- * @param running what core runs, empty until an {@code At} says
  */
 @Ruled({Moment.Planned.class, Moment.Refusable.class})
-public record Start(@NonNull Optional<Running> running) implements Call {
+public sealed interface Start extends Call permits Start.Unsaid, Start.Running {
 
   /**
-   * Starts with nothing said yet, as core hands the first {@code At} the
+   * A start saying nothing to run yet, as core hands the first {@code At} the
    * start.
    */
-  public Start() {
-    this(Optional.empty());
-  }
-
-  /**
-   * Says what core runs.
-   *
-   * @param running the process
-   * @return the start, running it
-   */
-  public Start withRunning(@NonNull Running running) {
-    return new Start(Optional.of(running));
+  record Unsaid() implements Start {
   }
 
   /**
    * What a start says core runs. Core owns the one process it starts.
    */
-  public sealed interface Running permits Running.Managed {
+  sealed interface Running extends Start permits Running.Managed {
 
     /**
      * A process core starts and owns until it ends: it can type into it, knows
