@@ -299,7 +299,7 @@ public sealed interface Reason {
     }
 
     /**
-     * Refuses a parameter, a record's field or a command's argument of a type
+     * Refuses a parameter, a record's field or a command's word of a type
      * no parameter can be.
      *
      * @param rule        the rule refusing it

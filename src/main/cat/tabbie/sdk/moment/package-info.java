@@ -6,6 +6,8 @@
  * or a {@link cat.tabbie.sdk.moment.Change}. A
  * {@link cat.tabbie.sdk.moment.Moment} acts before and after one, and an
  * {@link cat.tabbie.sdk.moment.At} at it, saying what core does. A
- * {@link cat.tabbie.sdk.moment.Command} is something the user calls by name.
+ * {@link cat.tabbie.sdk.moment.Command} is something users run by its word,
+ * changing the document it is nested in, and
+ * {@link cat.tabbie.sdk.moment.Help @Help} says what it does.
  */
 package cat.tabbie.sdk.moment;

@@ -30,7 +30,6 @@ import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.failure.Violation;
 import cat.tabbie.sdk.form.Properties;
 import cat.tabbie.sdk.moment.Change;
-import cat.tabbie.sdk.moment.Command;
 import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Fact;
 import cat.tabbie.sdk.rule.Outcome;
@@ -66,7 +65,9 @@ import lombok.NonNull;
  * list of those or of records, outside a file. Typed with a
  * {@link Patch patch}, or a list of one, it refers to ones the Cat holds,
  * and is kept by their names, such as a server's setting naming the World
- * it runs; it has no default, since the player picks them. A record's
+ * it runs; it has no default, since the player picks them. In a file,
+ * {@link Inline @Inline} writes the patch's own parameters there too, under
+ * their keys. A record's
  * fields carrying this annotation too are what users set, each one of the
  * same types but a record; its other fields come from the parameter's
  * default. A record with one such field, such as
@@ -90,7 +91,7 @@ import lombok.NonNull;
     Parameter.OnKeyedShapeOrRegistered.class, Parameter.FileKeepsKeys.class,
     Parameter.HasRegisteredOwner.class, Parameter.OverrideNotRestated.class, Parameter.HasDefault.class,
     Parameter.DefaultMethodTakingNothing.class, Parameter.TypeAllowed.class, Parameter.RecordMarksFields.class,
-    Parameter.LoneFieldNamesNoKey.class, Parameter.KeysUnique.class, Command.RecordsUnique.class,
+    Parameter.LoneFieldNamesNoKey.class, Parameter.KeysUnique.class,
     Parameter.Declares.class, Parameter.Defaults.class, Document.Retains.class, Document.KeptOnce.class })
 public @interface Parameter {
 
@@ -295,13 +296,13 @@ public @interface Parameter {
      * @throws Violation with {@link Reason.Registry.Unreachable} when a field
      *                   can't be read
      */
-    public List<Change.Before<Object>> changes(@NonNull Element element, @NonNull Object before,
+    public List<Change<Object>> changes(@NonNull Element element, @NonNull Object before,
         @NonNull Object after) {
-      List<Change.Before<Object>> changes = new ArrayList<>(List.of(new Change.Before<>(element, before, after)));
+      List<Change<Object>> changes = new ArrayList<>(List.of(new Change<>(element, before, after)));
       for (Component field : record().map(Declared::fields).orElse(List.of())) {
         try {
           java.lang.reflect.Method accessor = field.reflected().orElseThrow().getAccessor();
-          changes.add(new Change.Before<>(field, accessor.invoke(before), accessor.invoke(after)));
+          changes.add(new Change<>(field, accessor.invoke(before), accessor.invoke(after)));
         } catch (ReflectiveOperationException exception) {
           throw new Violation(new Reason.Registry.Unreachable(field.display()), exception);
         }
@@ -593,8 +594,9 @@ public @interface Parameter {
 
   /**
    * No two of a type's parameters, nor two fields of one bundle, share a key.
-   * In a file, a bundle's fields are the file's keys. Each clash is refused
-   * at the parameter repeating a key one before it holds.
+   * In a file, a bundle's fields are the file's keys, and so are the
+   * parameters of a patch an {@link Inline @Inline} parameter names. Each
+   * clash is refused at the parameter repeating a key one before it holds.
    */
   @Require(FileKeepsKeys.class)
   record KeysUnique() implements Rule.Compile.Check {
@@ -615,12 +617,16 @@ public @interface Parameter {
       boolean file = type.is(Shaped.File.class);
       Map<String, List<String>> keys = new LinkedHashMap<>();
       Map<String, List<String>> owners = new LinkedHashMap<>();
-      inherited.values().forEach(parameter -> held(keys, owners, parameter.key(), parameter.name(), ""));
+      inherited.values().forEach(parameter -> {
+        held(keys, owners, parameter.key(), parameter.name(), "");
+        inlined(parameter, file).forEach(each -> held(keys, owners, each.key(), each.name(), ""));
+      });
       for (Declared parameter : Declared.declaredOn(type)) {
         if (inherited.containsKey(parameter.name())) {
           continue;
         }
         held(keys, owners, parameter.key(), parameter.name(), parameter.name());
+        inlined(parameter, file).forEach(each -> held(keys, owners, each.key(), each.name(), parameter.name()));
         Optional<Type.Record> bundle = parameter.record().filter(record -> Declared.fields(record).size() > 1);
         if (bundle.isEmpty()) {
           continue;
@@ -637,6 +643,22 @@ public @interface Parameter {
         }
       }
       return Outcome.Verdict.of(shared(type.display(), keys, owners, name));
+    }
+
+    /**
+     * Returns the parameters a file's parameter writes beside it: those of the
+     * patch it names, when it is {@link Inline @Inline}.
+     *
+     * @param parameter the parameter
+     * @param file      whether it is kept in a file
+     * @return the patch's parameters, inherited first, none when it inlines
+     *         nothing
+     */
+    private static List<Declared> inlined(Declared parameter, boolean file) {
+      return file && parameter.about().has(Inline.class) && parameter.type() instanceof Use.Declared patch
+          ? Stream.concat(Declared.inheritedBy(patch.type()).stream(), Declared.declaredOn(patch.type()).stream())
+              .toList()
+          : List.of();
     }
 
     /**
@@ -705,10 +727,10 @@ public @interface Parameter {
    */
   @Require(Declares.class)
   record Defaults(@Require(Declares.class) @NonNull Relation<Declared> declared)
-      implements Rule.Runtime<Change.Before<Object>> {
+      implements Rule.Runtime<Change<Object>> {
 
     @Override
-    public Outcome<Change.Before<Object>> process(@NonNull Element element) {
+    public Outcome<Change<Object>> process(@NonNull Element element) {
       Optional<Declared> found = declared.about(element);
       Optional<Type> around = switch (element) {
         case Method method when method.declaring() instanceof Type.Interface type -> Optional.of(type);

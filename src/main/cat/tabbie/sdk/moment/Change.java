@@ -12,7 +12,6 @@ import cat.tabbie.sdk.distribution.Distribution;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
 import cat.tabbie.sdk.metatabbie.Document;
-import cat.tabbie.sdk.rule.Event;
 import cat.tabbie.sdk.rule.Outcome;
 import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Relation;
@@ -23,50 +22,38 @@ import cat.tabbie.sdk.shape.Shaped;
 import lombok.NonNull;
 
 /**
- * A document's value before and after users change it, as a
- * {@link Moment moment} at the change is handed it, such as one typing a new
- * difficulty into the running game. It may leave the value as it was: then
- * {@link #before()} and {@link #after()} are equal, and {@link #changed()} is
- * false. A change no moment takes applies at the next start, and Tabbie says
- * so.
+ * A parameter's value before and after users change it: a document's, a
+ * method's or a bundle's field's. Core hands the change first, as the value
+ * {@link Given given} to the parameter, to the rules judging it, such as a
+ * bound, then to each {@link Moment moment} at the change, such as one typing
+ * a new difficulty into the running game. It may leave the value as it was:
+ * then {@link #before()} and {@link #after()} are equal, and
+ * {@link #changed()} is false. A change no moment takes applies at the next
+ * start, and Tabbie says so.
  *
  * <p>
  * A moment's {@code before} may refuse the change, worked out as core plans
  * it; its {@code after} runs only while the game is up. Nothing is at a
  * change, as {@link NothingAt} says.
  *
- * @param <Value> the document's value
+ * @param <Value> the parameter's value
+ * @param about   the document, method or field changing
+ * @param before  the old value
+ * @param after   the new value
  */
 @Ruled({Moment.Planned.class, Moment.Refusable.class, Moment.WhileUp.class, Change.NothingAt.class,
     Change.OfItself.class})
-public sealed interface Change<Value> extends Call permits Change.Before, Change.Of {
+public record Change<Value>(@NonNull Element about, @NonNull Value before, @NonNull Value after)
+    implements Call, Given<Value> {
 
   /**
-   * Returns the value before the change.
+   * Returns the new value, the one about to be given.
    *
-   * @return the old value
+   * @return the value after
    */
-  @NonNull
-  Value before();
-
-  /**
-   * Returns the value after the change.
-   *
-   * @return the new value
-   */
-  @NonNull
-  Value after();
-
-  /**
-   * Makes a change from two values, as the runner and tests do.
-   *
-   * @param <Value> the values' type
-   * @param before  the old value
-   * @param after   the new value
-   * @return the change
-   */
-  static <Value> Change<Value> of(@NonNull Value before, @NonNull Value after) {
-    return new Of<>(before, after);
+  @Override
+  public Value value() {
+    return after;
   }
 
   /**
@@ -75,10 +62,10 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
    *
    * @param <Part> the part's type
    * @param part   reads the part from a value
-   * @return the part before and after
+   * @return the part before and after, about the same parameter
    */
-  default <Part> Change<Part> map(@NonNull Function<? super Value, ? extends Part> part) {
-    return of(part.apply(before()), part.apply(after()));
+  public <Part> Change<Part> map(@NonNull Function<? super Value, ? extends Part> part) {
+    return new Change<>(about, part.apply(before), part.apply(after));
   }
 
   /**
@@ -86,8 +73,8 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
    *
    * @return true when before and after differ
    */
-  default boolean changed() {
-    return !Objects.equals(before(), after());
+  public boolean changed() {
+    return !Objects.equals(before, after);
   }
 
   /**
@@ -96,9 +83,9 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
    * @param action what to do with the new value
    * @throws IOException when the action fails or is refused
    */
-  default void ifChanged(@NonNull Action<? super Value> action) throws IOException {
+  public void ifChanged(@NonNull Action<? super Value> action) throws IOException {
     if (changed()) {
-      action.apply(after());
+      action.apply(after);
     }
   }
 
@@ -108,7 +95,7 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
    * @param <Value> the value's type
    */
   @FunctionalInterface
-  interface Action<Value> {
+  public interface Action<Value> {
 
     /**
      * Acts on a new value.
@@ -120,30 +107,6 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
   }
 
   /**
-   * A change about to happen, to a parameter or a field of the bundle it
-   * holds: the {@link Event} a rule asks for to refuse it, such as
-   * {@link cat.tabbie.sdk.modifier.Min.AtLeast}.
-   *
-   * @param <Value> the parameter's type
-   * @param about   the method or field
-   * @param before  the old value
-   * @param after   the new value
-   */
-  record Before<Value>(@NonNull Element about, @NonNull Value before, @NonNull Value after)
-      implements Change<Value>, Event {
-  }
-
-  /**
-   * A change of two given values.
-   *
-   * @param before  the old value
-   * @param after   the new value
-   * @param <Value> the values' type
-   */
-  record Of<Value>(@NonNull Value before, @NonNull Value after) implements Change<Value> {
-  }
-
-  /**
    * A moment at a change takes the change of what it extends: a document's,
    * as the value it holds, such as {@code Moment<Change<Level>>} on a
    * document of a {@code Level}; or a shape's or a distribution's, whose
@@ -152,7 +115,7 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
    *
    * @param moments the call each moment takes
    */
-  record OfItself(@Require(Moment.Takes.class) @NonNull Relation<Moment.Taking> moments)
+  public record OfItself(@Require(Moment.Takes.class) @NonNull Relation<Moment.Taking> moments)
       implements Rule.Compile.Check {
 
     @Override
@@ -191,7 +154,7 @@ public sealed interface Change<Value> extends Call permits Change.Before, Change
    *
    * @param ats the call each {@code At} takes
    */
-  record NothingAt(@Require(At.Takes.class) @NonNull Relation<Moment.Taking> ats) implements Rule.Compile.Check {
+  public record NothingAt(@Require(At.Takes.class) @NonNull Relation<Moment.Taking> ats) implements Rule.Compile.Check {
 
     @Override
     public Outcome.Verdict<Refused> process(@NonNull Element element) {

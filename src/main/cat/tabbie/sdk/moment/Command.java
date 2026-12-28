@@ -1,25 +1,17 @@
 package cat.tabbie.sdk.moment;
 
-import java.lang.annotation.Documented;
-import java.lang.annotation.ElementType;
-import java.lang.annotation.Retention;
-import java.lang.annotation.RetentionPolicy;
-import java.lang.annotation.Target;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
 
+import cat.tabbie.sdk.code.Component;
 import cat.tabbie.sdk.code.Element;
-import cat.tabbie.sdk.code.Method;
-import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.code.Use;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
+import cat.tabbie.sdk.metatabbie.Document;
 import cat.tabbie.sdk.metatabbie.Parameter;
+import cat.tabbie.sdk.registry.Registered;
 import cat.tabbie.sdk.rule.Outcome;
 import cat.tabbie.sdk.rule.Refused;
 import cat.tabbie.sdk.rule.Require;
@@ -28,134 +20,120 @@ import cat.tabbie.sdk.rule.Ruled;
 import lombok.NonNull;
 
 /**
- * Marks something the user calls by name, written with its project, as in
- * {@code tabbie:acme kick alex}. It sits on a public method of a
- * bundle, the record a {@link cat.tabbie.sdk.metatabbie.Parameter} returns,
- * and returns the bundle's replacement, which is kept as the parameter's
- * value: while the game runs, the parameter's change methods act on it, and
- * while it's stopped, the next start renders it. Its Javadoc is its help.
+ * Something users run, changing the parameter document it is nested in: a
+ * record of the words they give, such as {@code Op(String player)}. It is
+ * {@link Registered registered}, and users call it by that identifier, as in
+ * {@code tabbie minecraft-java:op alex}, so its name is canonical, stays as it
+ * is when the record is renamed, and is listed with what its module adds.
+ * Core makes the record from the words, hands each to the bounds written on
+ * its component as a {@link Word}, runs it on what the document holds, and
+ * keeps what it returns: a change of the document, so each
+ * {@link Moment moment} at that change acts on it. {@link Help @Help} on the
+ * record and on each component says what it and each word do. Its rules,
+ * beside it here, run at every type implementing it.
  *
- * <p>
- * Each of its arguments takes words: a string, a number, a boolean or an
- * enum, an {@code Optional} of one, which may be left out, or a {@code List}
- * of them, last, taking the rest. A single parameter needs no command, since
- * core sets any parameter by its key.
+ * @param <Value> what its document holds
  */
-@Documented
-@Retention(RetentionPolicy.RUNTIME)
-@Target(ElementType.METHOD)
-@Ruled({Command.OnBundle.class, Command.PublicReturningBundle.class, Command.ArgumentsAreWords.class})
-public @interface Command {
+@Ruled({Command.InItsDocument.class, Command.IsRegistered.class, Command.ComponentsAreWords.class})
+public interface Command<Value> {
 
   /**
-   * Returns the word the user calls it by.
+   * Runs the command on what its document holds.
    *
-   * @return the word, or empty for the method's name in kebab case
+   * @param value what the document holds
+   * @return what it holds once the command has run, the value itself when
+   *         nothing changes
    */
-  String value() default "";
+  @NonNull
+  Value run(@NonNull Value value);
 
   /**
-   * A command sits on a bundle, the record a parameter returns.
+   * A word users give a command, about to be given to its component: the
+   * {@link Given} a bound on the component judges.
+   *
+   * @param <Value> the word's type, as read
+   * @param about   the component
+   * @param value   the word, as read
    */
-  record OnBundle() implements Rule.Compile.Check {
+  record Word<Value>(@NonNull Element about, @NonNull Value value) implements Given<Value> {
+  }
+
+  /**
+   * A command is a record nested in the parameter document it changes, and
+   * runs on what that document holds.
+   */
+  record InItsDocument() implements Rule.Compile.Check {
 
     @Override
     public Outcome.Verdict<Refused> process(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+      if (!(element instanceof Type type) || type.isExactly(Command.class)) {
         return Outcome.holds();
       }
-      return type instanceof Type.Record
-          ? Outcome.holds()
-          : Outcome.refused(Reason.Declaration.displaced(OnBundle.class, type.display(method), "Command",
-              "a bundle, the record a parameter returns"));
+      if (!(type instanceof Type.Record)) {
+        return Outcome.refused(Reason.Declaration.of(InItsDocument.class, type.display(),
+            "%s is a command, so it is a record of the words users give.")
+            .withFix(new Fix.Help("Make it a record.")));
+      }
+      Optional<Type> document = type.outer().filter(Document::declared).filter(outer -> outer.has(Parameter.class));
+      if (document.isEmpty()) {
+        return Outcome.refused(Reason.Declaration.of(InItsDocument.class, type.display(),
+            "%s is a command, so it is nested in the parameter document it changes.")
+            .withFix(new Fix.Help("Nest it in a Document carrying @Parameter.")));
+      }
+      Optional<Use> runs = type.argument(Command.class);
+      Optional<Use> holds = document.get().argument(Document.class);
+      return Outcome.Verdict.of(runs.flatMap(each -> holds
+          .filter(held -> !held.sameAs(each))
+          .map(held -> Reason.Declaration.of(InItsDocument.class, type.display(),
+              "%s runs on %s, but %s holds %s.", each.display(), document.get().display(), held.display())
+              .withFix(new Fix.Help(String.format("Make it a Command<%s>.", held.display()))))));
     }
   }
 
   /**
-   * A command is public and returns the bundle it replaces.
+   * A command is registered, by the identifier users call it by.
    */
-  @Require(OnBundle.class)
-  record PublicReturningBundle() implements Rule.Compile.Check {
+  @Require(InItsDocument.class)
+  record IsRegistered() implements Rule.Compile.Check {
 
     @Override
     public Outcome.Verdict<Refused> process(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
-        return Outcome.holds();
-      }
-      return method.modifiers().contains(Modifier.PUBLIC) && method.returns().qualified().equals(type.qualified())
-          ? Outcome.holds()
-          : Outcome.refused(Reason.Declaration.unfit(PublicReturningBundle.class, type.display(method),
-              "Command", String.format("is public and returns the %s it replaces", type.name())));
+      return element instanceof Type.Record record && record.is(Command.class) && !record.has(Registered.class)
+          ? Outcome.refused(Reason.Declaration.of(IsRegistered.class, record.display(),
+              "%s is a command, so it is registered by the identifier users call it by.")
+              .withFix(new Fix.Add("@Registered", "with that identifier, such as acme:kick")))
+          : Outcome.holds();
     }
   }
 
   /**
-   * Each argument of a command is a word: a string, a number, a boolean or
-   * an enum, or a record of one of them; an {@code Optional} of one; or, last,
-   * a {@code List} of them.
+   * Each component of a command is a word: a string, a number, a boolean or
+   * an enum; an {@code Optional} of one, which users may leave out; or, last,
+   * a {@code List} of them, taking the rest.
    */
-  @Require(OnBundle.class)
-  record ArgumentsAreWords() implements Rule.Compile.Check {
+  @Require(InItsDocument.class)
+  record ComponentsAreWords() implements Rule.Compile.Check {
 
     @Override
     public Outcome.Verdict<Refused> process(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)) {
+      if (!(element instanceof Type.Record record) || !record.is(Command.class)) {
         return Outcome.holds();
       }
-      List<Use> arguments = method.arguments();
-      for (int index = 0; index < arguments.size(); index++) {
-        Use argument = arguments.get(index);
+      List<Component> components = record.components();
+      for (int index = 0; index < components.size(); index++) {
+        Use argument = components.get(index).type();
         Optional<Use> word = argument instanceof Use.Declared declared && (declared.is(Optional.class)
-            || declared.is(List.class) && index == arguments.size() - 1)
+            || declared.is(List.class) && index == components.size() - 1)
                 ? declared.arguments().stream().findFirst()
                 : Optional.of(argument);
         if (word.filter(each -> Parameter.Declared.worded(each, true, true)
             && !(each instanceof Use.Declared declared && declared.type() instanceof Type.Record))
             .isEmpty()) {
-          return Outcome.refused(Reason.Declaration.unkeepable(ArgumentsAreWords.class, String.format(
-              "%s.%s's argument %d", type.display(), method.name(), index + 1), argument.named()));
+          return Outcome.refused(Reason.Declaration.unkeepable(ComponentsAreWords.class,
+              components.get(index).display(), argument.named()));
         }
       }
       return Outcome.holds();
-    }
-  }
-
-  /**
-   * No two of a type's parameters, inherited or its own, return the same
-   * record with commands, since a command names the record it belongs to.
-   * {@code @Parameter} names it, and it is refused at the parameter repeating
-   * a record one before it returns.
-   */
-  @Require(Parameter.FileKeepsKeys.class)
-  record RecordsUnique() implements Rule.Compile.Check {
-
-    @Override
-    public Outcome.Verdict<Refused> process(@NonNull Element element) {
-      if (!(element instanceof Method method) || !(method.parent().orElseThrow() instanceof Type type)
-          || type instanceof Type.Record) {
-        return Outcome.holds();
-      }
-      Map<String, Parameter.Declared> inherited = new LinkedHashMap<>();
-      Parameter.Declared.inheritedBy(type).forEach(parameter -> inherited.put(parameter.name(), parameter));
-      if (inherited.containsKey(method.name())) {
-        return Outcome.holds();
-      }
-      Map<String, List<String>> bundles = new LinkedHashMap<>();
-      Stream.concat(inherited.values().stream(), Parameter.Declared.declaredOn(type).stream()
-          .filter(parameter -> !inherited.containsKey(parameter.name())))
-          .filter(parameter -> parameter.record()
-              .filter(each -> each.methods().stream().anyMatch(command -> command.has(Command.class)))
-              .isPresent())
-          .forEach(parameter -> bundles.computeIfAbsent(parameter.type().qualified(), _ -> new ArrayList<>())
-              .add(parameter.name()));
-      return Outcome.Verdict.of(bundles.entrySet().stream()
-          .filter(entry -> entry.getValue().size() > 1 && entry.getValue().get(1).equals(method.name()))
-          .findFirst()
-          .map(entry -> Reason.Declaration.of(RecordsUnique.class, type.display(), """
-              %1$s declares two parameters of %2$s, %3$s and %4$s, so a command on %2$s couldn't tell which it \
-              changes.""", entry.getKey().substring(entry.getKey().lastIndexOf('.') + 1), entry.getValue().get(0),
-              entry.getValue().get(1))
-              .withFix(new Fix.Help("Give each its own record type."))));
     }
   }
 }

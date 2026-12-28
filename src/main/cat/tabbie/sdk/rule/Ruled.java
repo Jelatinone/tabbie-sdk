@@ -23,8 +23,9 @@ import lombok.NonNull;
  * <p>
  * An annotation's rules run at each element it is written on, and at each
  * element carrying it on an annotation written there; a type's rules run at
- * the type and at every type extending it: the rules on {@code @Command} check
- * every command, and those on a type every type extending it.
+ * the type and at every type extending it: the rules on {@code @Install}
+ * check every shape installing files, and those on {@code Command} every
+ * command.
  *
  * <p>
  * A value may name another annotation or type carrying {@code @Ruled}
