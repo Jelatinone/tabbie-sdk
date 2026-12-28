@@ -3,6 +3,7 @@ package cat.tabbie.sdk.platform;
 import java.io.IOException;
 
 import cat.tabbie.sdk.failure.Refusal;
+import cat.tabbie.sdk.target.Platform;
 import lombok.NonNull;
 
 /**
@@ -28,8 +29,8 @@ public interface Machine {
   ScopedValue<Machine> CURRENT = ScopedValue.newInstance();
 
   /**
-   * Refuses every claim, since no Cat runs here: the machine
-   * {@link #current()} gives when none is bound.
+   * Refuses every claim, and has no platform to say, since no Cat runs here:
+   * the machine {@link #current()} gives when none is bound.
    */
   Machine REFUSING = new Machine() {
 
@@ -39,6 +40,11 @@ public interface Machine {
         case Port port -> String.format("Nothing runs a Cat here, so port %d/%s can't be claimed.", port.number(),
             port.protocol());
       });
+    }
+
+    @Override
+    public Platform platform() throws Refusal {
+      throw Refusal.of("Nothing runs a Cat here, so it runs on no platform.");
     }
   };
 
@@ -52,6 +58,19 @@ public interface Machine {
    *                 the machine can't give it, saying why
    */
   void claim(@NonNull Resource resource) throws Refusal;
+
+  /**
+   * Returns the platform a Cat runs on here: the host's, for a Persistent
+   * Cat, or the container's, for an Ephemeral one, whatever the host is. A
+   * start reads it to pick what was written for that platform, such as a
+   * launch script's arguments.
+   *
+   * @return the platform
+   * @throws Refusal with {@link cat.tabbie.sdk.failure.Reason.Declined} when
+   *                 no Cat runs here
+   */
+  @NonNull
+  Platform platform() throws Refusal;
 
   /**
    * Returns the machine bound for the work running now.

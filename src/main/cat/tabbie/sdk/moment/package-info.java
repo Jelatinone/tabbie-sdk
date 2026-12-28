@@ -3,7 +3,8 @@
  * {@link cat.tabbie.sdk.moment.Call} is something core does: a
  * {@link cat.tabbie.sdk.moment.Start}, a {@link cat.tabbie.sdk.moment.Stop}, a
  * {@link cat.tabbie.sdk.moment.Hold}, a {@link cat.tabbie.sdk.moment.Resume}
- * or a {@link cat.tabbie.sdk.moment.Change}. A
+ * or a {@link cat.tabbie.sdk.moment.Change} of a Cat, or, on Home, a
+ * {@link cat.tabbie.sdk.moment.Build} of a release's files. A
  * {@link cat.tabbie.sdk.moment.Moment} acts before and after one, and an
  * {@link cat.tabbie.sdk.moment.At} at it, saying what core does. A
  * {@link cat.tabbie.sdk.moment.Command} is something users run by its word,

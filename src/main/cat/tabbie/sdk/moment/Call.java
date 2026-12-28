@@ -1,10 +1,11 @@
 package cat.tabbie.sdk.moment;
 
 /**
- * Something core does to a Cat, which a {@link Moment} acts before and after
- * and an {@link At} acts at: a {@link Start}, a {@link Stop}, a {@link Hold}
- * of its saving, a {@link Resume}, or a {@link Change} of a document. Each is a
- * value core hands over, and an {@code At} returns, carrying what it says core
+ * Something core does, which a {@link Moment} acts before and after and an
+ * {@link At} acts at: to a Cat, a {@link Start}, a {@link Stop}, a
+ * {@link Hold} of its saving, a {@link Resume}, or a {@link Change} of a
+ * document; or, on Home, a {@link Build} of a release's files. Each is a value
+ * core hands over, and an {@code At} returns, carrying what it says core
  * does, such as what a start runs.
  *
  * <p>
@@ -14,5 +15,5 @@ package cat.tabbie.sdk.moment;
  * carries {@code @Ruled}. A call with nothing at it does what its own Javadoc
  * says.
  */
-public sealed interface Call permits Start, Stop, Hold, Resume, Change {
+public sealed interface Call permits Start, Stop, Hold, Resume, Change, Build {
 }

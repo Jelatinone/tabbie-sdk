@@ -18,8 +18,9 @@
  * declaration and checking it by the SDK's rules</li>
  * <li>{@link cat.tabbie.sdk.shape}: shapes, the files and folders a type says
  * something about</li>
- * <li>{@link cat.tabbie.sdk.moment}: the moments declarations act at, such as
- * where the lock's files are installed, a parameter's changes and commands</li>
+ * <li>{@link cat.tabbie.sdk.moment}: the calls declarations act at, such as a
+ * start, a build of a release's files and a parameter's changes, and
+ * commands</li>
  * <li>{@link cat.tabbie.sdk.dialogue}: what work says and hears, such as a
  * question, a line for the game, or progress</li>
  * <li>{@link cat.tabbie.sdk.metatabbie}: what a Cat keeps and wears, such as
