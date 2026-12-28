@@ -18,22 +18,22 @@ import lombok.NonNull;
 /**
  * A place beneath a root on a plate: a file or a directory at its own
  * {@link Address}, whether or not anything exists there. A node reports the
- * {@link Rule rules} declared at its place, which core composes for the Cat:
+ * {@link Rule rules} declared at its place, which core composes for its root:
  * the permissions they give are checked while a change is described here,
  * and again when a lease carries it out.
  *
  * <p>
- * A {@link cat.tabbie.sdk.revision.Workspace Plate} implements the nodes of its
- * tree as views of its own files, so a change carried out on the plate shows
- * in its tree at once, and the same work sees a rehearsal's overlay or the Cat
- * itself depending only on the plate it runs on. Changes are described from
- * nodes as images, and carried out only through the {@link Lease leases}
- * nodes grant. A plate implements only each node's {@link #address()},
- * {@link #parent()}, {@link #state()} and {@link #rules()}, a directory's
- * {@link Directory#children() children} and the places it
+ * A {@link cat.tabbie.sdk.revision.Workspace workspace} implements the nodes of
+ * its trees as views of its own files, so a change carried out on it shows in
+ * its trees at once, and the same work sees a rehearsal's overlay or its root
+ * itself, Home or a Cat, depending only on the workspace it runs on. Changes
+ * are described from nodes as images, and carried out only through the
+ * {@link Lease leases} nodes grant. A workspace implements only each node's
+ * {@link #address()}, {@link #parent()}, {@link #state()} and {@link #rules()},
+ * a directory's {@link Directory#children() children} and the places it
  * {@link Directory#file(Address) names}, and a file's
  * {@link Shape.File#describe() description} and leases; everything else here
- * follows from those. Plates' nodes are safe for concurrent use.
+ * follows from those. Workspaces' nodes are safe for concurrent use.
  */
 public sealed interface Node extends Shape permits Node.File, Node.Directory {
 

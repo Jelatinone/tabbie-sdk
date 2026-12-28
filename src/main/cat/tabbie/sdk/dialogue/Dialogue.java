@@ -3,6 +3,8 @@ package cat.tabbie.sdk.dialogue;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
+import java.util.OptionalLong;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -10,24 +12,26 @@ import cat.tabbie.sdk.failure.Refusal;
 import lombok.NonNull;
 
 /**
- * What a moment says, and what it hears back: a question for the user, a
- * line typed into the running game, or a wait for the game's output. A
- * dialogue sends itself, as in {@code Dialogue.input("save-off").send()}, to
- * the {@link Delegate} showing dialogue for the work running now. A question
- * is asked once, while a plan is worked out; input and waits reach the
- * running game, and are refused when none runs.
+ * What work says, and what it hears back: a question for the user, a line
+ * typed into the running game, a wait for the game's output, or how far work
+ * has come. A dialogue sends itself, as in
+ * {@code Dialogue.input("save-off").send()}, to the {@link Delegate} showing
+ * dialogue for the work running now. A question is asked once, while a plan
+ * is worked out; input and waits reach the running game, and are refused when
+ * none runs; progress is shown as work goes, and dropped where nothing shows
+ * it.
  *
  * @param <Reply> what it hears back
  */
-public sealed interface Dialogue<Reply> permits Dialogue.Question, Dialogue.Input, Dialogue.Await {
+public sealed interface Dialogue<Reply> permits Dialogue.Question, Dialogue.Input, Dialogue.Await, Dialogue.Progress {
 
   /**
    * Sends it to the delegate showing dialogue for the work running now.
    *
    * @return what it hears back
    * @throws Refusal with {@link cat.tabbie.sdk.failure.Reason.Declined} when
-   *                 nothing shows dialogue here, nobody can answer, or no game
-   *                 runs to hear it
+   *                 it needs an answer or a game, and nothing shows dialogue
+   *                 here, nobody can answer, or no game runs to hear it
    */
   default Reply send() throws Refusal {
     return Delegate.current().deliver(this);
@@ -63,6 +67,32 @@ public sealed interface Dialogue<Reply> permits Dialogue.Question, Dialogue.Inpu
    */
   static Await await(@NonNull String pattern, @NonNull Duration timeout) {
     return new Await(pattern, timeout);
+  }
+
+  /**
+   * Says how far work on a subject has come, out of how much there is.
+   *
+   * @param subject   what the work is on, such as a file's address
+   * @param completed how much is done
+   * @param total     how much there is
+   * @param unit      what is counted
+   * @return the progress
+   */
+  static Progress progress(@NonNull String subject, long completed, long total, @NonNull Progress.Unit unit) {
+    return new Progress(subject, completed, OptionalLong.of(total), unit);
+  }
+
+  /**
+   * Says how far work on a subject has come, when how much there is isn't
+   * known.
+   *
+   * @param subject   what the work is on, such as a file's address
+   * @param completed how much is done
+   * @param unit      what is counted
+   * @return the progress
+   */
+  static Progress progress(@NonNull String subject, long completed, @NonNull Progress.Unit unit) {
+    return new Progress(subject, completed, OptionalLong.empty(), unit);
   }
 
   /**
@@ -143,6 +173,100 @@ public sealed interface Dialogue<Reply> permits Dialogue.Question, Dialogue.Inpu
   }
 
   /**
+   * How far work on a subject has come, counted in a unit, such as a
+   * download's bytes. It hears nothing back: it is shown as work goes, and
+   * dropped where nothing shows dialogue.
+   *
+   * @param subject   what the work is on, such as a file's address
+   * @param completed how much is done
+   * @param total     how much there is, or empty when it isn't known
+   * @param unit      what is counted
+   */
+  record Progress(
+      @NonNull String subject,
+      long completed,
+      @NonNull OptionalLong total,
+      @NonNull Unit unit) implements Dialogue<Void> {
+
+    /**
+     * Checks the counts.
+     *
+     * @throws IllegalArgumentException when a count is negative
+     */
+    public Progress {
+      if (completed < 0 || total.isPresent() && total.getAsLong() < 0) {
+        throw new IllegalArgumentException("Progress counts are not negative.");
+      }
+    }
+
+    /**
+     * Renders it as one line for a person, with the share done when how much
+     * there is is known and not yet reached.
+     *
+     * @return the rendered line
+     */
+    @NonNull
+    public String render() {
+      String done = unit.render(completed);
+      if (total.isEmpty() || total.getAsLong() == completed) {
+        return String.format("%s  %s", subject, done);
+      }
+      long whole = total.getAsLong();
+      return String.format(Locale.ROOT, "%s  %s of %s (%d%%)", subject, done, unit.render(whole),
+          whole == 0 ? 100 : completed * 100 / whole);
+    }
+
+    /**
+     * What progress counts.
+     */
+    public enum Unit {
+
+      /**
+       * Bytes, rendered in binary multiples.
+       */
+      BYTE {
+        @Override
+        public String render(long count) {
+          if (count < 1024) {
+            return String.format(Locale.ROOT, "%d B", count);
+          }
+          int exponent = (63 - Long.numberOfLeadingZeros(count)) / 10;
+          return String.format(Locale.ROOT, "%.1f %ciB", count / Math.pow(1024, exponent),
+              "KMGTPE".charAt(exponent - 1));
+        }
+      },
+
+      /**
+       * Archive entries.
+       */
+      ENTRY {
+        @Override
+        public String render(long count) {
+          return String.format(Locale.ROOT, count == 1 ? "%d entry" : "%d entries", count);
+        }
+      },
+
+      /**
+       * Files.
+       */
+      FILE {
+        @Override
+        public String render(long count) {
+          return String.format(Locale.ROOT, count == 1 ? "%d file" : "%d files", count);
+        }
+      };
+
+      /**
+       * Renders a count of this unit.
+       *
+       * @param count how many
+       * @return the rendered count
+       */
+      public abstract String render(long count);
+    }
+  }
+
+  /**
    * Whoever shows dialogue: a terminal, the GUI, the agent's log, a check.
    * Core supplies one for each front end, and binds it for the work it runs.
    */
@@ -155,21 +279,25 @@ public sealed interface Dialogue<Reply> permits Dialogue.Question, Dialogue.Inpu
     ScopedValue<Delegate> CURRENT = ScopedValue.newInstance();
 
     /**
-     * Refuses every dialogue, since nothing shows it here: the delegate
-     * {@link #current()} gives when none is bound.
+     * Refuses every dialogue that needs an answer or a game, since nothing
+     * shows dialogue here, and drops progress: the delegate {@link #current()}
+     * gives when none is bound.
      */
     Delegate REFUSING = new Delegate() {
 
       @Override
       public <Reply> Reply deliver(Dialogue<Reply> dialogue) throws Refusal {
-        throw Refusal.of(switch (dialogue) {
-          case Dialogue.Question<?> question -> String.format(
-              "Nothing shows dialogue here, so nobody can answer \"%s\".", question.prompt());
-          case Dialogue.Input input -> String.format(
-              "Nothing shows dialogue here, so \"%s\" can't be typed into the game.", input.line());
-          case Dialogue.Await await -> String.format(
-              "Nothing shows dialogue here, so the game's output can't be waited on for \"%s\".", await.pattern());
-        });
+        switch (dialogue) {
+          case Dialogue.Progress _ -> {
+            return null;
+          }
+          case Dialogue.Question<?> question -> throw Refusal.of(String.format(
+              "Nothing shows dialogue here, so nobody can answer \"%s\".", question.prompt()));
+          case Dialogue.Input input -> throw Refusal.of(String.format(
+              "Nothing shows dialogue here, so \"%s\" can't be typed into the game.", input.line()));
+          case Dialogue.Await await -> throw Refusal.of(String.format(
+              "Nothing shows dialogue here, so the game's output can't be waited on for \"%s\".", await.pattern()));
+        }
       }
     };
 
