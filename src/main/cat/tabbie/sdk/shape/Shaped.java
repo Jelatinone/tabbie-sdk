@@ -47,7 +47,7 @@ import lombok.NonNull;
  * more, wherever it is written, and a shape nested in it is laid out inside
  * what it adds to. So a family's {@code interface Worlds extends World} lays
  * out what it holds in each World, and
- * {@code interface EulaStarting extends Eula, Moment<Start>} is the file, with
+ * {@code interface EulaOnStart extends Eula, Moment<Start>} is the file, with
  * what happens at a {@link cat.tabbie.sdk.moment.Call call}, and no shape of
  * its own. A shape extending another with {@code @Shaped} redefines it, by
  * identity: where it is, how it is kept, when it applies; with a path where it

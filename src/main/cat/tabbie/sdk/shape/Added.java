@@ -19,7 +19,7 @@ import lombok.NonNull;
  * a {@link cat.tabbie.sdk.moment.Call call}, belongs to each of it, and is
  * laid out inside it. So a family's {@code interface Worlds extends World} is
  * each World with what the family puts in it, and
- * {@code interface SettingsStarting extends ServerProperties, Moment<Start>}
+ * {@code interface EulaOnStart extends Eula, Moment<Start>}
  * is that file, with what happens at a start. It is so wherever it is
  * written, and it applies only where what it adds to does, as
  * {@link cat.tabbie.sdk.target.Applies.Under} reads. One registered is a new

@@ -20,7 +20,8 @@
  * something about</li>
  * <li>{@link cat.tabbie.sdk.moment}: the moments declarations act at, such as
  * where the lock's files are installed, a parameter's changes and commands</li>
- * <li>{@link cat.tabbie.sdk.dialogue}: what moments say and hear</li>
+ * <li>{@link cat.tabbie.sdk.dialogue}: what work says and hears, such as a
+ * question, a line for the game, or progress</li>
  * <li>{@link cat.tabbie.sdk.metatabbie}: what a Cat keeps and wears, such as
  * its saves</li>
  * <li>{@link cat.tabbie.sdk.modifier}: what is written beside a declaration to
@@ -37,8 +38,8 @@
  * <li>{@link cat.tabbie.sdk.failure}: why work fails, and the violations and
  * refusals carrying the reason</li>
  * <li>{@link cat.tabbie.sdk.revision}: descriptions of change, the deferred
- * work that carries them out, the plates it runs on, and the observer of what
- * happens</li>
+ * work that carries them out, and the workspaces it runs on, Home's or a
+ * Cat's</li>
  * <li>{@link cat.tabbie.sdk.form}: shapes read in a format</li>
  * <li>{@link cat.tabbie.sdk.catalog}: providers, their projects, releases and
  * coordinates</li>

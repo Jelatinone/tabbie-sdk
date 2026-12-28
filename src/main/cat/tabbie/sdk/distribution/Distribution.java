@@ -50,7 +50,7 @@ import lombok.NonNull;
  * {@link cat.tabbie.sdk.moment.At At} at each
  * {@link cat.tabbie.sdk.moment.Call call}, which may be declared anywhere,
  * such as nested in it, extending it:
- * {@code interface ServerStarting extends Java, At<Start>}. Being proxied,
+ * {@code interface ServerOnStart extends Java, At<Start>}. Being proxied,
  * never instantiated, a distribution is an interface. These rules are a
  * distribution's, beside it here.
  */

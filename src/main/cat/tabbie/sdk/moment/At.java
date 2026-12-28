@@ -22,7 +22,7 @@ import lombok.NonNull;
  * Something acting at a {@link Call}, saying what core does: what a start
  * runs, or what a hold says is safe to copy. A type extends it beside what it
  * acts for, from anywhere: a distribution's own start, such as
- * {@code interface ServerStarting extends Java, At<Start>}, or content
+ * {@code interface ServerOnStart extends Java, At<Start>}, or content
  * changing a start it doesn't own, such as Java agents any Java server can
  * take. It applies where what it acts for does, wherever it is written,
  * narrowed by the {@code @Applies} around it, as
