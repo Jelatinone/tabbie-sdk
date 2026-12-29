@@ -7,12 +7,14 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
 import cat.tabbie.sdk.code.Element;
+import cat.tabbie.sdk.code.Method;
+import cat.tabbie.sdk.code.Modifier;
 import cat.tabbie.sdk.code.Type;
 import cat.tabbie.sdk.failure.Reason;
 import cat.tabbie.sdk.failure.Reason.Declaration.Fix;
@@ -67,7 +69,8 @@ import lombok.NonNull;
     Shaped.PlaceholdersKnown.class, Shaped.PlaceholderNamesOnePatch.class, Shaped.MovedPartNamesPatch.class,
     Shaped.ReadsFormOrPatch.class, Shaped.PatchReadByFolder.class, Shaped.PatchNotNested.class,
     Shaped.ListPerPatchNamesPatchAndEach.class, Shaped.OnePlaceholderAtMost.class, Shaped.PlaceholderInLastPart.class,
-    Shaped.ManyNamesEach.class, Shaped.NameLeavesOutExtension.class, Shaped.ExtensionReadByForm.class})
+    Shaped.ManyNamesEach.class, Shaped.NameLeavesOutExtension.class, Shaped.ExtensionReadByForm.class,
+    Shaped.NotOverridden.class})
 public @interface Shaped {
 
   /**
@@ -139,6 +142,19 @@ public @interface Shaped {
     Node.File node();
 
     /**
+     * Returns the file's name as its shape has it: what {@value Shaped#NAME}
+     * stands for in its path, which tells it apart in a list and finds it
+     * with {@link Files#file(String)}, or, in a path without one, its node's
+     * name less the extension. The runner implements it.
+     *
+     * @return the name, such as {@code 1.12.2-14.23.5.2860} for
+     *         {@code forge-1.12.2-14.23.5.2860.jar} in a path
+     *         {@code forge-{name}}
+     */
+    @NonNull
+    String name();
+
+    /**
      * Writes the file's new content, such as a form's
      * {@code with(...)} gives. The runner keeps the write in the plan it
      * works out, so the plan shows it, a later read sees it, and nothing
@@ -180,6 +196,18 @@ public @interface Shaped {
     Node.Directory node();
 
     /**
+     * Returns the folder's name as its shape has it: what
+     * {@value Shaped#NAME} stands for in its path, which tells it apart in a
+     * list and finds it with {@link Folders#folder(String)}, or, in a path
+     * without one, its node's name. The runner implements it.
+     *
+     * @return the name, such as {@code survival} for {@code worlds/survival}
+     *         in a path {@code worlds/{name}}
+     */
+    @NonNull
+    String name();
+
+    /**
      * Returns a shape nested in this folder, as this folder has it. The
      * runner implements it.
      *
@@ -209,18 +237,18 @@ public @interface Shaped {
   }
 
   /**
-   * Every file its {@value Shaped#NAME} matches, by the name it stands for.
+   * Every file its {@value Shaped#NAME} matches, each told apart by its
+   * {@link File#name() name}.
    */
   interface Files extends Place {
 
     /**
-     * Returns every file there, by the name its {@value Shaped#NAME} stands
-     * for. The runner implements it.
+     * Returns every file there. The runner implements it.
      *
      * @return the files, empty when none is there
      */
     @NonNull
-    Map<String, ? extends File> files();
+    Set<? extends File> files();
 
     /**
      * Returns the file with a name, there or not yet. The runner implements
@@ -241,7 +269,7 @@ public @interface Shaped {
 
       @Override
       @NonNull
-      Map<String, File.Of<Interpreted>> files();
+      Set<File.Of<Interpreted>> files();
 
       @Override
       @NonNull
@@ -250,18 +278,18 @@ public @interface Shaped {
   }
 
   /**
-   * Every folder its {@value Shaped#NAME} matches, by the name it stands for.
+   * Every folder its {@value Shaped#NAME} matches, each told apart by its
+   * {@link Folder#name() name}.
    */
   interface Folders extends Place {
 
     /**
-     * Returns every folder there, by the name its {@value Shaped#NAME}
-     * stands for. The runner implements it.
+     * Returns every folder there. The runner implements it.
      *
      * @return the folders, empty when none is there
      */
     @NonNull
-    Map<String, ? extends Folder> folders();
+    Set<? extends Folder> folders();
 
     /**
      * Returns the folder with a name, there or not yet. The runner implements
@@ -284,7 +312,7 @@ public @interface Shaped {
 
       @Override
       @NonNull
-      Map<String, Folder.Of<Interpreted>> folders();
+      Set<Folder.Of<Interpreted>> folders();
 
       @Override
       @NonNull
@@ -752,6 +780,41 @@ public @interface Shaped {
       return dotted.size() == 1
           ? dotted.getFirst()
           : String.format("%s and %s", String.join(", ", dotted.subList(0, dotted.size() - 1)), dotted.getLast());
+    }
+  }
+
+  /**
+   * What the kinds here declare without a body, the runner answers for every
+   * shape, so nothing a shape declares overrides it: a parameter, a need or a
+   * default of the same name would answer in the runner's place.
+   */
+  record NotOverridden() implements Rule.Compile.Check {
+
+    @Override
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      if (!(element instanceof Type type) || !type.is(Place.class) || type.outermost().isExactly(Shaped.class)) {
+        return Outcome.holds();
+      }
+      return Outcome.Verdict.of(type.methods().stream()
+          .flatMap(method -> method.overridden().stream()
+              .filter(NotOverridden::answered)
+              .findFirst()
+              .map(answered -> Reason.Declaration.of(NotOverridden.class, method.display(),
+                  "%s overrides %s, which the runner answers for every shape.", answered.display())
+                  .withFix(new Fix.Help("Give it another name.")))
+              .stream())
+          .findFirst());
+    }
+
+    /**
+     * Whether the runner answers a method: one a kind here declares without a
+     * body.
+     *
+     * @param method the method
+     * @return true when it does
+     */
+    private static boolean answered(Method method) {
+      return method.declaring().outermost().isExactly(Shaped.class) && method.modifiers().contains(Modifier.ABSTRACT);
     }
   }
 
