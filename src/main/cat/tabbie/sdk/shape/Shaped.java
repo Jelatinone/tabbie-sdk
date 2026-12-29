@@ -70,7 +70,7 @@ import lombok.NonNull;
     Shaped.ReadsFormOrPatch.class, Shaped.PatchReadByFolder.class, Shaped.PatchNotNested.class,
     Shaped.ListPerPatchNamesPatchAndEach.class, Shaped.OnePlaceholderAtMost.class, Shaped.PlaceholderInLastPart.class,
     Shaped.ManyNamesEach.class, Shaped.NameLeavesOutExtension.class, Shaped.ExtensionReadByForm.class,
-    Shaped.NotOverridden.class})
+    Shaped.NotOverridden.class, Shaped.FormMadeAutomatically.class})
 public @interface Shaped {
 
   /**
@@ -173,12 +173,29 @@ public @interface Shaped {
     interface Of<Interpreted> extends File {
 
       /**
-       * Returns the file read in its form. The runner implements it.
+       * Returns the file read in its form, made by the factory the form marks
+       * {@link Form.Auto @Form.Auto}. The runner implements it.
        *
-       * @return the form
+       * @return the form, bound to the file's node
+       * @throws IOException as the factory throws, such as when the file isn't
+       *                     in the form
        */
       @NonNull
-      Interpreted form();
+      Interpreted form() throws IOException;
+
+      /**
+       * Reads the file in its form made another way: by any factory making it
+       * from a shape, such as {@code Text.in(charset)} or a lambda.
+       *
+       * @param factory makes the form from the file's node
+       * @return the form, bound to the node
+       * @throws IOException as the factory throws, such as when the file isn't
+       *                     in the form
+       */
+      @NonNull
+      default Interpreted form(@NonNull Form.Factory<? extends Interpreted> factory) throws IOException {
+        return factory.of(node());
+      }
     }
   }
 
@@ -227,12 +244,31 @@ public @interface Shaped {
     interface Of<Interpreted> extends Folder {
 
       /**
-       * Returns the folder read in its form. The runner implements it.
+       * Returns the folder read in its form, made by the factory the form marks
+       * {@link Form.Auto @Form.Auto}, or the patch it is one of. The runner
+       * implements it.
        *
-       * @return the form
+       * @return the form, bound to the folder's node, or the patch
+       * @throws IOException as the factory throws, such as when the folder
+       *                     isn't in the form
        */
       @NonNull
-      Interpreted form();
+      Interpreted form() throws IOException;
+
+      /**
+       * Reads the folder in its form made another way: by any factory making
+       * it from a shape, such as a lambda. A folder one of a patch is that
+       * patch, which {@link #form()} gives.
+       *
+       * @param factory makes the form from the folder's node
+       * @return the form, bound to the node
+       * @throws IOException as the factory throws, such as when the folder
+       *                     isn't in the form
+       */
+      @NonNull
+      default Interpreted form(@NonNull Form.Factory<? extends Interpreted> factory) throws IOException {
+        return factory.of(node());
+      }
     }
   }
 
@@ -555,6 +591,27 @@ public @interface Shaped {
           .map(read -> Reason.Declaration.of(ReadsFormOrPatch.class, type.display(),
               "%s reads %s, which is neither a form nor a patch.", read.display())
               .withFix(new Fix.Help("Read a type extending Form, or one extending Patch."))));
+    }
+  }
+
+  /**
+   * A shape read in a form is made by {@code form()}, with the factory its
+   * form marks {@link Form.Auto @Form.Auto}, so the form marks one.
+   */
+  @Require(ReadsFormOrPatch.class)
+  record FormMadeAutomatically() implements Rule.Compile.Check {
+
+    @Override
+    public Outcome.Verdict<Refused> process(@NonNull Element element) {
+      if (!(element instanceof Type type)) {
+        return Outcome.holds();
+      }
+      return Outcome.Verdict.of(Interpreted.own(type)
+          .filter(read -> read.is(Form.class) && read.methods().stream().noneMatch(each -> each.has(Form.Auto.class)))
+          .map(read -> Reason.Declaration.of(FormMadeAutomatically.class, type.display(),
+              "%s reads %s, which marks no factory with @Form.Auto, so form() can't make it.", read.name())
+              .withFix(new Fix.Help(String.format("Mark the public static method making %s from a shape with "
+                  + "@Form.Auto.", read.name())))));
     }
   }
 

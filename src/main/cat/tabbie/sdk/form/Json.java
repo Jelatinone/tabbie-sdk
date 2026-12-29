@@ -52,6 +52,7 @@ public class Json extends Form {
    *                     is not a file of JSON
    * @throws IOException when the file cannot be read
    */
+  @Form.Auto
   public static Json of(@NonNull Shape shape) throws IOException {
     return new Json(shape, read(shape, Json.class));
   }

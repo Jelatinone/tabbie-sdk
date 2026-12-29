@@ -51,6 +51,7 @@ public final class Text extends Form {
    *                     is not a file, or its bytes are not UTF-8 text
    * @throws IOException when the file cannot be read
    */
+  @Form.Auto
   public static Text of(@NonNull Shape shape) throws IOException {
     return in(StandardCharsets.UTF_8).of(shape);
   }

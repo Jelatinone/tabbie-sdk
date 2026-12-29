@@ -74,6 +74,7 @@ public final class Archive extends Form implements Entry.Directory {
    *                     cannot be read or repeat a path
    * @throws IOException when the file cannot be read
    */
+  @Form.Auto
   public static Archive of(@NonNull Shape shape) throws IOException {
     if (!(shape instanceof Shape.File file)) {
       throw new Refusal(new Reason.Content.Unreadable(shape, Archive.class));

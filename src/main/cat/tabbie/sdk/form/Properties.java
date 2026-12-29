@@ -91,6 +91,7 @@ public final class Properties extends Form {
    *                     a line holds a malformed escape
    * @throws IOException when the file cannot be read
    */
+  @Form.Auto
   public static Properties of(@NonNull Shape shape) throws IOException {
     if (!(shape instanceof Shape.File file)) {
       throw new Refusal(new Reason.Content.Unreadable(shape, Properties.class));
