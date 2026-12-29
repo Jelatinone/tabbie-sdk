@@ -179,20 +179,20 @@ public @interface Applies {
 
   /**
    * One {@link Applies} as written, parsed once wherever it is read: the
-   * distributions it names, by identity, its bounds as their line writes
-   * them, since only the registry reads them in a line, and its environments
-   * and platforms. Each part it leaves out, or names with {@link Applies#ANY},
+   * distributions it names, by identity, the versions it bounds as their line
+   * writes them, since only the registry reads them in a line, and its
+   * environments and platforms. Each part it leaves out, or names with {@link Applies#ANY},
    * is every value.
    *
    * @param distributions identities of distributions and of types they
    *                      extend, empty for every distribution
-   * @param bounds        its bounds, as written
+   * @param versions      the versions it bounds, as written
    * @param environments  environments, empty for every environment
    * @param platforms     platforms, empty for every platform
    */
   record Written(
       @NonNull Set<Identity<Distribution>> distributions,
-      @NonNull Bounds bounds,
+      @NonNull Versions versions,
       @NonNull Set<Environment> environments,
       @NonNull Set<cat.tabbie.sdk.target.Platform> platforms) {
 
@@ -246,7 +246,7 @@ public @interface Applies {
               .filter(id -> !id.equals(ANY))
               .map(id -> Identity.<Distribution>parse(id))
               .collect(Collectors.toSet()),
-          Bounds.of(written),
+          Versions.of(written),
           written.strings("environments").stream()
               .map(Environment::valueOf)
               .collect(Collectors.toSet()),
@@ -263,22 +263,24 @@ public @interface Applies {
      * @return true when it names a first version or one after
      */
     public boolean bounded() {
-      return !(bounds instanceof Bounds.Unbounded);
+      return !(versions instanceof Versions.Unbounded);
     }
 
     /**
-     * What a declaration bounds versions by, as written: nothing, a first
-     * version, a version where they end, or both, each as its line writes
-     * it. Each kind reads itself into its {@link Bounded} kind.
+     * The versions a declaration applies to, as written: every one, those
+     * from a first version on, those before a version where they end, or
+     * those between the two, each version as its line writes it. Each kind
+     * reads itself, in a line, into its {@link Bounded} kind, the versions
+     * themselves.
      */
-    public sealed interface Bounds permits Bounds.Unbounded, Bounds.Since, Bounds.Before, Bounds.Between {
+    public sealed interface Versions permits Versions.Unbounded, Versions.Since, Versions.Before, Versions.Between {
 
       /**
-       * Reads the bounds as versions of a line.
+       * Reads the versions in a line.
        *
        * @param line the line the nearest {@code @Catalog} around the
        *             declaration names
-       * @return the bounds
+       * @return the versions, bounded as written
        * @throws IllegalArgumentException when the line can't read a bound,
        *                                  or {@code since} doesn't come
        *                                  before {@code before}
@@ -287,13 +289,13 @@ public @interface Applies {
       Bounded read(@NonNull Catalog.Line line);
 
       /**
-       * Reads the bounds an {@code @Applies} writes, {@link Applies#ANY}
+       * Reads the versions an {@code @Applies} bounds, {@link Applies#ANY}
        * leaving a side open.
        *
        * @param written its values
        * @return the kind its {@code since} and {@code before} make
        */
-      private static Bounds of(Values written) {
+      private static Versions of(Values written) {
         Optional<String> since = written.string("since").filter(bound -> !bound.equals(ANY));
         Optional<String> before = written.string("before").filter(bound -> !bound.equals(ANY));
         if (since.isPresent() && before.isPresent()) {
@@ -311,7 +313,7 @@ public @interface Applies {
       /**
        * No bounds: every version.
        */
-      record Unbounded() implements Bounds {
+      record Unbounded() implements Versions {
 
         @Override
         public Bounded read(@NonNull Catalog.Line line) {
@@ -324,7 +326,7 @@ public @interface Applies {
        *
        * @param id the first version's id, as its line writes it
        */
-      record Since(@NonNull String id) implements Bounds {
+      record Since(@NonNull String id) implements Versions {
 
         @Override
         public Bounded read(@NonNull Catalog.Line line) {
@@ -338,7 +340,7 @@ public @interface Applies {
        * @param id the id of the first version no longer within, as its line
        *           writes it
        */
-      record Before(@NonNull String id) implements Bounds {
+      record Before(@NonNull String id) implements Versions {
 
         @Override
         public Bounded read(@NonNull Catalog.Line line) {
@@ -352,7 +354,7 @@ public @interface Applies {
        * @param since  the first version's id
        * @param before the id of the first version no longer within
        */
-      record Between(@NonNull String since, @NonNull String before) implements Bounds {
+      record Between(@NonNull String since, @NonNull String before) implements Versions {
 
         @Override
         public Bounded read(@NonNull Catalog.Line line) {
@@ -440,7 +442,7 @@ public @interface Applies {
         @NonNull Written written,
         @NonNull Relation<Registered.Named> named,
         @NonNull Catalog.Line line) {
-      return new Scope(Region.Distributions.of(written.distributions(), named), written.bounds().read(line),
+      return new Scope(Region.Distributions.of(written.distributions(), named), written.versions().read(line),
           new Region.Environments(written.environments()), new Region.Platforms(written.platforms()));
     }
 
@@ -882,24 +884,24 @@ public @interface Applies {
             "%s applies to %s, which no loaded module registers.", unregistered.get().canonical())
             .withFix(new Fix.Help("Name a registered distribution, or register one by that identifier.")));
       }
-      return line.flatMap(around -> unread(written.bounds(), level, around));
+      return line.flatMap(around -> unread(written.versions(), level, around));
     }
 
     /**
      * Gives why bounds can't be read in their line: a bound the line can't
      * read, or a {@code since} that doesn't come before its {@code before}.
      *
-     * @param bounds the bounds, as written
-     * @param level  the type they are written on
-     * @param line   the line they are read in
+     * @param versions the versions, as written
+     * @param level    the type they are written on
+     * @param line     the line they are read in
      * @return the refusal, or empty when they read
      */
-    private static Optional<Reason.Declaration> unread(Written.Bounds bounds, Type level, Catalog.Line line) {
-      return switch (bounds) {
-        case Written.Bounds.Unbounded _ -> Optional.empty();
-        case Written.Bounds.Since(String id) -> unversioned(level, line, "since", id);
-        case Written.Bounds.Before(String id) -> unversioned(level, line, "before", id);
-        case Written.Bounds.Between(String since, String before) -> unversioned(level, line, "since", since)
+    private static Optional<Reason.Declaration> unread(Written.Versions versions, Type level, Catalog.Line line) {
+      return switch (versions) {
+        case Written.Versions.Unbounded _ -> Optional.empty();
+        case Written.Versions.Since(String id) -> unversioned(level, line, "since", id);
+        case Written.Versions.Before(String id) -> unversioned(level, line, "before", id);
+        case Written.Versions.Between(String since, String before) -> unversioned(level, line, "since", since)
             .or(() -> unversioned(level, line, "before", before))
             .or(() -> crossed(level, line, since, before));
       };
