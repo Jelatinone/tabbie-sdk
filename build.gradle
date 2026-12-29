@@ -1,5 +1,6 @@
 plugins {
   id 'java-library'
+  id 'java-test-fixtures'
   id 'maven-publish'
   id 'signing'
   id 'io.freefair.lombok' version '9.8.0'
@@ -12,7 +13,14 @@ sourceSets {
     resources.srcDirs = ['src/resources']
   }
   test {
-    java.srcDirs = ['src/test']
+    java {
+      srcDirs = ['src/test']
+      exclude 'resources/**'
+    }
+    resources.srcDirs = ['src/test/resources']
+  }
+  testFixtures {
+    java.srcDirs = ['src/testFixtures']
   }
 
   processor {
@@ -74,6 +82,7 @@ dependencies {
   api('tools.jackson.core:jackson-databind:3.2.3')
 
   annotationProcessor(sourceSets.processor.output)
+  testAnnotationProcessor(sourceSets.processor.output)
 
   testImplementation(platform('org.junit:junit-bom:5.10.2'))
   testImplementation('org.junit.jupiter:junit-jupiter')
@@ -82,6 +91,13 @@ dependencies {
 
 tasks.withType(Test).configureEach {
   useJUnitPlatform()
+}
+
+tasks.named('test') {
+  def compiling = sourceSets.test.compileClasspath
+  doFirst {
+    systemProperty 'tabbie.sample.classpath', compiling.asPath
+  }
 }
 
 publishing {
@@ -139,7 +155,7 @@ tasks.register('centralBundle', Zip) {
 spotless {
   java {
     target 'src/**/*.java'
-    targetExclude 'src/**/external/**/*.java', 'src/resources/**/*.java'
+    targetExclude 'src/**/external/**/*.java', 'src/resources/**/*.java', 'src/test/resources/**/*.java'
 
     toggleOffOn()
     removeUnusedImports()
